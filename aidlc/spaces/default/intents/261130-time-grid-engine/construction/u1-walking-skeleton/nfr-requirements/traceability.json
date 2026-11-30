@@ -1,0 +1,27 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u1-walking-skeleton",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7", "NFR8", "NFR9", "NFR10"],
+  "coverage": [
+    { "id": "NFR1", "status": "OK", "target": "NFR1.1, NFR1.2, NFR1.3, NFR1.5" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.1" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.1, NFR3.2, NFR3.3, NFR3.4, NFR3.5, NFR3.6, NFR3.7, NFR3.8" },
+    { "id": "NFR4", "status": "OK", "target": "NFR4.1, NFR4.2" },
+    { "id": "NFR5", "status": "OK", "target": "NFR5.1, NFR5.2, NFR5.3" },
+    { "id": "NFR6", "status": "OK", "target": "NFR6.1, NFR6.2" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.1, NFR7.2, NFR7.3, NFR7.4" },
+    { "id": "NFR8", "status": "OK", "target": "NFR8.1, NFR8.2, NFR8.3, NFR8.4, NFR8.5, NFR8.6" },
+    { "id": "NFR9", "status": "OK", "target": "NFR9.1, NFR9.2, NFR9.3, NFR9.4" },
+    { "id": "NFR10", "status": "OK", "target": "NFR10.1, NFR10.2, NFR10.3, NFR10.4, NFR10.5, NFR10.6, NFR10.7, NFR10.8, NFR10.9, NFR10.10, NFR10.12, NFR10.13, NFR10.14, NFR10.15, NFR10.16" }
+  ],
+  "handoffs": [
+    { "id": "NFR1.4", "status": "N/A", "target": "U2: entry condition. The intermediate-arithmetic test passes before U2 expands the supported range." },
+    { "id": "NFR2.3", "status": "N/A", "target": "U2 and U4: the tested range across sample rates, tempos, meters and distant bars." },
+    { "id": "NFR4.3", "status": "N/A", "target": "U5 and U6: panning is measured when it is added; later 60 FPS re-measurements in U5, U6 and U8." },
+    { "id": "NFR5.4", "status": "N/A", "target": "U5, U6 and U8: browser-version records and manual checks." },
+    { "id": "NFR6.3", "status": "N/A", "target": "U5 and U6: keyboard range selection, panning and zooming." },
+    { "id": "NFR10.11", "status": "N/A", "target": "U2: test dependency. U1's success fixtures and both limit regressions give the same results." },
+    { "id": "NFR10.4", "status": "N/A", "target": "U3: the full command line error and exit-code behaviour, and the test of the partial-write exception; U1 tests exits 0, 1 and 2 only." },
+    { "id": "NFR10.5", "status": "N/A", "target": "U8: the documented clean-checkout run." }
+  ]
+}

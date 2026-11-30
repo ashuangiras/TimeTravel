@@ -1,0 +1,338 @@
+{
+  "stage": "nfr-design",
+  "unit": "u1-walking-skeleton",
+  "upstream_ids": [
+    "NFR3.1",
+    "NFR3.2",
+    "NFR3.3",
+    "NFR3.4",
+    "NFR3.5",
+    "NFR4.1",
+    "NFR4.2",
+    "NFR4.3",
+    "NFR5.1",
+    "NFR5.2",
+    "NFR6.1",
+    "NFR6.2",
+    "NFR6.3",
+    "NFR5.4",
+    "NFR10.3",
+    "NFR10.7",
+    "NFR10.8",
+    "NFR10.6",
+    "NFR10.9",
+    "NFR7.2",
+    "NFR9.3",
+    "NFR9.4",
+    "NFR3.6",
+    "NFR3.7",
+    "NFR2.3",
+    "NFR1.4",
+    "NFR10.10",
+    "NFR10.11",
+    "NFR1.1",
+    "NFR1.2",
+    "NFR1.3",
+    "NFR2.1",
+    "NFR10.1",
+    "NFR10.2",
+    "NFR10.4",
+    "NFR10.5",
+    "NFR10.12",
+    "NFR10.13",
+    "NFR8.4",
+    "NFR8.5",
+    "NFR10.14",
+    "NFR10.15",
+    "NFR10.16",
+    "NFR3.8",
+    "NFR5.3",
+    "NFR8.1",
+    "NFR8.6",
+    "NFR1.5",
+    "NFR7.1",
+    "NFR7.3",
+    "NFR7.4",
+    "NFR8.2",
+    "NFR8.3",
+    "NFR9.1",
+    "NFR9.2"
+  ],
+  "coverage": [
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "performance-design.md: one fixed two-bar fixture for every measurement"
+    },
+    {
+      "id": "NFR3.2",
+      "status": "OK",
+      "target": "performance-design.md: native timing program, warm-up discarded, p50 and p95"
+    },
+    {
+      "id": "NFR3.3",
+      "status": "OK",
+      "target": "performance-design.md: separate browser measurement page including result conversion"
+    },
+    {
+      "id": "NFR3.4",
+      "status": "OK",
+      "target": "performance-design.md: start-up time recorded once, separately"
+    },
+    {
+      "id": "NFR3.5",
+      "status": "OK",
+      "target": "performance-design.md: harness reports met or missed, never fails, outside the pre-merge command"
+    },
+    {
+      "id": "NFR3.6",
+      "status": "OK",
+      "target": "scalability-design.md: support check before any timeline arithmetic bounds the work"
+    },
+    {
+      "id": "NFR3.7",
+      "status": "OK",
+      "target": "scalability-design.md: narrow limits on the supplied text and list before normalizing"
+    },
+    {
+      "id": "NFR4.1",
+      "status": "OK",
+      "target": "performance-design.md: frame-rate script around each actual redraw, idle time excluded"
+    },
+    {
+      "id": "NFR4.2",
+      "status": "OK",
+      "target": "performance-design.md: separate rows for the two targets"
+    },
+    {
+      "id": "NFR4.3",
+      "status": "N/A",
+      "target": "U5 and U6: panning and continuous zoom are measured when they exist"
+    },
+    {
+      "id": "NFR5.1",
+      "status": "OK",
+      "target": "performance-design.md: manual checklist with each browser's version recorded"
+    },
+    {
+      "id": "NFR5.2",
+      "status": "OK",
+      "target": "performance-design.md: untested browsers marked unverified"
+    },
+    {
+      "id": "NFR5.4",
+      "status": "N/A",
+      "target": "U5, U6 and U8: later browser-version records reuse the checklist format"
+    },
+    {
+      "id": "NFR6.1",
+      "status": "OK",
+      "target": "performance-design.md: one Tab stop, keyboard selection, text readout and non-colour status, checked by viewer tests and the checklist"
+    },
+    {
+      "id": "NFR6.2",
+      "status": "OK",
+      "target": "performance-design.md: contrast as a noted aim, not a gate"
+    },
+    {
+      "id": "NFR6.3",
+      "status": "N/A",
+      "target": "U5 and U6: keyboard range selection, panning and zooming"
+    },
+    {
+      "id": "NFR7.2",
+      "status": "OK",
+      "target": "security-design.md: serve command sets 127.0.0.1 explicitly, address recorded at the checkpoint"
+    },
+    {
+      "id": "NFR9.3",
+      "status": "OK",
+      "target": "security-design.md: no input or output in the engine, reader and writers supplied to the runner, no run-time network call"
+    },
+    {
+      "id": "NFR9.4",
+      "status": "OK",
+      "target": "security-design.md: Cargo.lock committed, resolved dependency list and licences read at the checkpoint"
+    },
+    {
+      "id": "NFR10.6",
+      "status": "OK",
+      "target": "security-design.md: forbid(unsafe_code) in the engine and contract crates"
+    },
+    {
+      "id": "NFR10.7",
+      "status": "OK",
+      "target": "security-design.md: bounded read in the command line, UTF-8 length check in the bridge, limit-exceeded before parsing"
+    },
+    {
+      "id": "NFR10.8",
+      "status": "OK",
+      "target": "security-design.md: ordered shared decoder, errors as values, tests for malformed, truncated, oversized and non-UTF-8 input"
+    },
+    {
+      "id": "NFR10.9",
+      "status": "OK",
+      "target": "security-design.md: engine text shown as text content and drawn text, never as markup"
+    },
+    {
+      "id": "NFR10.10",
+      "status": "OK",
+      "target": "scalability-design.md: stateless engine and numbered viewer submissions"
+    },
+    {
+      "id": "NFR10.11",
+      "status": "N/A",
+      "target": "U2: success fixtures and both limit regressions kept as plain files for U2's test dependency"
+    },
+    {
+      "id": "NFR2.3",
+      "status": "N/A",
+      "target": "U2 and U4: engine parts written in general form; the tested range is theirs"
+    },
+    {
+      "id": "NFR1.4",
+      "status": "N/A",
+      "target": "U2: entry condition, the intermediate-arithmetic test passes before the supported range is expanded"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "reliability-design.md: checked 128-bit fractions returning error values, mapped by EngineApi"
+    },
+    {
+      "id": "NFR1.2",
+      "status": "OK",
+      "target": "reliability-design.md: no floating point in the engine, contract or bridge messages"
+    },
+    {
+      "id": "NFR1.3",
+      "status": "OK",
+      "target": "reliability-design.md: exact viewport origin subtraction before pixels"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "reliability-design.md: one code path and the cross-surface byte-for-byte agreement check"
+    },
+    {
+      "id": "NFR10.1",
+      "status": "OK",
+      "target": "reliability-design.md: one fixed result order with no hash-order dependence"
+    },
+    {
+      "id": "NFR10.2",
+      "status": "OK",
+      "target": "reliability-design.md: every failure is one structured error returned as a value"
+    },
+    {
+      "id": "NFR10.3",
+      "status": "OK",
+      "target": "reliability-design.md: the CLI runner owns the catch and the silent hook, one internal-failure error (rule engine-failure) and exit 1; the partial-stdout write failure is the stated I/O exception"
+    },
+    {
+      "id": "NFR10.4",
+      "status": "OK",
+      "target": "reliability-design.md: build then write, exits 0, 1 and 2, the I/O exception; U3 completes the full behaviour and tests the exception"
+    },
+    {
+      "id": "NFR10.5",
+      "status": "OK",
+      "target": "reliability-design.md: nothing read from files, cache or settings (the clean-checkout run is U8's)"
+    },
+    {
+      "id": "NFR10.12",
+      "status": "OK",
+      "target": "reliability-design.md: the bridge is its own WebAssembly module, one guard in GridSession converts a failed start or trapped call to internal-failure, previous grid kept, latched until reload"
+    },
+    {
+      "id": "NFR10.13",
+      "status": "OK",
+      "target": "reliability-design.md: failed, trapped and stale requests change nothing"
+    },
+    {
+      "id": "NFR8.4",
+      "status": "OK",
+      "target": "reliability-design.md: test-first for engine and contract, viewer tests as built"
+    },
+    {
+      "id": "NFR8.5",
+      "status": "OK",
+      "target": "reliability-design.md: acceptance checks listed as separate pass or fail lines"
+    },
+    {
+      "id": "NFR10.14",
+      "status": "OK",
+      "target": "observability-design.md: no logging dependency; the only console write is the guard's failure detail"
+    },
+    {
+      "id": "NFR10.15",
+      "status": "OK",
+      "target": "observability-design.md: every error shown as status text, message first and code second"
+    },
+    {
+      "id": "NFR10.16",
+      "status": "OK",
+      "target": "logical-components.md: serde and serde_json only in the shared decoder and encoder"
+    },
+    {
+      "id": "NFR3.8",
+      "status": "OK",
+      "target": "observability-design.md: one fixed report layout for the timing program, the page and the frame-rate script"
+    },
+    {
+      "id": "NFR5.3",
+      "status": "OK",
+      "target": "observability-design.md: a versions section in the checkpoint report"
+    },
+    {
+      "id": "NFR8.1",
+      "status": "OK",
+      "target": "reliability-design.md: the 80% floor on the engine, EngineApi, the shared contract and the decoder only"
+    },
+    {
+      "id": "NFR8.6",
+      "status": "OK",
+      "target": "observability-design.md: the pre-merge command prints the percentage and names the scope"
+    },
+    {
+      "id": "NFR1.5",
+      "status": "OK",
+      "target": "logical-components.md: checked 128-bit integers and our own fraction type inside ExactArithmetic"
+    },
+    {
+      "id": "NFR7.1",
+      "status": "OK",
+      "target": "logical-components.md: Rust and Cargo on Apple-silicon macOS"
+    },
+    {
+      "id": "NFR7.3",
+      "status": "OK",
+      "target": "logical-components.md: WebAssembly target and wasm-bindgen, the bridge as its own module"
+    },
+    {
+      "id": "NFR7.4",
+      "status": "OK",
+      "target": "logical-components.md: Leptos and Canvas 2D served by Trunk on 127.0.0.1"
+    },
+    {
+      "id": "NFR8.2",
+      "status": "OK",
+      "target": "logical-components.md: rustfmt and clippy in the pre-merge command, warnings fail it"
+    },
+    {
+      "id": "NFR8.3",
+      "status": "OK",
+      "target": "logical-components.md: one documented pre-merge command, proposed at the checkpoint"
+    },
+    {
+      "id": "NFR9.1",
+      "status": "OK",
+      "target": "logical-components.md: every tool and library open source"
+    },
+    {
+      "id": "NFR9.2",
+      "status": "OK",
+      "target": "logical-components.md: network only for the first fetch of Rust libraries"
+    }
+  ]
+}

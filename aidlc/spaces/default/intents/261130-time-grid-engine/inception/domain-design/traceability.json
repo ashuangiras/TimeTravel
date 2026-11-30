@@ -1,0 +1,21 @@
+{
+  "stage": "domain-design",
+  "upstream_ids": ["US1.1", "US1.2", "US2.1", "US3.1", "US4.1", "US4.2", "US5.1", "US6.1", "US6.2", "US6.3", "US7.1", "US7.2", "US7.3", "US7.4", "US7.5"],
+  "coverage": [
+    {"id":"US1.1","status":"OK","target":"TimelineDefinition, Timeline, ExactArithmetic"},
+    {"id":"US1.2","status":"OK","target":"TimelineDefinition, ExactArithmetic, ContractError"},
+    {"id":"US2.1","status":"OK","target":"RangeResolver, BarRange"},
+    {"id":"US3.1","status":"OK","target":"GridGenerator, GridPosition, ExactArithmetic"},
+    {"id":"US4.1","status":"OK","target":"GridGenerator, Division, GridPosition, UnavailableSpan"},
+    {"id":"US4.2","status":"OK","target":"GridGenerator, ContractError"},
+    {"id":"US5.1","status":"OK","target":"GridContract, ContractVersion, GridRequest, GridResult"},
+    {"id":"US6.1","status":"OK","target":"EngineApi, CommandLineTool"},
+    {"id":"US6.2","status":"OK","target":"EngineApi, CommandLineTool, BrowserBridge, RecordedResponses"},
+    {"id":"US6.3","status":"OK","target":"RecordedResponses, RecordedExample, GridSession, DisplayedGrid, Inspector"},
+    {"id":"US7.1","status":"OK","target":"SettingsForm, SettingsDraft, GridSession, Messages"},
+    {"id":"US7.2","status":"OK","target":"GridSession, RowSet, TimelineView, Navigation, UnavailableSpan"},
+    {"id":"US7.3","status":"OK","target":"TimelineView, Viewport, Navigation"},
+    {"id":"US7.4","status":"OK","target":"Navigation, Selection, FocusPosition, Inspector"},
+    {"id":"US7.5","status":"OK","target":"GridSession, DisplayedGrid, Navigation, Messages, Message, SettingsForm"}
+  ]
+}

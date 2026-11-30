@@ -1,0 +1,386 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TimeTravel - refined mock-up (static, not the real viewer)</title>
+<style>
+  /* Design tokens: see design-system-mapping.md. Light values by default; dark values follow the system theme. */
+  :root {
+    --bg: #FFFFFF; --surface: #F3F5F8; --text: #1B1F24; --muted: #4A5260;
+    --border: #7A8494; --tick: #3A4350; --selected: #0B57B7; --guide: #0B57B7;
+    --focus: #B45300; --unavail: #6B7280; --band: #6B7280; --error: #B3261E;
+    --previous-opacity: 0.75;
+    --font: system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 24px;
+    --row-h: 36px; --label-w: 150px; --track-w: 520px; --readout-w: 280px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #12151A; --surface: #1B2027; --text: #E8EBEF; --muted: #AEB6C2;
+      --border: #7C8796; --tick: #C3CAD4; --selected: #7DB8FF; --guide: #7DB8FF;
+      --focus: #FFC857; --unavail: #9AA3AF; --band: #9AA3AF; --error: #FF9C94;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-width: 1024px; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+  a, button, input, select, [tabindex] { font: inherit; color: inherit; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .skip { position: absolute; left: var(--s2); top: var(--s2); padding: var(--s2) var(--s3); background: var(--surface); border: 1px solid var(--border); }
+  .skip:not(:focus) { clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden; padding: 0; border: 0; }
+  header, nav[aria-label], main, section.inspector { padding: var(--s3) var(--s4); border-bottom: 1px solid var(--border); }
+  h1 { font-size: 20px; margin: 0 0 var(--s2); }
+  h2 { font-size: 16px; margin: 0 0 var(--s2); }
+  h3 { font-size: 14px; margin: var(--s5) 0 var(--s2); }
+  .fields { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: end; margin-bottom: var(--s2); }
+  label { display: flex; flex-direction: column; font-size: 13px; color: var(--muted); gap: 2px; }
+  input, select, button { min-height: 44px; padding: 0 var(--s3); background: var(--bg); border: 1px solid var(--border); border-radius: 4px; color: var(--text); }
+  button.primary { border-width: 2px; font-weight: 600; }
+  .controls { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: end; }
+  .note { color: var(--muted); font-size: 13px; margin: var(--s1) 0 var(--s2); max-width: 900px; }
+  .mono { font-family: var(--mono); }
+
+  /* Figures: a timeline with its readout directly beside it */
+  .fig { display: flex; gap: var(--s4); align-items: flex-start; margin-bottom: var(--s3); }
+  .readout { width: var(--readout-w); flex: none; border: 1px solid var(--border); padding: var(--s3); background: var(--bg); }
+  .readout h4 { margin: 0 0 var(--s2); font-size: 14px; }
+  .readout dl { margin: 0; display: grid; grid-template-columns: 8.5em 1fr; gap: 2px var(--s2); font-size: 13px; }
+  .readout dt { color: var(--muted); } .readout dd { margin: 0; font-family: var(--mono); }
+  .readout .frame { font: 700 20px var(--mono); }
+  .readout p { margin: var(--s2) 0 0; font-size: 13px; }
+
+  /* Timeline */
+  .timeline { width: calc(var(--label-w) + var(--track-w)); position: relative; flex: none; }
+  .line { display: flex; height: var(--row-h); align-items: stretch; }
+  .line > .lab { width: var(--label-w); flex: none; font-size: 13px; color: var(--muted); display: flex; align-items: center; justify-content: space-between; padding-right: var(--s2); }
+  .rm { min-height: 28px; height: 28px; padding: 0 var(--s2); font-size: 12px; }
+  .rm.focused { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .track { position: relative; width: var(--track-w); flex: none; background: var(--surface); border-left: 1px solid var(--border); border-right: 1px solid var(--border); }
+  .ruler .track { background: transparent; }
+  .ruler { height: 28px; }
+  .ruler .track span { position: absolute; top: 4px; font-size: 13px; font-family: var(--mono); }
+  .beatlines { background-image: repeating-linear-gradient(90deg, var(--border) 0 1px, transparent 1px 12.5%); }
+  .beatlines.one { background-image: none; }
+  .ticks { position: absolute; left: 0; right: 0; top: 11px; height: 14px;
+    background-image: repeating-linear-gradient(90deg, var(--tick) 0 2px, transparent 2px var(--pitch)); }
+  .seltick { position: absolute; top: 0; bottom: 0; width: 3px; background: var(--selected); transform: translateX(-50%); }
+  .unavailable { position: absolute; top: 4px; bottom: 4px; border: 1px dashed var(--unavail);
+    background-image: repeating-linear-gradient(135deg, var(--unavail) 0 2px, transparent 2px 7px); }
+  .band { position: absolute; left: 0; right: 0; top: 6px; bottom: 6px; border: 1px solid var(--band);
+    background-image: repeating-linear-gradient(90deg, var(--band) 0 1px, transparent 1px 3px); display: flex; align-items: center; justify-content: center; }
+  .band b { background: var(--bg); padding: 0 var(--s2); font-size: 12px; font-weight: 600; }
+  .guide { position: absolute; width: 0; border-left: 2px dashed var(--guide); pointer-events: none; bottom: 0; }
+  .mark { position: absolute; top: 4px; transform: translateX(-50%); min-width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; font: 700 14px var(--mono); }
+  .mark.sel { color: var(--selected); border: 2px solid var(--selected); border-radius: 50%; background: var(--bg); width: 28px; }
+  .mark.foc { border: 2px dashed var(--focus); border-radius: 4px; color: var(--text); background: var(--bg); }
+  .mark.both { border: 2px dashed var(--focus); border-radius: 4px; color: var(--selected); background: var(--bg); min-width: 40px; }
+  .mark.both::before { content: "["; margin-right: 2px; } .mark.both::after { content: "]"; margin-left: 2px; }
+  .scrollbar { height: 16px; margin: 4px 0 0 var(--label-w); width: var(--track-w); background: var(--surface); border: 1px solid var(--border); }
+  .scrollbar i { display: block; height: 100%; background: var(--border); }
+  .covers { position: absolute; top: 8px; bottom: 8px; border: 2px solid var(--text); border-top: 0; }
+  .edge { position: absolute; right: -2px; top: 0; bottom: 0; border-right: 4px solid var(--text); }
+  .legend { display: flex; flex-wrap: wrap; gap: var(--s4); font-size: 13px; margin: var(--s2) 0 var(--s3); color: var(--muted); }
+  .legend .mark { position: static; transform: none; vertical-align: middle; margin-right: var(--s1); }
+
+  /* Status text, previous result, banners */
+  .status { border: 1px solid var(--border); padding: var(--s2) var(--s3); background: var(--surface); margin: var(--s2) 0; max-width: 700px; }
+  .previous-label { display: inline-block; border: 1px solid var(--text); padding: 0 var(--s2); font-weight: 700; font-size: 12px; letter-spacing: .03em; margin-bottom: var(--s1); }
+  .previous { border: 2px solid var(--border); padding: var(--s2); width: max-content; }
+  .previous .grid { opacity: var(--previous-opacity); }
+  .error { color: var(--error); font-weight: 600; }
+  .banner { border: 2px solid var(--text); padding: var(--s2) var(--s3); font-weight: 700; max-width: 700px; margin: var(--s2) 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; }
+  .chip { display: inline-flex; gap: var(--s2); align-items: center; border: 1px solid var(--border); border-radius: 4px; padding: 2px var(--s2); background: var(--surface); }
+  table.compare { border-collapse: collapse; margin-top: var(--s2); }
+  table.compare th, table.compare td { border: 1px solid var(--border); padding: var(--s2) var(--s3); text-align: left; vertical-align: top; }
+  table.compare td.frame { font: 700 18px var(--mono); }
+</style>
+</head>
+<body>
+<a class="skip" href="#timeline">Skip to timeline</a>
+
+<header>
+  <h1>TimeTravel</h1>
+  <h2>Timeline settings</h2>
+  <form onsubmit="return false">
+    <div class="fields">
+      <label>Tempo (BPM) <input class="mono" size="6" value="120"></label>
+      <label>Counts <select><option>quarter note</option><option>dotted quarter</option><option>eighth</option></select></label>
+      <label>Meter <select><option>4/4</option><option>3/4</option><option>6/8</option><option>7/8</option></select></label>
+      <label>Grouping <select><option>1+1+1+1</option><option>2+2+3</option></select></label>
+      <label>Sample rate (Hz) <select><option>48000</option><option>44100</option><option>96000</option></select></label>
+      <label>Start bar <input class="mono" size="4" value="1"></label>
+      <label>Bars to show <input class="mono" size="4" value="2"></label>
+      <button class="primary" type="button">Update grid</button>
+    </div>
+  </form>
+  <p class="note">Static mock-up: nothing here is computed. Positions are drawn from the worked example (120 quarter-note BPM, 4/4, 48 kHz, Start bar 1, Bars to show 2). The page follows your system's light or dark setting. The plain-language glossary is at the top of mockups.md.</p>
+</header>
+
+<nav aria-label="Timeline controls">
+  <div class="controls">
+    <button type="button">Zoom in +</button>
+    <button type="button">Zoom out &minus;</button>
+    <button type="button">Fit range 0</button>
+    <label>Add row 1/ <input class="mono" size="4" value="7"></label>
+    <button type="button">Add</button>
+  </div>
+</nav>
+
+<main id="timeline" tabindex="-1">
+  <h2>Timeline</h2>
+  <p class="note">Both views show the same selected bars (Start bar 1, Bars to show 2) and start with the same selected tick, the 1/6 tick at frame 4,000. Each readout sits beside its view. Keyboard focus and selection are drawn separately: a dashed bracket for focus, a taller tick with a circled X for selection, and [X] when both apply. Every row has a Remove button named for its division.</p>
+
+  <div class="legend" aria-label="Legend">
+    <span><span class="mark sel">X</span>selected tick (taller, with a guide line through every row)</span>
+    <span><span class="mark foc">|</span>focused tick (keyboard only)</span>
+    <span><span class="mark both">X</span>focused and selected</span>
+    <span><span class="unavailable" style="position:relative;display:inline-block;width:28px;height:14px;vertical-align:middle;margin-right:4px"></span>unavailable span</span>
+  </div>
+
+  <!-- Overview: both bars in view, 192,000 frames across the track. Selected frame 4,000 = 2.0833% -->
+  <h3>Overview (bars 1 and 2, whole range in view)</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Overview of bars 1 and 2">
+      <div class="line ruler"><div class="lab">Bar</div><div class="track"><span style="left:6px">Bar 1</span><span style="left:50%;margin-left:6px">Bar 2</span></div></div>
+      <div class="line ruler"><div class="lab">Beat</div><div class="track beatlines">
+        <span style="left:4px">1</span><span style="left:12.5%;margin-left:4px">2</span><span style="left:25%;margin-left:4px">3</span><span style="left:37.5%;margin-left:4px">4</span>
+        <span style="left:50%;margin-left:4px">1</span><span style="left:62.5%;margin-left:4px">2</span><span style="left:75%;margin-left:4px">3</span><span style="left:87.5%;margin-left:4px">4</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:6.25%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:4.1667%"></div><span class="mark foc" style="left:16.6667%" title="Keyboard focus: 1/3 beat tick, beat 2">|</span></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:3.125%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:2.5%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:2.0833%"></div><span class="seltick" style="left:2.0833%"></span><span class="mark sel" style="left:2.0833%" title="Selected: 1/6 beat tick, frame 4,000">X</span></div></div>
+      <div class="line"><div class="lab"><span>Close-up covers</span></div><div class="track" style="background:transparent"><span class="covers" style="left:0;width:12.5%"></span></div></div>
+      <div class="guide" style="left:calc(var(--label-w) + var(--track-w) * 0.020833); top:56px; height:180px"></div>
+      <div class="scrollbar"><i style="width:100%"></i></div>
+    </div>
+    <div class="readout" aria-label="Inspector readout for the overview">
+      <h4>Selected tick (kept while panning and zooming)</h4>
+      <dl><dt>Frame</dt><dd class="frame">4,000</dd><dt>Exact position</dt><dd>1/6 beat from the origin</dd><dt>Elapsed</dt><dd>1/12 s (0.0833 s)</dd><dt>Shared by</dt><dd>1/6 beat only</dd><dt>Keyboard focus</dt><dd>1/3 beat tick, beat 2 (Enter selects it)</dd></dl>
+    </div>
+  </div>
+
+  <!-- Close-up A, B, C: first beat, 24,000 frames across the track. 4,000 = 16.6667%, 4,800 = 20% -->
+  <h3>Close-up of the first beat, step A: the 1/6 tick at frame 4,000 is selected and focused, shown as [X]</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Close-up, step A">
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines one"><span style="left:4px">0</span><span style="left:50%;margin-left:4px">12,000</span><span style="right:4px">24,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:50%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:33.3333%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:25%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:20%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:16.6667%"></div><span class="seltick" style="left:16.6667%"></span><span class="mark both" style="left:16.6667%" title="Focused and selected: 1/6 beat tick, frame 4,000">X</span></div></div>
+      <div class="guide" style="left:calc(var(--label-w) + var(--track-w) * 0.166667); top:28px; height:180px"></div>
+      <div class="scrollbar"><i style="width:12.5%"></i></div>
+    </div>
+    <div class="readout" aria-label="Inspector readout, step A">
+      <h4>Selected tick</h4>
+      <dl><dt>Frame</dt><dd class="frame">4,000</dd><dt>Exact position</dt><dd>1/6 beat from the origin</dd><dt>Elapsed</dt><dd>1/12 s (0.0833 s)</dd><dt>Shared by</dt><dd>1/6 beat only</dd><dt>Keyboard focus</dt><dd>The selected 1/6 beat tick, frame 4,000 (shown as [X])</dd></dl>
+    </div>
+  </div>
+
+  <h3>Step B: Up lands on frame 0 of the 1/5 row, Right moves focus to frame 4,800; the selection is still frame 4,000</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Close-up, step B">
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines one"><span style="left:4px">0</span><span style="left:50%;margin-left:4px">12,000</span><span style="right:4px">24,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:50%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:33.3333%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:25%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:20%"></div><span class="mark foc" style="left:20%" title="Keyboard focus: 1/5 beat tick, frame 4,800">|</span></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:16.6667%"></div><span class="seltick" style="left:16.6667%"></span><span class="mark sel" style="left:16.6667%" title="Selected: 1/6 beat tick, frame 4,000">X</span></div></div>
+      <div class="guide" style="left:calc(var(--label-w) + var(--track-w) * 0.166667); top:28px; height:180px"></div>
+      <div class="scrollbar"><i style="width:12.5%"></i></div>
+    </div>
+    <div class="readout" aria-label="Inspector readout, step B">
+      <h4>Selected tick</h4>
+      <dl><dt>Frame</dt><dd class="frame">4,000</dd><dt>Exact position</dt><dd>1/6 beat from the origin</dd><dt>Elapsed</dt><dd>1/12 s (0.0833 s)</dd><dt>Shared by</dt><dd>1/6 beat only</dd><dt>Keyboard focus</dt><dd>1/5 beat tick, frame 4,800 (press Enter to select it)</dd></dl>
+      <p>Up first lands on the 1/5 row's tick at frame 0 (that row has no tick at frame 4,000); Right moves on to frame 4,800.</p>
+    </div>
+  </div>
+
+  <h3>Step C: Enter selects the focused tick; the 1/5 tick at frame 4,800 is now selected and focused, shown as [X]</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Close-up, step C">
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines one"><span style="left:4px">0</span><span style="left:50%;margin-left:4px">12,000</span><span style="right:4px">24,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:50%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:33.3333%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:25%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:20%"></div><span class="seltick" style="left:20%"></span><span class="mark both" style="left:20%" title="Focused and selected: 1/5 beat tick, frame 4,800">X</span></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:16.6667%"></div></div></div>
+      <div class="guide" style="left:calc(var(--label-w) + var(--track-w) * 0.2); top:28px; height:180px"></div>
+      <div class="scrollbar"><i style="width:12.5%"></i></div>
+    </div>
+    <div class="readout" aria-label="Inspector readout, step C">
+      <h4>Selected tick</h4>
+      <dl><dt>Frame</dt><dd class="frame">4,800</dd><dt>Exact position</dt><dd>1/5 beat from the origin</dd><dt>Elapsed</dt><dd>0.1 s</dd><dt>Shared by</dt><dd>1/5 beat only</dd><dt>Keyboard focus</dt><dd>The selected 1/5 beat tick, frame 4,800 (shown as [X])</dd></dl>
+    </div>
+  </div>
+
+  <h3>Single-frame zoom around frame 4,000 (inset)</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Single-frame zoom around frame 4,000" style="--track-w:360px">
+      <div class="line ruler"><div class="lab">Frame</div><div class="track"><span style="left:12.5%;transform:translateX(-50%)">3,999</span><span style="left:50%;transform:translateX(-50%)">4,000</span><span style="left:87.5%;transform:translateX(-50%)">4,001</span></div></div>
+      <div class="line"><div class="lab"><span>Samples</span></div><div class="track"><div class="ticks" style="--pitch:37.5%;left:12.5%;right:0"></div></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><span class="seltick" style="left:50%"></span><span class="mark sel" style="left:50%">X</span></div></div>
+    </div>
+    <div class="readout"><p style="margin:0">The 1/6 beat tick sits exactly on frame 4,000; frames 3,999 and 4,001 are its neighbours. Arrow keys step along the 1/6 row, Enter selects.</p></div>
+  </div>
+
+  <h3>Choosing a range by keyboard: Start bar 2 and Bars to show 1</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Bar 2 only">
+      <div class="line ruler"><div class="lab">Bar</div><div class="track"><span style="left:6px">Bar 2</span></div></div>
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines" style="background-image:repeating-linear-gradient(90deg,var(--border) 0 1px,transparent 1px 25%)"><span style="left:4px">96,000</span><span style="left:25%;margin-left:4px">120,000</span><span style="left:50%;margin-left:4px">144,000</span><span style="left:75%;margin-left:4px">168,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:12.5%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:8.3333%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:6.25%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:5%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:4.1667%"></div></div></div>
+      <div class="scrollbar"><i style="width:100%"></i></div>
+    </div>
+    <div class="readout">
+      <h4>Selected tick</h4>
+      <p style="margin:0">Nothing selected yet. A successful update with a changed range clears the selection.</p>
+      <p>With only the keyboard: type Start bar 2 and Bars to show 1, then press Enter on Update grid. The range is bar 2, frames 96,000 through 191,999 (it ends at 192,000).</p>
+    </div>
+  </div>
+
+  <h3>Panning up to the range edge (End, or repeated Shift+Right)</h3>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="Range end">
+      <div class="line ruler"><div class="lab">Beat</div><div class="track"><span style="left:4px">Bar 2, beat 4</span><span style="right:8px">end</span></div></div>
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines one"><span style="left:4px">168,000</span><span style="left:50%;margin-left:4px">180,000</span><span style="right:8px">192,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:50%"></div><span class="edge"></span></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:33.3333%"></div><span class="edge"></span></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:25%"></div><span class="edge"></span></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:20%"></div><span class="edge"></span></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:16.6667%"></div><span class="edge"></span></div></div>
+      <div class="scrollbar"><i style="width:12.5%;margin-left:87.5%"></i></div>
+    </div>
+    <div class="readout">
+      <h4>Selected tick (out of view, kept)</h4>
+      <dl><dt>Frame</dt><dd class="frame">4,000</dd><dt>Position</dt><dd>1/6 beat, bar 1, beat 1</dd><dt>Keyboard focus</dt><dd>Still in the timeline</dd></dl>
+      <p>The thick line is the end of the range, frame 192,000. Pressing Shift+Right again leaves the view unchanged; Shift+Left pans back toward earlier time.</p>
+    </div>
+  </div>
+
+  <h3>Removing a row: what happens to the selection and to keyboard focus</h3>
+  <p class="note">A Remove button that has keyboard focus shows the focus ring. Add and Remove apply to the displayed grid directly, using the last applied settings; before the first grid they only change the list of rows for the next Update grid.</p>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="After removing the 1/4 row" style="--track-w:520px">
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines one"><span style="left:4px">0</span><span style="left:50%;margin-left:4px">12,000</span><span style="right:4px">24,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:50%"></div><span class="seltick" style="left:50%"></span><span class="mark sel" style="left:50%">X</span></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:33.3333%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm focused" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:20%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:16.6667%"></div><span class="seltick" style="left:50%"></span><span class="mark sel" style="left:50%">X</span></div></div>
+      <div class="guide" style="left:calc(var(--label-w) + var(--track-w) * 0.5); top:28px; height:144px"></div>
+    </div>
+    <div class="readout">
+      <h4>After Remove 1/4 beat row</h4>
+      <dl><dt>Selection</dt><dd>Kept (frame 12,000)</dd><dt>Shared by</dt><dd>1/2 beat, 1/6 beat (3/6)</dd><dt>Keyboard focus</dt><dd>Remove 1/5 beat row</dd></dl>
+      <p>The 1/2 and 1/6 rows still reach the selected position. Focus moved to the next row's Remove button. Announced: "Row 1/4 beat removed."</p>
+    </div>
+  </div>
+  <div class="fig">
+    <div class="timeline" role="group" aria-label="After removing the 1/5 row">
+      <div class="line ruler"><div class="lab">Frame</div><div class="track beatlines one"><span style="left:4px">0</span><span style="left:50%;margin-left:4px">12,000</span><span style="right:4px">24,000</span></div></div>
+      <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:50%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:33.3333%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:25%"></div></div></div>
+      <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm focused" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:16.6667%"></div></div></div>
+    </div>
+    <div class="readout">
+      <h4>After Remove 1/5 beat row</h4>
+      <dl><dt>Selection</dt><dd>Cleared</dd><dt>Keyboard focus</dt><dd>Remove 1/6 beat row</dd></dl>
+      <p>The selected position was frame 4,800, which no remaining row reaches. The inspector reads "Nothing selected yet. The row for the selected tick was removed." Announced: "Row 1/5 beat removed. Selection cleared."</p>
+    </div>
+  </div>
+  <div class="status" role="alert"><strong>! Row change failed. The previous rows are still shown.</strong>
+    <div class="error">Problem: &lt;plain-language message from the engine&gt;</div>
+    <div class="mono">Code: &lt;stable error code&gt;</div>
+    <div class="note">If a row change fails, the previous rows and the selection stay, and focus stays on the control that was used.</div></div>
+
+  <h3>First open: pre-filled settings, the rows for the next grid, and an empty timeline</h3>
+  <div class="status">
+    <div class="chips" aria-label="Rows for the next grid">
+      <strong>Rows for the next grid:</strong>
+      <span class="chip">1/2 <button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></span>
+      <span class="chip">1/3 <button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></span>
+      <span class="chip">1/4 <button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></span>
+      <span class="chip">1/5 <button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></span>
+      <span class="chip">1/6 <button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></span>
+    </div>
+    <p class="note" style="margin-bottom:0"><strong>No grid yet.</strong> The settings above are pre-filled. Choose Update grid to see the grid. Add and Remove change the list of rows for that update.</p>
+  </div>
+
+  <h3>Dense view, per row (a generic example; no value of N implied)</h3>
+  <p class="note">A row shows a density band when its neighbouring ticks in the visible part are closer than 4 CSS pixels (proposed threshold); other rows keep their ticks. Here the 1/2, 1/3 and 1/4 rows are 9, 6 and 4.5 pixels apart and keep ticks; the 1/5 and 1/6 rows are 3.6 and 3 pixels apart and show bands. The ruler shows bar labels only and notes that beat labels are hidden.</p>
+  <div class="timeline" role="group" aria-label="Dense view" style="--track-w:540px">
+    <div class="line ruler"><div class="lab">Bar</div><div class="track"><span style="left:6px">Bar 1</span><span style="left:20%;margin-left:6px">Bar 2</span><span style="left:40%;margin-left:6px">Bar 3</span><span style="left:60%;margin-left:6px">Bar 4</span><span style="left:80%;margin-left:6px">Bar 5</span></div></div>
+    <div class="line ruler"><div class="lab">Beat</div><div class="track" style="background:transparent"><span style="left:6px;font-family:var(--font);font-size:12px;color:var(--muted)">(beat labels hidden: too dense at this zoom)</span></div></div>
+    <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:9px"></div></div></div>
+    <div class="line"><div class="lab"><span>1/3 beat</span><button class="rm" type="button" aria-label="Remove 1/3 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:6px"></div></div></div>
+    <div class="line"><div class="lab"><span>1/4 beat</span><button class="rm" type="button" aria-label="Remove 1/4 beat row">Remove</button></div><div class="track"><div class="ticks" style="--pitch:4.5px"></div></div></div>
+    <div class="line"><div class="lab"><span>1/5 beat</span><button class="rm" type="button" aria-label="Remove 1/5 beat row">Remove</button></div><div class="track"><div class="band"><b>density band: zoom in to see ticks</b></div></div></div>
+    <div class="line"><div class="lab"><span>1/6 beat</span><button class="rm" type="button" aria-label="Remove 1/6 beat row">Remove</button></div><div class="track"><div class="band"><b>density band: zoom in to see ticks</b></div></div></div>
+  </div>
+
+  <h3>Irregular meter: unavailable spans (7/8 grouped 2+2+3, one bar)</h3>
+  <div class="timeline" role="group" aria-label="Irregular meter example" style="--track-w:560px">
+    <div class="line ruler"><div class="lab">Group</div><div class="track"><span style="left:6px">G1 24,000 fr</span><span style="left:28.5714%;margin-left:6px">G2 24,000 fr</span><span style="left:57.1429%;margin-left:6px">G3 36,000 fr</span></div></div>
+    <div class="line"><div class="lab"><span>1/2 beat</span><button class="rm" type="button" aria-label="Remove 1/2 beat row">Remove</button></div><div class="track">
+      <span class="mark" style="left:14.2857%;font-weight:700" aria-hidden="true">+</span>
+      <span class="mark" style="left:42.8571%;font-weight:700" aria-hidden="true">+</span>
+      <span class="mark" style="left:78.5714%;font-weight:700" aria-hidden="true">+</span></div></div>
+    <div class="line"><div class="lab"><span>1/30,000 beat</span><button class="rm" type="button" aria-label="Remove 1/30,000 beat row">Remove</button></div><div class="track">
+      <div class="unavailable" style="left:0;width:57.1429%" tabindex="0" role="note" aria-label="Unavailable: one step is 0.8 frames, finer than one frame, in groups 1 and 2"></div>
+      <div class="ticks" style="--pitch:17.5px;left:57.1429%;right:0"></div></div></div>
+  </div>
+  <p class="note mono">Hatched = unavailable: 0.8 frames per step in groups 1 and 2 (finer than one frame). Group 3 has 1.2 frames per step, so its ticks are available (drawn schematically). The 1/2 beat tick (+) of group 3 is centred in its group. Tab to a hatched span to read why.</p>
+
+  <h3>Update pending or failed: the previous result stays readable</h3>
+  <p class="note">The old grid is kept readable by the label "PREVIOUS RESULT" at full strength, a solid border, and the grid drawn at 75% strength.</p>
+  <div class="status" role="status">
+    <span class="previous-label">PREVIOUS RESULT</span> The update failed, so this is not the new grid.
+    <div class="error">Problem: &lt;plain-language message from the engine&gt;</div>
+    <div class="mono">Code: &lt;stable error code&gt;</div>
+  </div>
+  <div class="previous" aria-hidden="true">
+    <div class="grid">
+      <div class="line"><div class="lab" style="color:var(--text)"><span>1/6 beat</span></div><div class="track"><div class="ticks" style="--pitch:2.0833%"></div><span class="seltick" style="left:2.0833%"></span></div></div>
+    </div>
+  </div>
+
+  <h3>Recorded response (should have)</h3>
+  <div class="banner">RECORDED RESPONSE: &lt;name&gt; (not computed live; developer setting is on). The banner stays in every state.</div>
+  <div class="status" role="alert"><strong>! No recorded response matches these settings.</strong> Recorded mode is still on; nothing was computed live. Choose settings that match a recording, or ask a developer.</div>
+</main>
+
+<section class="inspector" aria-labelledby="inspector-h">
+  <h2 id="inspector-h">Selected tick</h2>
+  <p class="note">The inspector is plain text and needs no hover. The table compares the two readouts from steps A and C. Keyboard focus is described on its own line and never changes what is selected until Enter is pressed.</p>
+  <table class="compare">
+    <caption class="note" style="text-align:left">Frames 4,000 and 4,800 side by side (exactly 800 frames apart, about 16.67 ms)</caption>
+    <thead><tr><th scope="col">Readout</th><th scope="col">Steps A and B: 1/6 beat tick selected</th><th scope="col">Step C: 1/5 beat tick selected</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Frame</th><td class="frame">4,000</td><td class="frame">4,800</td></tr>
+      <tr><th scope="row">Exact position</th><td>1/6 beat from the origin</td><td>1/5 beat from the origin</td></tr>
+      <tr><th scope="row">Elapsed from origin</th><td class="mono">1/12 s (0.0833 s)</td><td class="mono">0.1 s</td></tr>
+      <tr><th scope="row">Shared by</th><td>1/6 beat only</td><td>1/5 beat only</td></tr>
+    </tbody>
+  </table>
+  <table class="compare" style="margin-top:16px">
+    <caption class="note" style="text-align:left">The keyboard path</caption>
+    <thead><tr><th scope="col">Key</th><th scope="col">Keyboard focus</th><th scope="col">Inspector</th></tr></thead>
+    <tbody>
+      <tr><td>(start)</td><td>The selected 1/6 beat tick, frame 4,000, shown as [X]</td><td class="mono">Frame 4,000</td></tr>
+      <tr><td>Up</td><td>1/5 beat tick, frame 0</td><td class="mono">Frame 4,000</td></tr>
+      <tr><td>Right</td><td>1/5 beat tick, frame 4,800</td><td class="mono">Frame 4,000</td></tr>
+      <tr><td>Enter</td><td>The selected 1/5 beat tick, frame 4,800, shown as [X]</td><td class="mono">Frame 4,800</td></tr>
+    </tbody>
+  </table>
+</section>
+</body>
+</html>
