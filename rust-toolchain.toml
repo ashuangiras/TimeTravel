@@ -1,0 +1,13 @@
+# Pins the Rust toolchain for TimeTravel (NFR7.1, NFR7.3).
+#
+# This file only NAMES the toolchain. Current rustup (1.28 and later) does not
+# install what it names on first use, so run `scripts/setup-tools.sh`, which
+# installs the toolchain, its components and its target explicitly.
+#
+# Keep `channel` equal to RUST_TOOLCHAIN in scripts/tool-versions.env (the one
+# place that records tool versions); scripts/check.sh reports a mismatch.
+[toolchain]
+channel = "1.93.1"
+profile = "minimal"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+targets = ["wasm32-unknown-unknown"]

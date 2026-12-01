@@ -1,0 +1,7 @@
+{
+  "name": "large-integer-sample-rate",
+  "description": "A correctly spelled whole number too large for any native integer is kept exactly. U1 does not enforce the sample-rate limit, so it is not-yet-supported; from U2 it is limit-exceeded (sample-rate), and this case is then superseded.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":99999999999999999999999,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "not-yet-supported", "rule": "first-slice-subset",
+                "message": "This build supports only 120 quarter-note BPM, 4/4 and 48000 Hz from bar 1 with the first-slice division sets." }
+}

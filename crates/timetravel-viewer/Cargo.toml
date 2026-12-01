@@ -1,0 +1,54 @@
+[package]
+name = "timetravel-viewer"
+description = "The TimeTravel viewer user interface (Leptos on Canvas 2D)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "timetravel_viewer"
+path = "src/lib.rs"
+
+# The program Trunk builds into the page's WebAssembly module.
+[[bin]]
+name = "timetravel-viewer"
+path = "src/main.rs"
+
+[features]
+# The test-and-measurement build only, off by default: the timeline element
+# carries a read-only count of completed grid draws, so the frame-rate script
+# and the viewer checks can tell when a redraw has finished. The shipped viewer
+# is built without it and scripts/check.sh proves that.
+measure = []
+
+# Test-only, never built by Trunk and never part of dist/: the module the Node
+# check scripts/wasm-guard-check.mjs loads. It runs this crate's real bridge
+# guard and the real viewer logic against a real WebAssembly trap. Cargo builds
+# an example only when asked (scripts/wasm-guard-check.sh) and for lint.
+[[example]]
+name = "guard_check"
+path = "src/guard_check.rs"
+crate-type = ["cdylib"]
+
+[dependencies]
+timetravel-viewer-core = { path = "../timetravel-viewer-core" }
+leptos = { version = "0.8", features = ["csr"] }
+# The version is pinned with `=` because the wasm-bindgen command line tool in
+# scripts/tool-versions.env must match this library exactly (the bridge crate
+# pins the same one).
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = { version = "0.3", features = [
+    "CanvasRenderingContext2d",
+    "console",
+    "CssStyleDeclaration",
+    "Document",
+    "Element",
+    "HtmlCanvasElement",
+    "Window",
+] }
+
+[lints]
+workspace = true

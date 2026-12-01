@@ -368,6 +368,7 @@ An unavailable span (120 quarter-note BPM, 4/4, 48 kHz): division 24,001 has a s
 | Limit identifier (`limit.name`) | Value | What it bounds |
 |---------------------------------|-------|----------------|
 | `request-bytes` | 1,048,576 | The encoded request, in UTF-8 bytes (command line and bridge only) |
+| `json-nesting-depth` | 64 | How deeply objects and arrays are nested in the encoded request (command line and bridge only). Depth is the number of objects and arrays open at the same time: the root object is level 1, each object or array inside another adds one, and strings, numbers, `true`, `false` and `null` add none. 64 levels are accepted and level 65 is refused. |
 | `tempo-whole-digits` | 6 | Digits before the decimal point in the tempo text, counted as supplied |
 | `tempo-decimal-digits` | 6 | Digits after the decimal point in the tempo text, counted as supplied |
 | `sample-rate` | 1,000,000 | The sample rate in Hz |
@@ -392,7 +393,7 @@ Each reachable limit and the first value beyond it is tested at the public inter
 **Decoder (owned by `GridContract`; used by the command line tool and the bridge; delivered in U1)**
 
 1. **Size.** The encoded input is limited to 1,048,576 UTF-8 bytes while it is read; more is `limit-exceeded`, limit `request-bytes`.
-2. **Document.** The input must be non-empty, valid UTF-8, one valid JSON document, with no duplicate key in any object (at any depth), whose root value is an object. Otherwise `malformed-request` with the rule `empty-input`, `not-utf-8`, `not-json`, `duplicate-key` or `not-an-object`.
+2. **Document.** The input must be non-empty, valid UTF-8 and one valid JSON document, whatever its nesting. Valid JSON is never reported as `not-json` because of how deep it is. (One other narrow case: a string holding an unpaired `\u` surrogate escape, such as `"\ud800"`, is not representable as text, so the decoder treats it as `not-json`.) A valid document nested more than 64 levels (counted as in the limits table) is `limit-exceeded`, limit `json-nesting-depth`, with no field and no rule; the depth check is made on the whole valid document before the repeated-key and root checks, so a document that is both too deep and repeats a key reports the depth limit. Then there must be no duplicate key in any object (at any depth) and the root value must be an object. Otherwise `malformed-request` with the rule `empty-input`, `not-utf-8`, `not-json`, `duplicate-key` or `not-an-object`.
 3. **Version.** A missing version is `invalid-field` (field `version`, rule `required`); a version that is not a string is `invalid-field` (rule `wrong-type`); a string that is not `major.minor` (`"99"`, `"v1"`) is `invalid-field` (rule `version-format`). A well-formed version that is not supported (`"99.0"`) is `unsupported-version`, which lists the supported versions.
 4. **Unknown fields.** A request field the version does not define, at any depth, is `invalid-field`, rule `unknown-field`, with the field path.
 5. **Shape of each field, in the fixed order** (version, `tempo.value`, `tempo.note`, `tempo.dotted`, `meter.numerator`, `meter.denominator`, `beatGrouping` and each entry, `sampleRate`, `startBar`, `barCount`, `divisions` and each entry, `frameRounding`): a missing required field is `invalid-field` (rule `required`); a value of the wrong JSON type, including `null`, is `invalid-field` (rule `wrong-type`). **Integer tokens are checked for spelling before any numeric conversion**: in an integer field a token spelled with a decimal point or an exponent (`1.0`, `1e0`, `1E0`) is `invalid-field` with the rule `whole-number`, whatever its value. A token spelled as whole-number digits is read exactly at any length and kept as an exact value (or its original token) until its field-limit check, so a very large integer reaches the limit checks instead of overflowing or being narrowed first.
@@ -577,7 +578,7 @@ The version cases, with the version `"0.1"` supported:
 
 ```json
 { "kind": "error", "version": "0.1", "code": "internal-failure", "rule": "wasm-start-failure",
-  "message": "The engine could not start in the browser." }
+  "message": "The engine could not start in the browser. Reload the page to try again." }
 ```
 
 ### Tempo text

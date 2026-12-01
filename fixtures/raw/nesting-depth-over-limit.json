@@ -1,0 +1,8 @@
+{
+  "name": "nesting-depth-over-limit",
+  "description": "Valid JSON that nests 65 levels: the request object is level 1 and 64 arrays inside it (written in groups of ten brackets, which JSON allows). It is refused as limit-exceeded (json-nesting-depth, limit 64), never as not-json.",
+  "input": { "text": "{\"version\":\"0.1\",\"x\":[[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[ 1 ]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "limit-exceeded",
+                "limit": { "name": "json-nesting-depth", "value": "64" },
+                "message": "The request is nested more than 64 levels deep." }
+}

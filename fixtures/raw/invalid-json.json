@@ -1,0 +1,7 @@
+{
+  "name": "invalid-json",
+  "description": "Truncated JSON: the text is not one valid JSON document.",
+  "input": { "text": "{\"version\":" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "not-json",
+                "message": "The request is not valid JSON." }
+}

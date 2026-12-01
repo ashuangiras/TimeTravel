@@ -1,0 +1,7 @@
+{
+  "name": "nesting-depth-invalid-json",
+  "description": "Deep and also not valid JSON: 100 levels (ten groups of ten brackets) around a stray character x. Validity is judged first, so this is not-json, not a depth error.",
+  "input": { "text": "[[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ [[[[[[[[[[ x ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]] ]]]]]]]]]]" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "not-json",
+                "message": "The request is not valid JSON." }
+}

@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TimeTravel</title>
+    <!-- No favicon file: an empty icon, so the page asks for nothing else. -->
+    <link rel="icon" href="data:," />
+    <link data-trunk rel="css" href="style.css" />
+    <!-- The bridge module (the engine) is built separately by
+         scripts/build-bridge-module.sh and copied here as its own module. -->
+    <link data-trunk rel="copy-dir" href="../../target/viewer-bridge" data-target-path="bridge" />
+    <link data-trunk rel="copy-file" href="bridge-loader.js" />
+    <link data-trunk rel="copy-file" href="bridge-loader-core.js" />
+    <!-- data-wasm-opt="0" turns the wasm-opt pass off: Trunk would otherwise
+         download the wasm-opt tool on a release build, and the build needs no
+         network once its tools and crates are installed (NFR9.2). -->
+    <link data-trunk rel="rust" data-bin="timetravel-viewer" data-wasm-opt="0" />
+    <script type="module" src="./bridge-loader.js"></script>
+  </head>
+  <body></body>
+</html>

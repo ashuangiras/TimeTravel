@@ -1,0 +1,39 @@
+# Trunk builds and serves the viewer (NFR7.4). Run from the repository root:
+#
+#   trunk build --release --offline         the shipped viewer, into dist/viewer
+#   trunk serve --offline                    serve it on 127.0.0.1 only
+#   trunk build --release --offline --features measure --dist dist/viewer-measure
+#                                    the test-and-measurement variant, which
+#                                    also carries the draw count
+#
+# `--offline` skips Trunk's check for a newer Trunk and refuses to download any
+# tool: the build uses the wasm-bindgen installed by scripts/setup-tools.sh.
+#
+# Nothing here is ever deployed (no hosting is built). `dist/` is git-ignored.
+
+[build]
+target = "crates/timetravel-viewer/index.html"
+dist = "dist/viewer"
+# No integrity hashes on the preload links: current Chrome logs a console
+# warning about them, and the console must hold only what the bridge guard
+# writes. The files are the page's own, served from the same local server.
+no_sri = true
+
+[serve]
+# The local server listens on the loopback address only, written here
+# explicitly and not left to the tool's default (NFR7.2). `addresses` is the
+# current spelling of the older `address`; the address lookup is off so the
+# server does not also list or open a second name for the machine.
+addresses = ["127.0.0.1"]
+disable_address_lookup = true
+port = 8080
+open = false
+# No live-reload script is injected, so the page makes no request but for its
+# own build files and the console holds only what the bridge guard writes.
+no_autoreload = true
+
+# The engine's module is built separately, before the viewer's own module.
+[[hooks]]
+stage = "pre_build"
+command = "bash"
+command_arguments = ["scripts/build-bridge-module.sh"]

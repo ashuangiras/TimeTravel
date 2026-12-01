@@ -1,0 +1,7 @@
+{
+  "name": "invalid-utf-8",
+  "description": "A request whose bytes are not valid UTF-8, run through the command line tool and the shared byte decoder.",
+  "input": { "bytesHex": "7b2276657273696f6e223a22302e31222c2278223a22ff227d" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "not-utf-8",
+                "message": "The request is not valid UTF-8 text." }
+}

@@ -1,0 +1,108 @@
+//! Writing and reading the contract's messages as text (C1).
+//!
+//! The same typed value always gives the same text, byte for byte, so the
+//! library, the command line tool and the bridge agree (BR4.6, NFR10.1). Field
+//! order is the contract's; documents are compact, with no extra whitespace.
+
+use serde::Serialize;
+
+use crate::error::ContractError;
+use crate::request::GridRequest;
+use crate::result::{GridResult, Outcome};
+
+/// Why a text could not be read as an outcome.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutcomeError(pub String);
+
+/// The text written if serialization itself ever failed. It cannot for these
+/// plain types, but the encoder never panics and never writes nothing.
+const FALLBACK: &str = r#"{"kind":"error","version":"0.1","code":"internal-failure","rule":"engine-failure","message":"The engine failed. Try again."}"#;
+
+#[derive(Serialize)]
+#[serde(tag = "kind")]
+enum OutcomeRef<'a> {
+    #[serde(rename = "grid-result")]
+    GridResult(&'a GridResult),
+    #[serde(rename = "error")]
+    Error(&'a ContractError),
+}
+
+fn to_text(outcome: &OutcomeRef<'_>) -> String {
+    serde_json::to_string(outcome).unwrap_or_else(|_| FALLBACK.to_owned())
+}
+
+/// A JSON string literal for `text`, escaped.
+fn string_literal(text: &str) -> String {
+    serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_owned())
+}
+
+fn list(items: impl Iterator<Item = String>) -> String {
+    format!("[{}]", items.collect::<Vec<_>>().join(","))
+}
+
+/// Writes a request as one compact JSON document, in the contract's field
+/// order. Integers are written exactly as the typed request holds them, at any
+/// size, and `dotted` only when it is `true`.
+#[must_use]
+pub fn encode_request(request: &GridRequest) -> String {
+    let dotted = if request.tempo.dotted {
+        r#","dotted":true"#
+    } else {
+        ""
+    };
+    let rounding = request
+        .frame_rounding
+        .as_deref()
+        .map(|value| format!(r#","frameRounding":{}"#, string_literal(value)))
+        .unwrap_or_default();
+    format!(
+        concat!(
+            r#"{{"version":{version},"tempo":{{"value":{value},"note":{note}{dotted}}},"#,
+            r#""meter":{{"numerator":{numerator},"denominator":{denominator}}},"#,
+            r#""beatGrouping":{grouping},"sampleRate":{rate},"startBar":{start},"#,
+            r#""barCount":{count},"divisions":{divisions}{rounding}}}"#
+        ),
+        version = string_literal(request.version.as_str()),
+        value = string_literal(&request.tempo.value),
+        note = string_literal(&request.tempo.note),
+        dotted = dotted,
+        numerator = request.meter.numerator,
+        denominator = request.meter.denominator,
+        grouping = list(request.beat_grouping.iter().map(ToString::to_string)),
+        rate = request.sample_rate,
+        start = request.start_bar,
+        count = request.bar_count,
+        divisions = list(request.divisions.iter().map(ToString::to_string)),
+        rounding = rounding,
+    )
+}
+
+/// Writes a result as one compact JSON document with `kind: "grid-result"`.
+#[must_use]
+pub fn encode_result(result: &GridResult) -> String {
+    to_text(&OutcomeRef::GridResult(result))
+}
+
+/// Writes an error as one compact JSON document with `kind: "error"`.
+#[must_use]
+pub fn encode_error(error: &ContractError) -> String {
+    to_text(&OutcomeRef::Error(error))
+}
+
+/// Writes an outcome: the result when there is one, otherwise the error.
+#[must_use]
+pub fn encode_outcome(outcome: &Result<GridResult, ContractError>) -> String {
+    match outcome {
+        Ok(result) => encode_result(result),
+        Err(error) => encode_error(error),
+    }
+}
+
+/// Reads an outcome document, telling a result from an error by `kind`. Fields
+/// this version does not know are ignored, as a caller must (BR1.4).
+///
+/// # Errors
+/// An [`OutcomeError`] describing why the text is not an outcome.
+pub fn decode_outcome(text: &str) -> Result<Outcome, OutcomeError> {
+    serde_json::from_str(text).map_err(|error| OutcomeError(error.to_string()))
+}

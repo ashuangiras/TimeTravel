@@ -1,0 +1,17 @@
+[package]
+name = "timetravel-viewer-core"
+description = "The viewer's logic in plain Rust, tested natively."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+timetravel-contract = { path = "../timetravel-contract" }
+
+[dev-dependencies]
+# Tests run the real text entry natively, beside a stub for the failure modes.
+timetravel-bridge = { path = "../timetravel-bridge" }
+
+[lints]
+workspace = true

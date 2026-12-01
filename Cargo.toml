@@ -1,0 +1,34 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/timetravel-contract",
+    "crates/timetravel-engine",
+    "crates/timetravel-cli",
+    "crates/timetravel-bridge",
+    "crates/timetravel-viewer-core",
+    "crates/timetravel-viewer",
+    "crates/timetravel-measure",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# Dependency versions are declared here once the steps that need them arrive,
+# and the resolved set is fixed by the committed Cargo.lock (NFR8.2).
+[workspace.dependencies]
+# serde and serde_json sit only in the contract crate (NFR10.16).
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["raw_value"] }
+
+[workspace.lints.rust]
+# The contract and engine crates also carry `#![forbid(unsafe_code)]` (NFR10.6).
+# Every other crate avoids unsafe code; a deliberate use needs a visible,
+# reasoned `#[allow]`, recorded at the checkpoint.
+unsafe_code = "deny"
+
+[workspace.lints.clippy]
+# Clippy warnings fail the build from the start (team Code Style rule).
+all = { level = "deny", priority = -1 }

@@ -1,0 +1,7 @@
+{
+  "name": "not-an-object",
+  "description": "A valid JSON document whose root is not an object.",
+  "input": { "text": "[]" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "not-an-object",
+                "message": "The request must be one JSON object." }
+}

@@ -1,0 +1,18 @@
+{
+  "stage": "code-generation",
+  "unit": "u1-walking-skeleton",
+  "version": 1,
+  "writes": [
+    { "path": "Cargo.toml" },
+    { "path": "Cargo.lock" },
+    { "path": "Trunk.toml" },
+    { "path": "rust-toolchain.toml" },
+    { "path": "README.md" },
+    { "path": ".gitignore" },
+    { "path": "crates/" },
+    { "path": "fixtures/" },
+    { "path": "scripts/" },
+    { "path": "measure/" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

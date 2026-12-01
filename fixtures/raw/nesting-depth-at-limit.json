@@ -1,0 +1,7 @@
+{
+  "name": "nesting-depth-at-limit",
+  "description": "The request object is level 1 and 63 arrays inside it make 64 levels, exactly the nesting limit. It is not a depth error: the decoder goes on and refuses the unknown field x for its own reason.",
+  "input": { "text": "{\"version\":\"0.1\",\"x\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "x", "rule": "unknown-field",
+                "message": "The request has a field this version does not define: x." }
+}

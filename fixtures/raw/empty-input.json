@@ -1,0 +1,7 @@
+{
+  "name": "empty-input",
+  "description": "No bytes at all: the first problem is that the request is empty.",
+  "input": { "text": "" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "empty-input",
+                "message": "The request is empty. Send one JSON request." }
+}

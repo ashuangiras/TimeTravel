@@ -1,0 +1,7 @@
+{
+  "name": "repeated-key",
+  "description": "An object repeats the key version; a repeated key is refused at any depth.",
+  "input": { "text": "{\"version\":\"0.1\",\"version\":\"0.1\"}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "duplicate-key",
+                "message": "The request repeats the key version." }
+}

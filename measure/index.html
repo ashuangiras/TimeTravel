@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<!--
+  The browser measurement page (NFR3.3, NFR3.4, NFR3.5, NFR3.8). It is not part of
+  the viewer. Serve it from this repository with:
+
+    bash scripts/build-bridge-module.sh        (once; builds target/viewer-bridge/)
+    node measure/serve.mjs                     (serves 127.0.0.1:8090 only)
+
+  then open http://127.0.0.1:8090/ in a browser and press "Run measurement"
+  (or open http://127.0.0.1:8090/?autorun=1). The page prints the fixed report.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TimeTravel measurement page</title>
+    <link rel="icon" href="data:," />
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 1.5rem; }
+      pre { background: #f4f4f4; padding: 1rem; overflow-x: auto; }
+    </style>
+  </head>
+  <body>
+    <h1>TimeTravel measurement page</h1>
+    <p>
+      Times the bridge's WebAssembly text entry in this browser for the typical two-bar request:
+      start-up once, then warm-up and measured calls. A target, never a gate.
+    </p>
+    <p><button id="run" type="button" data-testid="measure-run-button">Run measurement</button></p>
+    <pre id="report" data-testid="measure-report" aria-live="polite">Not run yet.</pre>
+    <script type="module" src="./bridge-timing.js"></script>
+  </body>
+</html>

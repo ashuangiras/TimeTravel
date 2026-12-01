@@ -1,0 +1,8 @@
+{
+  "name": "limit-regression-65-divisions",
+  "description": "Regression: 65 division entries that reduce to {5, 6} are counted as supplied, before duplicates are removed, so the request is limit-exceeded (divisions-per-request) in U1 and in U2. It must never match the {5, 6} success fixture after deduplication, which is why it is a raw-input case and not a grid fixture.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5,6,5]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "limit-exceeded", "field": "divisions",
+                "limit": { "name": "divisions-per-request", "value": "64" },
+                "message": "The request lists more than 64 divisions." }
+}

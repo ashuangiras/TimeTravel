@@ -1,0 +1,33 @@
+[package]
+name = "timetravel-cli"
+description = "The timetravel command line tool and its testable runner."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+name = "timetravel_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "timetravel"
+path = "src/main.rs"
+
+# A test program of its own (no libtest harness): it is also the helper that
+# checks the real standard error of a panicking run. Never shipped.
+[[test]]
+name = "panic_text"
+path = "tests/panic_text.rs"
+harness = false
+
+[dependencies]
+timetravel-contract = { path = "../timetravel-contract" }
+timetravel-engine = { path = "../timetravel-engine" }
+
+[dev-dependencies]
+# The agreement test compares the command line tool with the bridge's text entry.
+timetravel-bridge = { path = "../timetravel-bridge" }
+
+[lints]
+workspace = true

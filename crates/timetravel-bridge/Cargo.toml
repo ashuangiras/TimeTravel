@@ -1,0 +1,26 @@
+[package]
+name = "timetravel-bridge"
+description = "The WebAssembly text entry to the TimeTravel engine."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[lib]
+# cdylib is the WebAssembly module (its own module, separate from the viewer's,
+# so a trap in it is catchable by the viewer); rlib lets native tests and the
+# other crates use the plain Rust entry.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+timetravel-contract = { path = "../timetravel-contract" }
+timetravel-engine = { path = "../timetravel-engine" }
+
+# The glue is only needed (and only compiled) for the WebAssembly target. The
+# version is pinned with `=` because the wasm-bindgen command line tool in
+# scripts/tool-versions.env must match this library exactly.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+
+[lints]
+workspace = true
