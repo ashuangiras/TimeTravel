@@ -174,7 +174,8 @@ fn session_an_error_answer_shows_one_line_and_keeps_the_grid() {
         .expect("sent");
     let kept = session.displayed().cloned().expect("a grid");
 
-    // S5: a tempo the first slice does not support.
+    // S5: a tempo that is not digits (from U2 an invalid-field error; U1
+    // answered not-yet-supported).
     let draft = typed(|draft| draft.tempo = "abc".to_owned());
     let answered = session.submit(&draft, &mut RealBridge).expect("sent");
     assert_eq!(answered.effect, Effect::ErrorShown);
@@ -184,7 +185,7 @@ fn session_an_error_answer_shows_one_line_and_keeps_the_grid() {
     );
     assert_eq!(
         line(&session),
-        "This build supports only 120 quarter-note BPM, 4/4 and 48000 Hz from bar 1 with the first-slice division sets. (not-yet-supported)"
+        "Tempo must be written as digits with an optional decimal point and digits, such as 120 or 133.3. (invalid-field)"
     );
     assert_eq!(
         session.line().map(Message::kind),
@@ -196,10 +197,11 @@ fn session_an_error_answer_shows_one_line_and_keeps_the_grid() {
         "an error answer does not latch the bridge"
     );
 
-    // S17: Bars to show 1 with the five rows is not a supported case either.
-    let draft = typed(|draft| draft.bars_to_show = "1".to_owned());
+    // S17: a zero tempo is refused too (from U2 a bar count of 1 with the five
+    // rows is a valid request, so it no longer serves as an error case).
+    let draft = typed(|draft| draft.tempo = "0".to_owned());
     session.submit(&draft, &mut RealBridge).expect("sent");
-    assert!(line(&session).ends_with("(not-yet-supported)"));
+    assert!(line(&session).ends_with("(invalid-field)"));
     assert_eq!(session.displayed(), Some(&kept));
 }
 

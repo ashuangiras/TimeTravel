@@ -5,10 +5,23 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
+# `cargo run -p timetravel-measure` keeps running the timing program now that
+# the package has a second program, compat_observe.
+default-run = "timetravel-measure"
+
+[[bin]]
+name = "compat_observe"
+path = "src/compat_observe.rs"
 
 [dependencies]
 timetravel-contract = { path = "../timetravel-contract" }
 timetravel-engine = { path = "../timetravel-engine" }
+
+[features]
+# Test and measurement only: forward the engine's force-wide harness, so case b
+# (the typical request with the wide arithmetic path forced) can be timed. Off by
+# default; never enabled by `scripts/check.sh` runs of the shipped builds.
+force-wide = ["timetravel-engine/force-wide"]
 
 [lints]
 workspace = true

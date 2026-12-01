@@ -297,7 +297,7 @@ fn viewer_an_error_or_a_settings_problem_leaves_everything_as_it_was() {
             .status()
             .expect("a line")
             .line()
-            .ends_with("(not-yet-supported)")
+            .ends_with("(invalid-field)")
     );
     assert_eq!(
         (

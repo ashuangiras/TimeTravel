@@ -3,10 +3,12 @@
 //!
 //! Bar 1, beat 1 is the origin (time 0, frame 0). Every length is computed
 //! exactly from the inputs; no length is a stored constant. The component
-//! accepts any tempo, counted note, meter and grouping it is given (BR2.4); the
-//! restriction to U1's two cases lives only in the engine entry.
+//! accepts any tempo, counted note, meter and grouping it is given (BR2.4), and
+//! owns the checks of the fields it builds from (BR1.2 to BR1.5): the tempo
+//! text, the meter, the beat grouping and the sample rate.
 
 use crate::exact::{ExactError, ExactFraction};
+use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 
 /// The note value a tempo counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +55,8 @@ pub enum TimelineError {
     InvalidGrouping,
     /// An exact calculation failed.
     Exact(ExactError),
+    /// A field of the request failed a check (the first one found).
+    Rejected(Rejection),
 }
 
 impl From<ExactError> for TimelineError {
@@ -121,7 +125,10 @@ impl Timeline {
         if meter_denominator == 0 {
             return Err(TimelineError::InvalidMeter);
         }
-        let grouping_sum: u64 = grouping.iter().map(|entry| u64::from(*entry)).sum();
+        let grouping_sum = grouping.iter().try_fold(0_u64, |sum, entry| {
+            sum.checked_add(u64::from(*entry))
+                .ok_or(TimelineError::InvalidGrouping)
+        })?;
         if grouping.is_empty()
             || grouping.contains(&0)
             || grouping_sum != u64::from(meter_numerator)
@@ -129,13 +136,17 @@ impl Timeline {
             return Err(TimelineError::InvalidGrouping);
         }
 
+        let frames_per_second = i128::from(sample_rate)
+            .checked_mul(60)
+            .ok_or(ExactError::Overflow)?;
         let frames_per_counted_note =
-            ExactFraction::from_integer(60 * i128::from(sample_rate))?.checked_div(tempo)?;
+            ExactFraction::from_integer(frames_per_second)?.checked_div(tempo)?;
         // A counted note is 1/n of a whole note, or 3/(2n) when dotted.
+        let plain_value = ExactFraction::new(1, counted_note.per_whole_note())?;
         let note_value = if dotted {
-            ExactFraction::new(3, 2 * counted_note.per_whole_note())?
+            plain_value.checked_mul(ExactFraction::new(3, 2)?)?
         } else {
-            ExactFraction::new(1, counted_note.per_whole_note())?
+            plain_value
         };
         let frames_per_whole_note = frames_per_counted_note.checked_div(note_value)?;
         let denominator = i128::from(meter_denominator);
@@ -178,4 +189,156 @@ impl Timeline {
     pub const fn sample_rate(&self) -> u64 {
         self.sample_rate
     }
+}
+
+// ---------------------------------------------------------------------------
+// The checks this block owns (BR1.1 to BR1.5). `EngineApi` calls them in the
+// request's fixed field order, supplies the limits, and maps a failure to the
+// contract's error; the counted note and the dot are not checked here, because
+// the engine's `CountedNote` and a boolean cannot hold an invalid value.
+// ---------------------------------------------------------------------------
+
+/// The largest meter numerator (the smallest is 1).
+pub const MAX_METER_NUMERATOR: u32 = 32;
+
+fn digits_only(part: &str) -> bool {
+    !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// Splits tempo text of the form digits with an optional decimal point and
+/// digits into its whole and decimal digits, as supplied. A sign, an exponent, a
+/// space, `.5` and `5.` give `None`.
+fn split_tempo(text: &str) -> Option<(&str, &str)> {
+    match text.split_once('.') {
+        Some((whole, decimals)) if digits_only(whole) && digits_only(decimals) => {
+            Some((whole, decimals))
+        }
+        None if digits_only(text) => Some((text, "")),
+        _ => None,
+    }
+}
+
+fn tempo_rejection(rejection: Rejection) -> TimelineError {
+    TimelineError::Rejected(rejection)
+}
+
+/// Reads the tempo text as an exact fraction: the digits over ten to the number
+/// of decimal digits, in lowest terms (`133.3` is exactly `1333/10`).
+///
+/// The digits are counted as supplied, before any normalizing: `0000000120` has
+/// ten whole digits. The checks run in this order: the text, the whole digits,
+/// the decimal digits, then zero (BR1.2).
+///
+/// # Errors
+/// A [`TimelineError::Rejected`] on `tempo.value` with the rule `TempoText` or
+/// `GreaterThanZero`, or the limit `TempoWholeDigits` or `TempoDecimalDigits`;
+/// [`TimelineError::Exact`] if the digits cannot be held exactly (only possible
+/// with digit limits far above the documented ones).
+pub fn parse_tempo(text: &str, limits: &Limits) -> Result<ExactFraction, TimelineError> {
+    let Some((whole, decimals)) = split_tempo(text) else {
+        return Err(tempo_rejection(Rejection::rule(
+            Field::TempoValue,
+            Rule::TempoText,
+        )));
+    };
+    if whole.len() > limits.tempo_whole_digits {
+        return Err(tempo_rejection(Rejection::limit(
+            Field::TempoValue,
+            LimitName::TempoWholeDigits,
+        )));
+    }
+    if decimals.len() > limits.tempo_decimal_digits {
+        return Err(tempo_rejection(Rejection::limit(
+            Field::TempoValue,
+            LimitName::TempoDecimalDigits,
+        )));
+    }
+    let numerator: i128 = format!("{whole}{decimals}")
+        .parse()
+        .map_err(|_| ExactError::Overflow)?;
+    if numerator == 0 {
+        return Err(tempo_rejection(Rejection::rule(
+            Field::TempoValue,
+            Rule::GreaterThanZero,
+        )));
+    }
+    let places = u32::try_from(decimals.len()).map_err(|_| ExactError::Overflow)?;
+    let denominator = 10_i128.checked_pow(places).ok_or(ExactError::Overflow)?;
+    Ok(ExactFraction::new(numerator, denominator)?)
+}
+
+/// Checks the meter numerator: a whole number from 1 to 32.
+///
+/// # Errors
+/// `AllowedRange` on `meter.numerator` for anything else, of any size.
+pub fn check_meter_numerator(value: WholeInput) -> Result<u32, Rejection> {
+    value
+        .positive()
+        .filter(|number| *number <= u64::from(MAX_METER_NUMERATOR))
+        .and_then(|number| u32::try_from(number).ok())
+        .ok_or(Rejection::rule(Field::MeterNumerator, Rule::AllowedRange))
+}
+
+/// Checks the meter denominator: a note value, 1, 2, 4, 8, 16 or 32.
+///
+/// # Errors
+/// `AllowedValue` on `meter.denominator` for anything else, of any size.
+pub fn check_meter_denominator(value: WholeInput) -> Result<u32, Rejection> {
+    value
+        .positive()
+        .filter(|number| matches!(number, 1 | 2 | 4 | 8 | 16 | 32))
+        .and_then(|number| u32::try_from(number).ok())
+        .ok_or(Rejection::rule(Field::MeterDenominator, Rule::AllowedValue))
+}
+
+/// Checks the beat grouping against the (already valid) meter numerator.
+///
+/// First every entry is checked in order (below 1 is `PositiveWholeNumber` at
+/// its own place, `beatGrouping[i]`), and only then the sum: an empty list or a
+/// sum that differs from the numerator is `GroupingSum` on `beatGrouping`. The
+/// sum is never added up unchecked: each entry is first compared with the
+/// numerator, and a running sum that would pass it ends the check at once, so
+/// an entry of any size, and two entries of the largest 64-bit value, are
+/// compared and never added (BR1.4).
+///
+/// # Errors
+/// A [`Rejection`] with `PositiveWholeNumber` or `GroupingSum`.
+pub fn check_beat_grouping(entries: &[WholeInput], numerator: u32) -> Result<Vec<u32>, Rejection> {
+    for (index, entry) in entries.iter().enumerate() {
+        if entry.is_below_one() {
+            return Err(Rejection::rule(
+                Field::BeatGroupingEntry(index),
+                Rule::PositiveWholeNumber,
+            ));
+        }
+    }
+    let failed = Rejection::rule(Field::BeatGrouping, Rule::GroupingSum);
+    let mut running = 0_u32;
+    let mut grouping = Vec::with_capacity(entries.len().min(MAX_METER_NUMERATOR as usize));
+    for entry in entries {
+        let value = entry
+            .positive()
+            .and_then(|number| u32::try_from(number).ok())
+            .filter(|number| *number <= numerator)
+            .ok_or(failed)?;
+        running = running
+            .checked_add(value)
+            .filter(|sum| *sum <= numerator)
+            .ok_or(failed)?;
+        grouping.push(value);
+    }
+    if grouping.is_empty() || running != numerator {
+        return Err(failed);
+    }
+    Ok(grouping)
+}
+
+/// Checks the sample rate: a whole number of 1 or more, at most the supplied
+/// limit.
+///
+/// # Errors
+/// `PositiveWholeNumber` below 1; the `SampleRate` limit above the maximum, of
+/// any size. A value exactly at the limit is accepted.
+pub fn check_sample_rate(value: WholeInput, limits: &Limits) -> Result<u64, Rejection> {
+    value.positive_within(Field::SampleRate, LimitName::SampleRate, limits.sample_rate)
 }

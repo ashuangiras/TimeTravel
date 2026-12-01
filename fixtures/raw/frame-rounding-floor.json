@@ -1,0 +1,7 @@
+{
+  "name": "frame-rounding-floor",
+  "description": "frameRounding \"floor\" is a string that passes the decoder but is not an allowed value: nearest is the only one. U1 answered not-yet-supported (case not-yet-supported-frame-rounding-floor); from U2 it is invalid-field (allowed-value) on frameRounding. The case was renamed when U2 superseded the U1 answer.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6],\"frameRounding\":\"floor\"}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "frameRounding", "rule": "allowed-value",
+                "message": "Frame rounding must be nearest." }
+}

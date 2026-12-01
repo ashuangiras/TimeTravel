@@ -5,6 +5,7 @@
 
 use std::cmp::Ordering;
 
+use num_rational::BigRational;
 use timetravel_engine::exact::{ExactError, ExactFraction, FramePosition, MAX_MAGNITUDE};
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
@@ -262,4 +263,349 @@ fn exact_property_results_are_always_in_lowest_terms_and_correct() {
         let floor = a.floor();
         assert!(frac(floor, 1) <= a && a < frac(floor + 1, 1));
     }
+}
+
+// ---------------------------------------------------------------------------
+// U2 Step 4 (BR5.1 to BR5.4, NFR1.2 to NFR1.5): the exact-value entry condition
+// before the supported range widens. Written before the wide path exists; the
+// wide-intermediate cases failed against U1's arithmetic (see the unit record).
+// ---------------------------------------------------------------------------
+
+/// 2^62 and 3^39 are coprime and both about 2^62, so their product still fits
+/// 128 bits while a numerator of about 2^122 times either one does not.
+const P: i128 = 1 << 62;
+const Q: i128 = 4_052_555_153_018_976_267;
+
+/// `(2^60 x denominator + 1) / denominator`: a fraction a little above 2^60 whose
+/// numerator is about 2^122 (inside the bound) and is in lowest terms.
+fn just_above_two_to_the_60(denominator: i128) -> ExactFraction {
+    frac((1_i128 << 60) * denominator + 1, denominator)
+}
+
+// (a) A wide intermediate that reduces to a valid result is kept.
+
+#[test]
+fn exact_a_sum_whose_cross_products_overflow_but_whose_result_fits_is_kept() {
+    // Each cross product is about 2^184, far beyond 128 bits, yet the two
+    // values nearly cancel: the exact difference is 1/P - 1/Q = (Q - P)/(P x Q).
+    let x = just_above_two_to_the_60(P);
+    let y = just_above_two_to_the_60(Q);
+    let expected = frac(Q - P, P * Q);
+    assert_eq!(x.checked_sub(y), Ok(expected));
+    assert_eq!(y.checked_sub(x), Ok(frac(P - Q, P * Q)));
+    // The same cancellation written as a sum with the sign on the other term.
+    let negative_y = frac(-y.numerator(), y.denominator());
+    assert_eq!(x.checked_add(negative_y), Ok(expected));
+}
+
+#[test]
+fn exact_a_sum_that_overflows_before_it_is_reduced_is_kept() {
+    // (2^126 + 1)/2 twice: the unreduced numerator 2^127 + 2 is one past 128
+    // bits, the reduced result 2^126 + 1 is a whole number well inside the bound.
+    let half_of_odd = frac((1_i128 << 126) + 1, 2);
+    assert_eq!(
+        half_of_odd.checked_add(half_of_odd),
+        Ok(frac((1_i128 << 126) + 1, 1))
+    );
+    // A difference whose second operand makes the unreduced numerator too wide.
+    let negative = frac(-((1_i128 << 126) + 1), 2);
+    assert_eq!(
+        half_of_odd.checked_sub(negative),
+        Ok(frac((1_i128 << 126) + 1, 1))
+    );
+}
+
+#[test]
+fn exact_products_and_quotients_reduce_across_before_they_multiply() {
+    // The raw product of the numerators (2^125 x 15) is beyond 128 bits; the
+    // reduced result is 10.
+    let left = frac(1_i128 << 125, 3);
+    let right = frac(15, 1_i128 << 124);
+    assert_eq!(left.checked_mul(right), Ok(frac(10, 1)));
+    assert_eq!(right.checked_mul(left), Ok(frac(10, 1)));
+    // Dividing by the reciprocal is the same product.
+    assert_eq!(
+        left.checked_div(frac(1_i128 << 124, 15)),
+        Ok(frac(10, 1)),
+        "division multiplies by the reciprocal the same way"
+    );
+}
+
+#[test]
+fn exact_sums_reduce_by_the_common_divisor_of_the_denominators_first() {
+    // Same large denominator: no scaling, and the result reduces by it.
+    let d = 3 * (1_i128 << 100);
+    assert_eq!(
+        frac(1, d).checked_add(frac(2, d)),
+        Ok(frac(1, 1_i128 << 100))
+    );
+    assert_eq!(
+        frac(5, d).checked_sub(frac(2, d)),
+        Ok(frac(1, 1_i128 << 100))
+    );
+    // Equal and opposite values cancel to exactly zero, never to 0/d.
+    let x = just_above_two_to_the_60(P);
+    assert_eq!(x.checked_sub(x), Ok(frac(0, 1)));
+    assert_eq!(
+        x.checked_add(frac(-x.numerator(), x.denominator())),
+        Ok(frac(0, 1))
+    );
+}
+
+// (b) A reduced result beyond 2^127 - 1 is refused; (c) at the bound it is
+// kept and one beyond it is refused, however the intermediate was computed.
+
+#[test]
+fn exact_b_a_reduced_numerator_beyond_the_bound_is_refused_after_the_wide_step() {
+    // MAX/3 + MAX/3 = 2 MAX / 3, and MAX = 2^127 - 1 is prime, so nothing
+    // cancels: the reduced numerator is 2^128 - 2, beyond the bound.
+    let third = frac(MAX_MAGNITUDE, 3);
+    assert_eq!(third.checked_add(third), Err(ExactError::Overflow));
+    // The same through a product that cannot reduce.
+    assert_eq!(
+        frac(MAX_MAGNITUDE, 3).checked_mul(frac(MAX_MAGNITUDE, 5)),
+        Err(ExactError::Overflow)
+    );
+    // A reduced denominator beyond the bound: the denominators 2^100 and
+    // 2^100 + 1 are coprime, so the sum's denominator is their product, about 2^200.
+    assert_eq!(
+        frac(1, 1_i128 << 100).checked_add(frac(1, (1_i128 << 100) + 1)),
+        Err(ExactError::Overflow)
+    );
+}
+
+#[test]
+fn exact_c_results_exactly_at_the_bound_are_kept_and_one_beyond_is_refused() {
+    // Exactly 2^127 - 1, reached by a sum whose unreduced numerator is 2^128 - 2.
+    let half_of_max = frac(MAX_MAGNITUDE, 2);
+    assert_eq!(
+        half_of_max.checked_add(half_of_max),
+        Ok(frac(MAX_MAGNITUDE, 1)),
+        "the bound applies to the reduced result"
+    );
+    assert_eq!(
+        frac(-MAX_MAGNITUDE, 2).checked_add(frac(-MAX_MAGNITUDE, 2)),
+        Ok(frac(-MAX_MAGNITUDE, 1))
+    );
+    // Exactly 2^127 is one beyond: refused, never wrapped or rounded.
+    let two_to_the_126 = frac(1_i128 << 126, 1);
+    assert_eq!(
+        two_to_the_126.checked_add(two_to_the_126),
+        Err(ExactError::Overflow)
+    );
+    assert_eq!(
+        frac(-(1_i128 << 126), 1).checked_add(frac(-(1_i128 << 126), 1)),
+        Err(ExactError::Overflow),
+        "-2^127 has magnitude one beyond the bound"
+    );
+    // The same boundary for a denominator: 1/2^126 x 1/2 is 1/2^127.
+    assert_eq!(
+        frac(1, 1_i128 << 126).checked_mul(frac(1, 2)),
+        Err(ExactError::Overflow)
+    );
+    assert_eq!(
+        frac(1, 1_i128 << 63).checked_mul(frac(1, 1_i128 << 64)),
+        Err(ExactError::Overflow)
+    );
+    assert_eq!(
+        frac(1, 1_i128 << 63).checked_mul(frac(1, 1_i128 << 63)),
+        Ok(frac(1, 1_i128 << 126))
+    );
+    // A denominator exactly at the bound is kept: 1 / (2^127 - 1).
+    assert_eq!(
+        frac(1, 1).checked_div(frac(MAX_MAGNITUDE, 1)),
+        Ok(frac(1, MAX_MAGNITUDE))
+    );
+    assert_eq!(
+        frac(MAX_MAGNITUDE, 1).checked_div(frac(1, 1)),
+        Ok(frac(MAX_MAGNITUDE, 1))
+    );
+}
+
+// (d) EngineApi maps a boundary error from the exact layer.
+
+#[test]
+fn exact_d_engine_api_maps_a_supplied_boundary_error_to_unrepresentable_value() {
+    use timetravel_contract::{ContractError, ErrorCode, decode_request, limits};
+    use timetravel_engine::api::{answer_with, map_exact_error};
+
+    const REQUEST: &str = r#"{"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[5,6]}"#;
+    let request = decode_request(REQUEST.as_bytes()).expect("a valid request");
+
+    // A genuine boundary error from the exact layer travels through EngineApi.
+    let boundary = frac(MAX_MAGNITUDE, 1)
+        .checked_add(frac(1, 1))
+        .expect_err("one beyond the bound");
+    assert_eq!(boundary, ExactError::Overflow);
+    let error = answer_with(&request, |_| Err(boundary)).expect_err("an error, not a result");
+    assert_eq!(error, ContractError::unrepresentable_value());
+    assert_eq!(error.code, ErrorCode::UnrepresentableValue);
+    assert_eq!(error.rule.as_deref(), Some("exact-value-bound"));
+    let limit = error.limit.as_ref().expect("the limit is named");
+    assert_eq!(limit.name, "exact-integer-magnitude");
+    assert_eq!(limit.value, MAX_MAGNITUDE.to_string());
+    assert_eq!(limit.value, limits::EXACT_INTEGER_MAGNITUDE);
+    assert_eq!(map_exact_error(boundary), error);
+}
+
+// Nearest frame (BR5.4, NFR1.5): floor(x + 1/2), exact halves to the later frame.
+
+#[test]
+fn exact_nearest_frame_is_exact_at_the_largest_values() {
+    // (2^127 - 1)/2 = 2^126 - 1/2: an exact half goes to the later whole number.
+    assert_eq!(
+        frac(MAX_MAGNITUDE, 2).nearest(),
+        Ok(1_i128 << 126),
+        "an exact half at the bound goes up"
+    );
+    assert_eq!(frac(MAX_MAGNITUDE, 1).nearest(), Ok(MAX_MAGNITUDE));
+    // Just below and just above a half, at a huge denominator.
+    let d = (1_i128 << 126) + 1; // odd, so a/d is never exactly a half
+    assert_eq!(frac((d - 1) / 2, d).nearest(), Ok(0), "just under a half");
+    assert_eq!(frac((d + 1) / 2, d).nearest(), Ok(1), "just over a half");
+    // The nearest frame is not the range rule: ceil(82,687.5) and nearest agree
+    // here only because the half goes up; 24,000/7 shows they differ.
+    assert_eq!(frac(165_375, 2).ceil(), Ok(82_688));
+    assert_eq!(frac(165_375, 2).nearest(), Ok(82_688));
+    assert_eq!(frac(24_000, 7).ceil(), Ok(3_429));
+    assert_eq!(frac(33_075, 8).ceil(), Ok(4_135));
+    assert_eq!(frac(33_075, 8).nearest(), Ok(4_134));
+}
+
+#[test]
+fn exact_the_wide_path_is_forced_only_by_the_harness_feature() {
+    // Off in every shipped build; the whole suite also runs with it on and must
+    // give the same results (NFR3.5).
+    assert_eq!(
+        timetravel_engine::exact::WIDE_FORCED,
+        cfg!(feature = "force-wide")
+    );
+}
+
+// The wide path never divides by zero (NFR1.3): zero operands in every position
+// give a value or a named error, never a panic.
+
+#[test]
+fn exact_zero_operands_never_fault_in_any_operation() {
+    let zero = frac(0, 1);
+    let wide_values = [
+        frac(MAX_MAGNITUDE, 1),
+        frac(-MAX_MAGNITUDE, 1),
+        frac(1, MAX_MAGNITUDE),
+        frac(MAX_MAGNITUDE, 2),
+        just_above_two_to_the_60(P),
+        just_above_two_to_the_60(Q),
+        zero,
+    ];
+    for value in wide_values {
+        assert_eq!(value.checked_add(zero), Ok(value));
+        assert_eq!(zero.checked_add(value), Ok(value));
+        assert_eq!(value.checked_sub(zero), Ok(value));
+        assert_eq!(value.checked_mul(zero), Ok(zero));
+        assert_eq!(zero.checked_mul(value), Ok(zero));
+        assert_eq!(value.checked_sub(value), Ok(zero));
+        if value.is_zero() {
+            assert_eq!(value.checked_div(value), Err(ExactError::DivisionByZero));
+        } else {
+            assert_eq!(zero.checked_div(value), Ok(zero));
+            assert_eq!(value.checked_div(value), Ok(frac(1, 1)));
+        }
+        assert_eq!(value.checked_div(zero), Err(ExactError::DivisionByZero));
+    }
+}
+
+// Every operation agrees with an independent exact model: when the reduced
+// result fits the bound the engine returns it, and when it does not the engine
+// returns Overflow (never a wrong value, never a panic).
+
+/// The reference value as engine parts, when it fits the bound.
+fn fits(value: &BigRational) -> Option<(i128, i128)> {
+    let numerator: i128 = value.numer().to_string().parse().ok()?;
+    let denominator: i128 = value.denom().to_string().parse().ok()?;
+    (numerator != i128::MIN && denominator != i128::MIN).then_some((numerator, denominator))
+}
+
+fn reference(value: ExactFraction) -> BigRational {
+    BigRational::new(value.numerator().into(), value.denominator().into())
+}
+
+impl Xorshift {
+    fn wide(&mut self) -> i128 {
+        let raw = (u128::from(self.next()) << 64) | u128::from(self.next());
+        let shift = 1 + self.next() % 126;
+        let magnitude = i128::try_from(raw >> shift).expect("at most 127 bits");
+        if self.next().is_multiple_of(2) {
+            magnitude
+        } else {
+            -magnitude
+        }
+    }
+
+    fn below_bits(&mut self, bits: u32) -> i128 {
+        i128::from(self.next() >> (64 - bits)) | 1
+    }
+}
+
+/// A pair of fractions chosen so that wide intermediates are common: some are
+/// random wide values, some nearly cancel, and some share large factors.
+fn wide_pair(rng: &mut Xorshift, style: u64) -> (ExactFraction, ExactFraction) {
+    match style % 3 {
+        0 => (
+            frac(rng.wide(), rng.wide().abs().max(1)),
+            frac(rng.wide(), rng.wide().abs().max(1)),
+        ),
+        1 => {
+            let (p, q) = (rng.below_bits(62), rng.below_bits(62));
+            let a = rng.below_bits(59);
+            let (r, s) = (rng.below_bits(8), rng.below_bits(8));
+            let sign = if rng.next().is_multiple_of(2) { 1 } else { -1 };
+            (frac(a * p + r, p), frac(sign * (a * q + s), q))
+        }
+        _ => {
+            let f: Vec<i128> = (0..5).map(|_| rng.below_bits(42)).collect();
+            (frac(f[0] * f[1], f[2]), frac(f[2] * f[3], f[1] * f[4]))
+        }
+    }
+}
+
+#[test]
+fn exact_property_wide_operations_match_an_independent_exact_model() {
+    let mut rng = Xorshift(0x2545_F491_4F6C_DD1D);
+    let (mut kept, mut refused) = (0_u32, 0_u32);
+    for round in 0..6_000_u64 {
+        let (a, b) = wide_pair(&mut rng, round);
+        let (ra, rb) = (reference(a), reference(b));
+        let mut cases = vec![
+            ("add", a.checked_add(b), &ra + &rb),
+            ("sub", a.checked_sub(b), &ra - &rb),
+            ("mul", a.checked_mul(b), &ra * &rb),
+        ];
+        if !b.is_zero() {
+            cases.push(("div", a.checked_div(b), &ra / &rb));
+        }
+        for (name, actual, expected) in cases {
+            match fits(&expected) {
+                Some((n, d)) => {
+                    kept += 1;
+                    assert_eq!(
+                        actual.map(parts),
+                        Ok((n, d)),
+                        "{name}({a:?}, {b:?}) must keep a result that fits"
+                    );
+                }
+                None => {
+                    refused += 1;
+                    assert_eq!(
+                        actual,
+                        Err(ExactError::Overflow),
+                        "{name}({a:?}, {b:?}) must refuse a result beyond the bound"
+                    );
+                }
+            }
+        }
+        // Order is exact on the same wide values.
+        assert_eq!(a.cmp(&b), ra.cmp(&rb), "cmp({a:?}, {b:?})");
+    }
+    assert!(kept > 5_000, "the model keeps many results ({kept})");
+    assert!(refused > 500, "the model refuses many results ({refused})");
 }

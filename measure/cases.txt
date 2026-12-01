@@ -1,0 +1,12 @@
+# The measurement cases a to g of NFR3.4: one line per case, read by the native
+# timing program (crates/timetravel-measure) and by the browser measurement page
+# (measure/bridge-timing.js), so both time exactly the same requests.
+#
+# letter|request file (in this folder)|expected outcome kind|warm-up runs|measured runs|what it is
+a|case-a-typical.json|grid-result|100|500|typical request: two bars, 120 BPM, 4/4 grouped 1+1+1+1, 48 kHz, divisions 2 to 6
+b|case-a-typical.json|grid-result|100|500|case a with the wide-arithmetic path forced (test-only force-wide build)
+c|case-c-200000-positions-one-bar.json|grid-result|10|50|200,000 positions alone: one bar, 192 kHz, division 50,000
+d|case-d-ruler-10000-bars-4-4.json|grid-result|10|50|ruler only: 10,000 bars of 4/4, no divisions
+e|case-e-largest-ruler-32-4.json|grid-result|10|50|largest ruler: 10,000 bars of 32/4 as 32 single beats, no divisions (320,000 entries)
+f|case-f-combined-maximum-division-5.json|grid-result|10|50|combined maximum: 10,000 bars of 4/4, 48 kHz, division 5 (200,000 positions)
+g|case-g-refused-for-size-division-6.json|error|20|100|refused for size: case f with division 6 (240,000 positions, nothing expanded)

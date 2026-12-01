@@ -1,16 +1,35 @@
 //! The grid generator (`GridGenerator`): ticks for each requested division,
-//! merged by exact position (BR4.1 to BR4.5).
+//! merged by exact position (BR1.6, BR4.1 to BR4.12).
 //!
 //! A division splits each beat span into that many equal parts. Its ticks are
 //! the part boundaries inside a span, counting the span's start and not its end
 //! (which belongs to the next span). Ticks of several divisions that reach the
 //! same exact point are one [`GridPosition`] naming every division that reaches
-//! it, ascending. A division whose step is under one frame is reported as an
-//! [`UnavailableSpan`] and never dropped silently. The generator takes any
-//! timeline, range and divisions it is given (BR2.4) and deduplicates the
-//! divisions itself.
+//! it, ascending. A division whose step is under one frame in a beat span is
+//! reported as an [`UnavailableSpan`] and never dropped silently.
+//!
+//! The work is split in two so that an oversized request is refused before any
+//! position exists:
+//!
+//! 1. [`plan`] decides availability, builds **one pattern per distinct group
+//!    size** by a k-way merge over the available divisions (exact order, shared
+//!    ticks counted once) and weighs the running total of every pattern, finished
+//!    or partly built, by the number of spans of that size in one bar. The build
+//!    stops at the first entry that makes the total over the whole range exceed
+//!    the limit supplied, so a refused request costs at most about that many
+//!    pattern entries and allocates no position (BR4.9).
+//! 2. [`GridPlan::expand`] places each pattern at every bar's exact offset
+//!    (BR4.10). It runs only for a request that passed.
+//!
+//! The generator takes any timeline, range and divisions it is given (BR2.4),
+//! deduplicates the divisions itself (BR4.5), and owns the checks of the
+//! `divisions` field ([`check_divisions`], BR1.6).
+
+use std::cmp::{Ordering, Reverse};
+use std::collections::BinaryHeap;
 
 use crate::exact::{ExactError, ExactFraction, FramePosition};
+use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 use crate::range::{BarRange, BeatSpan};
 use crate::timeline::Timeline;
 
@@ -37,7 +56,7 @@ impl Division {
     }
 }
 
-/// Whether positions also carry the nearest whole frame (BR4.4).
+/// Whether positions also carry the nearest whole frame (BR4.12).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameRounding {
     /// No nearest frame is computed.
@@ -45,6 +64,57 @@ pub enum FrameRounding {
     /// Every position carries its nearest frame, an exact half going to the
     /// later frame.
     Nearest,
+}
+
+/// Why a grid could not be generated.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GridError {
+    /// An exact calculation failed (for example beyond the `2^127 - 1` bound).
+    Exact(ExactError),
+    /// The request would produce more distinct positions than the limit
+    /// supplied. Nothing was expanded; `pattern_entries_built` is how many
+    /// pattern entries were built before the refusal (the work spent).
+    TooManyPositions {
+        /// The pattern entries built, counting the one that crossed the limit.
+        pattern_entries_built: u64,
+    },
+}
+
+impl From<ExactError> for GridError {
+    fn from(error: ExactError) -> Self {
+        Self::Exact(error)
+    }
+}
+
+/// Checks the `divisions` field (BR1.6): at most `divisions_per_request`
+/// entries as supplied, counted before duplicates are removed and before any
+/// entry is looked at; then each entry in order, a whole number of 1 or more
+/// and at most the `division` limit. An empty list is valid. The list is
+/// returned as supplied, with repeats: the generator alone removes them.
+///
+/// # Errors
+/// A [`Rejection`]: the `DivisionsPerRequest` limit on `divisions`; or, at the
+/// first bad entry `divisions[i]`, `PositiveWholeNumber` below 1 or the
+/// `Division` limit above the maximum, of any size.
+pub fn check_divisions(
+    entries: &[WholeInput],
+    limits: &Limits,
+) -> Result<Vec<Division>, Rejection> {
+    if entries.len() > limits.divisions_per_request {
+        return Err(Rejection::limit(
+            Field::Divisions,
+            LimitName::DivisionsPerRequest,
+        ));
+    }
+    entries
+        .iter()
+        .enumerate()
+        .map(|(index, entry)| {
+            let field = Field::DivisionsEntry(index);
+            let value = entry.positive_within(field, LimitName::Division, limits.division)?;
+            Division::new(value).ok_or(Rejection::rule(field, Rule::PositiveWholeNumber))
+        })
+        .collect()
 }
 
 /// One tick of the grid, held once however many divisions reach it.
@@ -162,30 +232,129 @@ impl Grid {
     }
 }
 
-/// The ticks of one beat group, identical in every bar: each distinct fraction
-/// of the span with the divisions that reach it.
-type GroupTicks = Vec<(ExactFraction, Vec<u64>)>;
+// ---------------------------------------------------------------------------
+// Patterns: one per distinct group size, built by a k-way merge
+// ---------------------------------------------------------------------------
 
-/// Merges the ticks of all available divisions of one beat group by exact
-/// fraction (a stable order: by fraction, then by division).
-fn group_ticks(available: &[Division]) -> Result<GroupTicks, ExactError> {
-    let mut pairs: Vec<(ExactFraction, u64)> = Vec::new();
-    for division in available {
-        let parts = i128::from(division.get());
-        for index in 0..parts {
-            pairs.push((ExactFraction::new(index, parts)?, division.get()));
+/// One distinct position inside a beat span of one group size: a reduced
+/// fraction of the span and the divisions that reach it (BR4.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct PatternEntry {
+    fraction: ExactFraction,
+    divisions: Vec<u64>,
+}
+
+/// The tick `numerator / division` of one division's stream, ordered by exact
+/// value and then by division, so a merge lists equal values together with
+/// their divisions ascending.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Tick {
+    numerator: u64,
+    division: u64,
+}
+
+impl Tick {
+    /// `numerator x other.division` and `other.numerator x division`, the two
+    /// sides of an exact cross-multiplied comparison. Both fit a `u128` (each
+    /// factor is below `2^64`), so the saturating product never saturates.
+    fn cross(self, other: Self) -> (u128, u128) {
+        (
+            u128::from(self.numerator).saturating_mul(u128::from(other.division)),
+            u128::from(other.numerator).saturating_mul(u128::from(self.division)),
+        )
+    }
+
+    fn same_value(self, other: Self) -> bool {
+        let (left, right) = self.cross(other);
+        left == right
+    }
+}
+
+impl Ord for Tick {
+    fn cmp(&self, other: &Self) -> Ordering {
+        let (left, right) = self.cross(*other);
+        left.cmp(&right)
+            .then_with(|| self.division.cmp(&other.division))
+    }
+}
+
+impl PartialOrd for Tick {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+/// The running, weighted count of pattern entries against the limit (BR4.9).
+struct Budget {
+    /// Entries built so far, each counted once per span of its group size in a
+    /// bar; finished and partly built patterns alike.
+    weighted_per_bar: u64,
+    bar_count: u64,
+    max_positions: u64,
+    entries_built: u64,
+}
+
+impl Budget {
+    /// Counts one new pattern entry of a group size that has `weight` spans in
+    /// a bar, and refuses as soon as the total over the whole range passes the
+    /// limit.
+    fn admit(&mut self, weight: u64) -> Result<(), GridError> {
+        self.entries_built = self.entries_built.saturating_add(1);
+        self.weighted_per_bar = self.weighted_per_bar.saturating_add(weight);
+        if self.weighted_per_bar.saturating_mul(self.bar_count) > self.max_positions {
+            return Err(GridError::TooManyPositions {
+                pattern_entries_built: self.entries_built,
+            });
+        }
+        Ok(())
+    }
+}
+
+/// The pattern of one group size: the fractions `j / d` of every available
+/// division, merged by exact value (shared ticks once), each with the divisions
+/// that reach it. A k-way merge over at most 64 streams that produces entries
+/// one at a time, so the budget can stop it before a division is expanded.
+fn build_pattern(
+    available: &[Division],
+    weight: u64,
+    budget: &mut Budget,
+) -> Result<Vec<PatternEntry>, GridError> {
+    let mut heap: BinaryHeap<Reverse<Tick>> = available
+        .iter()
+        .map(|division| {
+            Reverse(Tick {
+                numerator: 0,
+                division: division.get(),
+            })
+        })
+        .collect();
+    let mut pattern: Vec<PatternEntry> = Vec::new();
+    let mut current: Option<Tick> = None;
+    while let Some(Reverse(tick)) = heap.pop() {
+        if let Some(next) = tick.numerator.checked_add(1).filter(|n| *n < tick.division) {
+            heap.push(Reverse(Tick {
+                numerator: next,
+                division: tick.division,
+            }));
+        }
+        match (current, pattern.last_mut()) {
+            (Some(first), Some(entry)) if first.same_value(tick) => {
+                entry.divisions.push(tick.division);
+            }
+            _ => {
+                budget.admit(weight)?;
+                pattern.push(PatternEntry {
+                    fraction: ExactFraction::new(
+                        i128::from(tick.numerator),
+                        i128::from(tick.division),
+                    )?,
+                    divisions: vec![tick.division],
+                });
+                current = Some(tick);
+            }
         }
     }
-    pairs.sort_unstable();
-
-    let mut merged: GroupTicks = Vec::new();
-    for (fraction, division) in pairs {
-        match merged.last_mut() {
-            Some((last, divisions)) if *last == fraction => divisions.push(division),
-            _ => merged.push((fraction, vec![division])),
-        }
-    }
-    Ok(merged)
+    Ok(pattern)
 }
 
 fn build_position(
@@ -244,46 +413,169 @@ fn split_by_availability(
     Ok((unavailable_spans, available_by_group))
 }
 
-/// Generates the grid for `divisions` over `range` on `timeline`.
+/// A beat-group size seen in a bar: its length, how many spans of the bar have
+/// it, and the first group that has it.
+struct GroupSize {
+    length: ExactFraction,
+    weight: u64,
+    first_group: usize,
+}
+
+/// The patterns of a request, counted and within the limit, not yet placed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GridPlan {
+    patterns: Vec<Vec<PatternEntry>>,
+    pattern_of_group: Vec<usize>,
+    unavailable_spans: Vec<UnavailableSpan>,
+    positions_per_bar: u64,
+    total_positions: u64,
+}
+
+impl GridPlan {
+    /// The number of distinct group sizes, each with its own pattern.
+    #[must_use]
+    pub fn pattern_count(&self) -> usize {
+        self.patterns.len()
+    }
+
+    /// The distinct positions in one bar: the entries of every span's pattern,
+    /// a shared tick counted once.
+    #[must_use]
+    pub const fn positions_per_bar(&self) -> u64 {
+        self.positions_per_bar
+    }
+
+    /// The positions the whole range will hold (at most the limit supplied).
+    #[must_use]
+    pub const fn total_positions(&self) -> u64 {
+        self.total_positions
+    }
+
+    /// The divisions too fine for a beat group, ordered by division then group.
+    #[must_use]
+    pub fn unavailable_spans(&self) -> &[UnavailableSpan] {
+        &self.unavailable_spans
+    }
+
+    /// Places every pattern at each bar's exact offset: the time of an entry
+    /// `p/q` of span `k` in bar `b` is `(b - 1) x B + spanStart(k) + p/q x L`
+    /// (BR4.10). Positions come out by bar, span and exact fraction, strictly
+    /// ascending in time.
+    ///
+    /// # Errors
+    /// An [`ExactError`] when a position is beyond the exact bound.
+    pub fn expand(
+        &self,
+        timeline: &Timeline,
+        range: &BarRange,
+        rounding: FrameRounding,
+    ) -> Result<Grid, ExactError> {
+        let sample_rate = ExactFraction::from_integer(i128::from(timeline.sample_rate()))?;
+        // Bounded up-front allocation: the plan's total is trusted only so far.
+        let capacity = usize::try_from(self.total_positions.min(1 << 20)).unwrap_or(0);
+        let mut positions = Vec::with_capacity(capacity);
+        for bar in range.bars() {
+            for (span, pattern) in bar.beat_spans().iter().zip(&self.pattern_of_group) {
+                let Some(entries) = self.patterns.get(*pattern) else {
+                    continue;
+                };
+                for entry in entries {
+                    positions.push(build_position(
+                        span,
+                        entry.fraction,
+                        &entry.divisions,
+                        sample_rate,
+                        rounding,
+                    )?);
+                }
+            }
+        }
+        Ok(Grid {
+            positions,
+            unavailable_spans: self.unavailable_spans.clone(),
+        })
+    }
+}
+
+/// Plans the grid for `divisions` over `range` on `timeline`, refusing a
+/// request of more than `max_positions` distinct positions before any position
+/// is built (BR4.9).
+///
+/// Repeated divisions count once. The count includes every span start that is a
+/// position and counts a shared position once; a division unavailable in a span
+/// adds nothing there.
+///
+/// # Errors
+/// [`GridError::TooManyPositions`] over the limit; [`GridError::Exact`] when a
+/// length is beyond the exact bound.
+pub fn plan(
+    timeline: &Timeline,
+    range: &BarRange,
+    divisions: &[Division],
+    max_positions: u64,
+) -> Result<GridPlan, GridError> {
+    let mut requested = divisions.to_vec();
+    requested.sort_unstable();
+    requested.dedup();
+    let (unavailable_spans, available_by_group) = split_by_availability(timeline, &requested)?;
+
+    // Group the beat groups by size: equal lengths have equal patterns.
+    let mut sizes: Vec<GroupSize> = Vec::new();
+    let mut pattern_of_group = Vec::with_capacity(timeline.beat_groups().len());
+    for (index, group) in timeline.beat_groups().iter().enumerate() {
+        let length = group.length_frames();
+        if let Some(found) = sizes.iter().position(|size| size.length == length) {
+            if let Some(size) = sizes.get_mut(found) {
+                size.weight = size.weight.saturating_add(1);
+            }
+            pattern_of_group.push(found);
+        } else {
+            pattern_of_group.push(sizes.len());
+            sizes.push(GroupSize {
+                length,
+                weight: 1,
+                first_group: index,
+            });
+        }
+    }
+
+    let mut budget = Budget {
+        weighted_per_bar: 0,
+        bar_count: range.bar_count(),
+        max_positions,
+        entries_built: 0,
+    };
+    let mut patterns = Vec::with_capacity(sizes.len());
+    for size in &sizes {
+        let available = available_by_group
+            .get(size.first_group)
+            .map_or(&[][..], Vec::as_slice);
+        patterns.push(build_pattern(available, size.weight, &mut budget)?);
+    }
+    Ok(GridPlan {
+        patterns,
+        pattern_of_group,
+        unavailable_spans,
+        positions_per_bar: budget.weighted_per_bar,
+        total_positions: budget.weighted_per_bar.saturating_mul(budget.bar_count),
+    })
+}
+
+/// Generates the grid for `divisions` over `range` on `timeline`: [`plan`], then
+/// [`GridPlan::expand`].
 ///
 /// Repeated divisions count once. Positions are ordered by bar, beat group and
 /// exact fraction, so identical requests give identical data (NFR10.1).
 ///
 /// # Errors
-/// An [`ExactError`] when a position is beyond the exact bound.
+/// As [`plan`] and [`GridPlan::expand`].
 pub fn generate(
     timeline: &Timeline,
     range: &BarRange,
     divisions: &[Division],
     rounding: FrameRounding,
-) -> Result<Grid, ExactError> {
-    let mut requested = divisions.to_vec();
-    requested.sort_unstable();
-    requested.dedup();
-
-    let (unavailable_spans, available_by_group) = split_by_availability(timeline, &requested)?;
-    let ticks_by_group = available_by_group
-        .iter()
-        .map(|available| group_ticks(available))
-        .collect::<Result<Vec<GroupTicks>, ExactError>>()?;
-
-    let sample_rate = ExactFraction::from_integer(i128::from(timeline.sample_rate()))?;
-    let mut positions = Vec::new();
-    for bar in range.bars() {
-        for (span, ticks) in bar.beat_spans().iter().zip(&ticks_by_group) {
-            for (fraction, reaching) in ticks {
-                positions.push(build_position(
-                    span,
-                    *fraction,
-                    reaching,
-                    sample_rate,
-                    rounding,
-                )?);
-            }
-        }
-    }
-    Ok(Grid {
-        positions,
-        unavailable_spans,
-    })
+    max_positions: u64,
+) -> Result<Grid, GridError> {
+    let planned = plan(timeline, range, divisions, max_positions)?;
+    Ok(planned.expand(timeline, range, rounding)?)
 }

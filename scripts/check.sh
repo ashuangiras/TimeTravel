@@ -1,9 +1,22 @@
 #!/usr/bin/env bash
 # The local pre-merge check for TimeTravel (NFR8.2, NFR8.3, NFR8.6).
 #
-# Runs, in order: 0 environment, 1 format, 2 lint, 3 build, 4 tests,
-# 5 coverage. It stops at the first failure, prints the name of the failed
-# step and exits non-zero.
+# Runs, in order: 0 environment, 1 format, 2 lint, 2b lint with the engine's
+# force-wide feature, 3 build (with the shipped-build marker checks), 3b
+# dependency confinement, 3c test-data size and presence, 4 tests, 4b the engine
+# suite with force-wide, 5 coverage. It stops at the first failure, prints the
+# name of the failed step and exits non-zero. Each step's wall-clock time is
+# printed when it ends, and a table of the times and the total at the end (or at
+# the failure), so a slow step can be named (the aim is about five minutes; a
+# slow step is reported, never dropped).
+#
+# From U2: the engine's `force-wide` feature (a test-and-measurement harness that
+# tries the wide arithmetic path first) is linted and tested as separate steps,
+# and the shipped command line tool and bridge are searched for the marker
+# string it compiles in (TT_FORCE_WIDE_MARKER); control builds with the feature,
+# each in its own target directory (target/marker-cli, target/marker-bridge), must
+# contain it so the search is proven. Step 3b keeps the big-integer crate inside
+# the engine's exact-arithmetic file; step 3c keeps committed test data small.
 #
 # The script makes no network call of its own: tools are installed by the
 # separate scripts/setup-tools.sh. (Cargo itself fetches a crate that is not
@@ -66,10 +79,38 @@ COVERAGE_PACKAGES="-p timetravel-contract -p timetravel-engine -p timetravel-cli
 # Report only the engine and contract packages (NFR Design Q4).
 COVERAGE_IGNORE='crates/timetravel-(cli|bridge|viewer-core|viewer|measure)/'
 
+# ---------------------------------------------------------------------------
+# Step timing. SECONDS is the shell's own count of seconds since it started,
+# so it is also the running total of the run.
+# ---------------------------------------------------------------------------
+
+TIME_AIM_SECONDS=300
+STEP_TIMES=""
+
+format_time() {
+  printf '%dm %02ds' $(($1 / 60)) $(($1 % 60))
+}
+
+# record_time <number> <name> <seconds or text>
+record_time() {
+  line="$(printf '  %-4s %-40s %s' "$1" "$2" "$3")"
+  STEP_TIMES="${STEP_TIMES}${line}
+"
+}
+
+print_times() {
+  [ -n "$STEP_TIMES" ] || return 0
+  echo "" >&2
+  echo "==> Step times" >&2
+  printf '%s' "$STEP_TIMES" >&2
+  printf '  %-4s %-40s %s (aim: about %s)\n' "" "total" "$(format_time "$SECONDS")" "$(format_time "$TIME_AIM_SECONDS")" >&2
+}
+
 fail() {
   # $1 step number, $2 step name
   echo "" >&2
   echo "check: FAILED at step $1 ($2)" >&2
+  print_times
   exit 1
 }
 
@@ -78,12 +119,28 @@ run_step() {
   number="$1"; name="$2"; shift 2
   echo ""
   echo "==> Step $number: $name"
-  "$@" || fail "$number" "$name"
+  started=$SECONDS
+  if ! "$@"; then
+    record_time "$number" "$name" "FAILED after $(format_time $((SECONDS - started)))"
+    fail "$number" "$name"
+  fi
+  elapsed=$((SECONDS - started))
+  record_time "$number" "$name" "$(format_time "$elapsed")"
+  echo "  step $number took $(format_time "$elapsed") (total so far $(format_time "$SECONDS"))"
 }
 
 skip_step() {
   echo ""
   echo "==> Step $1: $2 - skipped ($3)"
+  record_time "$1" "$2" "skipped"
+}
+
+# timed_part <label> <command...>: prints the time of a part of a long step.
+timed_part() {
+  part_label="$1"; shift
+  part_started=$SECONDS
+  "$@" || return 1
+  echo "  [$part_label took $(format_time $((SECONDS - part_started)))]"
 }
 
 # ---------------------------------------------------------------------------
@@ -164,11 +221,14 @@ check_environment() {
 
 echo ""
 echo "==> Step 0: environment (B1 checkpoint $CHECKPOINT)"
+env_started=$SECONDS
 check_environment
 if [ "$problems" -ne 0 ]; then
   echo "  Fix: run $SETUP --through $CHECKPOINT (needs the network), then run this again." >&2
+  record_time 0 "environment" "FAILED after $(format_time $((SECONDS - env_started)))"
   fail 0 "environment"
 fi
+record_time 0 "environment" "$(format_time $((SECONDS - env_started)))"
 echo "  rust $RUST_TOOLCHAIN, components: $RUST_COMPONENTS, cargo-llvm-cov $CARGO_LLVM_COV_VERSION"
 if [ "$CHECKPOINT" -ge 3 ]; then
   echo "  target $RUST_WASM_TARGET, wasm-bindgen $WASM_BINDGEN_VERSION, node $(node --version)"
@@ -250,6 +310,109 @@ build() {
     check_viewer_features || return 1
     build_viewer || return 1
   fi
+  # The shipped outputs exist now (the command line tool above, the bridge module
+  # by the viewer build), so they can be searched.
+  check_force_wide_features || return 1
+  check_marker || return 1
+}
+
+# ---------------------------------------------------------------------------
+# The force-wide harness must leave no trace in a shipped build (NFR3.5,
+# NFR10.9). The engine compiles the marker string only under its `force-wide`
+# feature. Three proofs: the dependency listing of the shipped command line tool
+# and bridge shows the engine without the feature; the shipped outputs do not
+# contain the marker; and a control build of each with the feature on, in its own
+# target directory so it never touches the main build cache, does contain it (so
+# the search is shown to work).
+# ---------------------------------------------------------------------------
+
+FORCE_WIDE_MARKER="TT_FORCE_WIDE_MARKER"
+MARKER_CLI_TARGET="target/marker-cli"
+MARKER_BRIDGE_TARGET="target/marker-bridge"
+
+# The engine's line of a package's normal dependency list, with its enabled
+# features: engine_line <package> [more cargo tree arguments]
+engine_line() {
+  pkg="$1"; shift
+  cargo tree -p "$pkg" -e normal --locked --format '{p} [{f}]' --prefix none "$@" | grep '^timetravel-engine ' | sort -u
+}
+
+# expect_features <label> <package> [more cargo tree arguments for the shipped form]
+check_engine_features_of() {
+  label="$1"; pkg="$2"; shift 2
+  shipped="$(engine_line "$pkg" "$@")"
+  if [ -z "$shipped" ]; then
+    echo "check: cargo tree shows no engine under $pkg ($label); the feature check cannot be trusted." >&2
+    return 1
+  fi
+  case "$shipped" in
+    *force-wide*)
+      echo "check: the shipped $label enables the engine's force-wide feature:" >&2
+      echo "  $shipped" >&2
+      return 1 ;;
+  esac
+  control="$(engine_line "$pkg" "$@" --features timetravel-engine/force-wide)"
+  case "$control" in
+    *force-wide*) ;;
+    *)
+      echo "check: the control listing of $label with --features timetravel-engine/force-wide does not show force-wide, so the feature check proves nothing:" >&2
+      echo "  $control" >&2
+      return 1 ;;
+  esac
+  echo "  shipped $label: engine features [] (cargo tree); the control listing shows force-wide"
+}
+
+check_force_wide_features() {
+  check_engine_features_of "command line tool" timetravel-cli || return 1
+  check_engine_features_of "bridge (wasm32)" timetravel-bridge --target "$RUST_WASM_TARGET" || return 1
+}
+
+expect_no_marker() {
+  # $1 file, $2 what it is
+  if [ ! -s "$1" ]; then
+    echo "check: $1 ($2) is missing, so it cannot be searched for $FORCE_WIDE_MARKER." >&2
+    return 1
+  fi
+  if grep -qa "$FORCE_WIDE_MARKER" "$1"; then
+    echo "check: the shipped $2 ($1) contains $FORCE_WIDE_MARKER; force-wide belongs to the test and measurement builds only." >&2
+    return 1
+  fi
+  echo "  shipped $2 ($1) does not contain $FORCE_WIDE_MARKER"
+}
+
+expect_marker() {
+  # $1 file, $2 what it is
+  if [ ! -s "$1" ]; then
+    echo "check: the control build output $1 ($2) is missing." >&2
+    return 1
+  fi
+  if ! grep -qa "$FORCE_WIDE_MARKER" "$1"; then
+    echo "check: the control $2 ($1) built with force-wide does not contain $FORCE_WIDE_MARKER, so the shipped-output search proves nothing." >&2
+    return 1
+  fi
+  echo "  control $2 ($1) contains $FORCE_WIDE_MARKER"
+}
+
+control_cli_build() {
+  CARGO_TARGET_DIR="$MARKER_CLI_TARGET" cargo build --release -p timetravel-cli \
+    --features timetravel-engine/force-wide --locked || return 1
+  expect_marker "$MARKER_CLI_TARGET/release/timetravel" "command line build"
+}
+
+control_bridge_build() {
+  CARGO_TARGET_DIR="$MARKER_BRIDGE_TARGET" cargo build --release -p timetravel-bridge \
+    --target "$RUST_WASM_TARGET" --features timetravel-engine/force-wide --locked || return 1
+  expect_marker "$MARKER_BRIDGE_TARGET/$RUST_WASM_TARGET/release/timetravel_bridge.wasm" "bridge build"
+}
+
+check_marker() {
+  # The shipped command line tool (built by check_cli_artifacts), the bridge as the
+  # build script makes it and the bridge as Trunk copies it into the shipped viewer.
+  expect_no_marker "target/release/timetravel" "command line tool" || return 1
+  expect_no_marker "target/$RUST_WASM_TARGET/release/timetravel_bridge.wasm" "bridge module" || return 1
+  expect_no_marker "$SHIPPED_DIST/bridge/timetravel_bridge_bg.wasm" "viewer bridge module" || return 1
+  timed_part "control command line build" control_cli_build || return 1
+  timed_part "control bridge build" control_bridge_build || return 1
 }
 
 # The shipped command line tool is the one `timetravel` program. The helper that
@@ -280,7 +443,155 @@ check_viewer_features() {
 
 run_step 1 "format" cargo fmt --all --check
 run_step 2 "lint" lint
-run_step 3 "build" build
+# The engine's force-wide feature is linted on its own, next to the ordinary run
+# (a separate invocation, so the feature never changes the ordinary result).
+lint_force_wide() {
+  cargo clippy -p timetravel-engine --all-targets --features force-wide --locked -- -D warnings
+}
+run_step 2b "lint (engine, force-wide)" lint_force_wide
+run_step 3 "build and shipped-build marker checks" build
+
+# ---------------------------------------------------------------------------
+# Step 3b: dependency confinement (NFR10.9, NFR1.7, NFR2.6)
+#
+# The big-integer crate is used in the engine's exact-arithmetic file only. The
+# engine, the command line tool and the bridge (for WebAssembly) depend on
+# num-bigint 0.5.1 through the engine and on no num-rational; the test-only
+# num-rational (and with it a second num-bigint 0.4.x) is the only thing that
+# depends on the 0.4 copy; the contract depends on serde and serde_json only.
+# tests/ (the reference model) is not searched.
+# ---------------------------------------------------------------------------
+
+BIGINT_ONLY_FILE="crates/timetravel-engine/src/exact_wide.rs"
+BIGINT_PINNED="num-bigint v0.5.1"
+
+# (1) the source search: the names of the big-integer family in code appear in the
+# one file, and no public item or re-export mentions them.
+check_bigint_source() {
+  hits="$(grep -rlE 'num_(bigint|integer|traits|rational)' --include='*.rs' crates/*/src | sort || true)"
+  if [ "$hits" != "$BIGINT_ONLY_FILE" ]; then
+    echo "check: the big-integer crates (num_bigint, num_integer, num_traits, num_rational) must be named only in $BIGINT_ONLY_FILE; found in:" >&2
+    printf '%s\n' "${hits:-<no file at all, so the search proves nothing>}" >&2
+    return 1
+  fi
+  exposed="$(grep -nE '(^|[^a-z_])pub(\([a-z]+\))? .*(BigInt|BigUint|num_[a-z]+)' "$BIGINT_ONLY_FILE" | grep -vE '^[0-9]+:[[:space:]]*//' || true)"
+  if [ -n "$exposed" ]; then
+    echo "check: $BIGINT_ONLY_FILE exposes a big-integer item or re-export:" >&2
+    printf '%s\n' "$exposed" >&2
+    return 1
+  fi
+  direct="$(grep -E '^(num-integer|num-traits)[[:space:]]*=' crates/timetravel-engine/Cargo.toml || true)"
+  if [ -n "$direct" ]; then
+    echo "  the engine manifest lists these as direct dependencies (pinned by Cargo.lock):"
+    printf '    %s\n' "$direct"
+  fi
+  echo "  big-integer crates are named only in $BIGINT_ONLY_FILE, and no public item or re-export mentions them"
+}
+
+# (2) <label> <cargo tree selection arguments>: num-bigint 0.5.1 is in the normal
+# tree, only the engine depends on it, and num-rational and the 0.4 copy are not
+# there.
+check_bigint_tree() {
+  label="$1"; shift
+  forward="$(cargo tree "$@" -e normal --locked --prefix none)" || return 1
+  if ! printf '%s\n' "$forward" | grep -qx "$BIGINT_PINNED"; then
+    echo "check: cargo tree ($label, normal) does not show $BIGINT_PINNED." >&2
+    return 1
+  fi
+  if printf '%s\n' "$forward" | grep -qE '^num-rational |^num-bigint v0\.4'; then
+    echo "check: cargo tree ($label, normal) shows num-rational or num-bigint 0.4 (test-only crates):" >&2
+    printf '%s\n' "$forward" | grep -E '^num-rational |^num-bigint v0\.4' >&2
+    return 1
+  fi
+  dependents="$(cargo tree "$@" -e normal --locked -i "num-bigint@0.5.1" --prefix depth --depth 1 | grep -v '^0' || true)"
+  if [ -z "$dependents" ] || printf '%s\n' "$dependents" | grep -qv '^1timetravel-engine '; then
+    echo "check: in the normal tree ($label), $BIGINT_PINNED must be reached only through timetravel-engine; its dependents are:" >&2
+    printf '%s\n' "${dependents:-<none>}" >&2
+    return 1
+  fi
+  echo "  $label: $BIGINT_PINNED only through timetravel-engine; no num-rational, no num-bigint 0.4"
+}
+
+# (3) the inverted query: num-rational is the only crate that depends on the 0.4
+# copy (a plain dev listing would show only the direct dev edge, not this).
+check_bigint_old_copy() {
+  inverted="$(cargo tree -p timetravel-engine -e normal,dev --locked -i "num-bigint@0.4" --prefix depth --depth 1)" || return 1
+  if ! printf '%s\n' "$inverted" | grep -q '^0num-bigint v0\.4\.'; then
+    echo "check: the inverted query for num-bigint@0.4 does not find a 0.4 copy (expected under the test-only num-rational):" >&2
+    printf '%s\n' "$inverted" >&2
+    return 1
+  fi
+  others="$(printf '%s\n' "$inverted" | grep -v '^0' | grep -v '^1num-rational ' || true)"
+  if [ -n "$others" ] || ! printf '%s\n' "$inverted" | grep -q '^1num-rational '; then
+    echo "check: num-bigint 0.4 must be reached only through num-rational (test-only); the inverted query shows:" >&2
+    printf '%s\n' "$inverted" >&2
+    return 1
+  fi
+  echo "  num-bigint 0.4.x is reached only through num-rational (the engine's dev dependency)"
+}
+
+# (4) the contract depends on serde and serde_json and their dependencies, and
+# on no num-* crate.
+check_contract_tree() {
+  contract_tree="$(cargo tree -p timetravel-contract -e normal --locked --prefix depth)" || return 1
+  direct_deps="$(printf '%s\n' "$contract_tree" | grep '^1' || true)"
+  if [ -z "$direct_deps" ] || printf '%s\n' "$direct_deps" | grep -qvE '^1(serde|serde_json) '; then
+    echo "check: timetravel-contract may depend only on serde and serde_json; its direct dependencies are:" >&2
+    printf '%s\n' "${direct_deps:-<none>}" >&2
+    return 1
+  fi
+  if printf '%s\n' "$contract_tree" | grep -qE '^[0-9]+num-'; then
+    echo "check: the contract's tree contains a num-* crate:" >&2
+    printf '%s\n' "$contract_tree" | grep -E '^[0-9]+num-' >&2
+    return 1
+  fi
+  echo "  timetravel-contract: serde and serde_json only, no num-* crate"
+}
+
+confinement() {
+  check_bigint_source || return 1
+  check_bigint_tree "engine" -p timetravel-engine || return 1
+  check_bigint_tree "command line tool" -p timetravel-cli || return 1
+  check_bigint_tree "bridge (wasm32)" -p timetravel-bridge --target "$RUST_WASM_TARGET" || return 1
+  check_bigint_old_copy || return 1
+  check_contract_tree || return 1
+}
+
+run_step 3b "dependency confinement" confinement
+
+# ---------------------------------------------------------------------------
+# Step 3c: test-data size and presence (NFR2.5, NFR8.6)
+#
+# All committed test data stays at or under 2,000,000 bytes: every file under
+# fixtures/ and every non-source file under a crates/*/tests/ folder. The shared
+# matrix and the compatibility data of U2 must exist and be non-empty.
+# ---------------------------------------------------------------------------
+
+TEST_DATA_LIMIT_BYTES=2000000
+TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256"
+
+test_data_bytes() {
+  { find fixtures -type f; find crates -path '*/tests/*' -type f ! -name '*.rs'; } |
+    while IFS= read -r data_file; do wc -c < "$data_file"; done |
+    awk '{ total += $1 } END { print total + 0 }'
+}
+
+test_data() {
+  for required in $TEST_DATA_REQUIRED; do
+    if [ ! -s "$required" ]; then
+      echo "check: required test data $required is missing or empty." >&2
+      return 1
+    fi
+  done
+  bytes="$(test_data_bytes)"
+  if [ "$bytes" -gt "$TEST_DATA_LIMIT_BYTES" ]; then
+    echo "check: committed test data is $bytes bytes, over the $TEST_DATA_LIMIT_BYTES-byte limit (fixtures/ and test-data files under crates/*/tests/)." >&2
+    return 1
+  fi
+  echo "  committed test data: $bytes bytes (limit $TEST_DATA_LIMIT_BYTES); all required files present"
+}
+
+run_step 3c "test-data size and presence" test_data
 
 # ---------------------------------------------------------------------------
 # Step 4: tests
@@ -299,6 +610,13 @@ run_tests() {
 
 if [ "$ENABLE_TESTS" -eq 1 ]; then
   run_step 4 "tests" run_tests
+  # The whole engine suite with the wide arithmetic path forced (every operation
+  # tries it first); it must pass with the same results as the default run. A
+  # separate invocation, with its own build of the engine.
+  test_force_wide() {
+    cargo test -p timetravel-engine --features force-wide --locked
+  }
+  run_step 4b "tests (engine, force-wide)" test_force_wide
 else
   skip_step 4 "tests" "switched on at B1 checkpoint 2, when the first engine tests exist"
 fi
@@ -316,5 +634,13 @@ else
   skip_step 5 "coverage" "switched on at B1 checkpoint 2, when the first engine tests exist"
 fi
 
+total_seconds=$SECONDS
+echo ""
+echo "==> Step times"
+printf '%s' "$STEP_TIMES"
+printf '  %-4s %-40s %s (aim: about %s)\n' "" "total" "$(format_time "$total_seconds")" "$(format_time "$TIME_AIM_SECONDS")"
+if [ "$total_seconds" -gt "$TIME_AIM_SECONDS" ]; then
+  echo "  note: the run took longer than the aim; the slowest steps above are reported at the checkpoint (no check is dropped to save time)."
+fi
 echo ""
 echo "check: PASSED"

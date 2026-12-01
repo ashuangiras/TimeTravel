@@ -1,0 +1,7 @@
+{
+  "name": "invalid-tempo-text-abc",
+  "description": "A tempo that is not written as digits with an optional decimal point and digits. It replaces the U1 case not-yet-supported-tempo-121: from U2 a tempo of 121 is an ordinary valid request that gets a result, so this case uses an input that stays invalid in every later version (tempo abc is invalid-field, tempo-text). The browser checks use the same input as their error case.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"abc\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "tempo.value", "rule": "tempo-text",
+                "message": "Tempo must be written as digits with an optional decimal point and digits, such as 120 or 133.3." }
+}

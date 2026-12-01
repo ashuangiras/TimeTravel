@@ -1,0 +1,15 @@
+{
+  "format": "timetravel-matrix/1",
+  "about": "Shared cases for the library, the command line tool and the browser bridge (NFR2.5). One contract request per line, compact JSON in the contract's field order. Expected outputs are not stored: run each line through the library, the CLI and the bridge and compare the three outputs byte for byte (the library is the comparison point). U2's own tests compare the library with an independent reference model.",
+  "requestsFile": "requests.jsonl",
+  "requestForm": "one contract request (version 0.1) per line",
+  "generator": {"source": "crates/timetravel-engine/tests/reference_model.rs (module cases)", "rng": "splitmix64", "seed": "0x475249444d415452", "command": "cargo test -p timetravel-engine --test reference_model -- --ignored regenerate_matrix_files", "check": "the test matrix_files_match_the_generator fails when a committed file differs from what the generator writes"},
+  "totals": {"requests": 821, "requestsFileBytes": 178342, "seededCount": 400},
+  "sections": [
+    {"name": "worked-examples", "firstLine": 1, "lines": 18, "expect": "grid-result", "about": "the worked examples of the Functional Design: the viewer request, bars 5 to 8 and bar 5 alone, the 128 BPM adjacent-range example, one seventh of a beat, the 7/8 2+2+3 division 30,000 case, 6/8 3+3 with a dotted-quarter tempo, a step of exactly one frame, the meter limits, a fractional tempo and the largest range"},
+    {"name": "nfr2-matrix", "firstLine": 19, "lines": 400, "expect": "grid-result", "about": "sample rates 44.1, 48, 88.2, 96 and 192 kHz x ten tempos from 20 to 400 BPM (fractional ones included) x the origin and hundreds of bars in x 4/4, 3/4, 6/8 3+3 dotted-quarter and 7/8 2+2+3; the division set rotates and every other request asks for nearest"},
+    {"name": "seeded", "firstLine": 419, "lines": 400, "expect": "grid-result", "about": "valid requests drawn at random from the seed: any tempo within the digit limits, any counted note with or without the dot, meters 1/1 to 32/32 with any grouping, any sample rate, start bars up to 1,000,000, up to 40 bars and up to 64 divisions with repeats"},
+    {"name": "deliberately-refused", "firstLine": 819, "lines": 3, "expect": "error:limit-exceeded limit=positions", "about": "valid requests whose result would exceed 200,000 positions"}
+  ],
+  "refused": "the lines of the section deliberately-refused are valid requests whose result would exceed 200,000 positions; every other line is answered with a grid result"
+}

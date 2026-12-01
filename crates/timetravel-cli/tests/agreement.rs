@@ -92,9 +92,10 @@ fn raw_cases() -> Vec<Case> {
         .map(|path| {
             let text = fs::read_to_string(&path).expect("a readable case");
             let case = parse_raw_input_case(&text).expect("a raw-input case");
+            let bytes = case.input.to_bytes();
             Case {
                 name: format!("raw/{}", case.name),
-                bytes: case.input.to_bytes(),
+                bytes,
                 expected: encode_error(&case.expected),
             }
         })
@@ -445,7 +446,7 @@ fn agreement_the_generated_oversized_input_is_refused_identically() {
 }
 
 #[test]
-fn agreement_limit_regressions_floor_and_unsupported_give_the_same_codes_everywhere() {
+fn agreement_limit_regressions_floor_and_tempo_text_give_the_same_codes_everywhere() {
     let cases = all_cases();
     for (name, code) in [
         (
@@ -456,14 +457,9 @@ fn agreement_limit_regressions_floor_and_unsupported_give_the_same_codes_everywh
             "raw/limit-regression-65-divisions",
             ErrorCode::LimitExceeded,
         ),
-        (
-            "raw/not-yet-supported-frame-rounding-floor",
-            ErrorCode::NotYetSupported,
-        ),
-        (
-            "raw/not-yet-supported-tempo-121",
-            ErrorCode::NotYetSupported,
-        ),
+        ("raw/frame-rounding-floor", ErrorCode::InvalidField),
+        ("raw/invalid-tempo-text-abc", ErrorCode::InvalidField),
+        ("raw/large-integer-sample-rate", ErrorCode::LimitExceeded),
     ] {
         let case = find(&cases, name);
         assert_agreement(&case);

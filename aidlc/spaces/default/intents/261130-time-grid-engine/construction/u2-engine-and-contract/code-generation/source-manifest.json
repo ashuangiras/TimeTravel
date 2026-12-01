@@ -1,0 +1,14 @@
+{
+  "stage": "code-generation",
+  "unit": "u2-engine-and-contract",
+  "version": 1,
+  "writes": [
+    { "path": "Cargo.lock" },
+    { "path": "README.md" },
+    { "path": "crates/" },
+    { "path": "fixtures/" },
+    { "path": "scripts/" },
+    { "path": "measure/" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

@@ -1,17 +1,25 @@
 // The browser measurement page's script (NFR3.3, NFR3.4, NFR3.5, NFR3.8).
 //
-// It initializes the bridge's WebAssembly module ONCE and records the download
-// and initialization time as its own number. It then runs the same warm-up and
-// measured loop as the native timing program around the bridge call, including
-// the conversion of the returned text into a result object (JSON.parse), timing
-// each call with performance.now(), and prints the fixed report layout with the
-// browser's name and version.
+// It initializes the bridge's WebAssembly module ONCE per page load and records
+// the download and initialization time as its own number. It then runs the same
+// warm-up and measured loop as the native timing program around the bridge call,
+// including the conversion of the returned text into a result object
+// (JSON.parse), timing each call with performance.now(), and prints the fixed
+// report layout with the browser's name and version.
+//
+// Query options (all optional):
+//   ?case=a..g   which measurement case of measure/cases.txt (default a)
+//   ?bridge=wide load the forced-wide bridge measurement build (served from
+//                target/bridge-measure/pkg/ as /bridge-wide/); case b only
+//   ?autorun=1   start at once
+//   ?machine=... the machine text for the report
+//
+// One page load is one WebAssembly instance, so the module's linear memory after
+// the run belongs to that case alone; run each case in its own page load.
 
 import { nearestRank, renderReport } from "./report.js";
 
-const WARM_UP_RUNS = 100;
-const MEASURED_RUNS = 500;
-const FIXTURE = "fixtures/grid/two-bar-divisions-2-6.json";
+const CASE_LIST = "cases.txt";
 
 async function describeBrowser() {
   const data = navigator.userAgentData;
@@ -51,55 +59,124 @@ function machineText() {
   return `${navigator.platform}, ${navigator.hardwareConcurrency} logical processors (a page cannot read the CPU model; see the native report)`;
 }
 
-async function loadRequest() {
-  const response = await fetch(FIXTURE.startsWith("/") ? FIXTURE : `/${FIXTURE}`);
-  if (!response.ok) throw new Error(`${FIXTURE}: ${response.status}`);
-  const fixture = await response.json();
-  return JSON.stringify(fixture.request);
+/** Parses measure/cases.txt: letter|file|expect|warm-up|runs|what. */
+async function loadCases() {
+  const response = await fetch(`/${CASE_LIST}`);
+  if (!response.ok) throw new Error(`${CASE_LIST}: ${response.status}`);
+  const cases = [];
+  for (const raw of (await response.text()).split("\n")) {
+    const line = raw.trim();
+    if (line === "" || line.startsWith("#")) continue;
+    const [letter, file, expect, warmUp, runs, ...what] = line.split("|");
+    cases.push({ letter, file, expect, warmUp: Number(warmUp), runs: Number(runs), what: what.join("|") });
+  }
+  return cases;
+}
+
+async function loadRequest(file) {
+  const response = await fetch(`/${file}`);
+  if (!response.ok) throw new Error(`${file}: ${response.status}`);
+  return (await response.text()).trim();
+}
+
+function megabytes(bytes) {
+  return `${(bytes / 1048576).toFixed(1)} MiB`;
 }
 
 async function measure() {
-  const requestText = await loadRequest();
+  const params = new URLSearchParams(location.search);
+  const letter = params.get("case") ?? "a";
+  const wide = params.get("bridge") === "wide";
+  const cases = await loadCases();
+  const chosen = cases.find((entry) => entry.letter === letter);
+  if (!chosen) throw new Error(`no case ${letter} in ${CASE_LIST}`);
+  if (wide && letter !== "b") throw new Error("the forced-wide bridge measures case b only");
+  if (!wide && letter === "b") throw new Error("case b needs the forced-wide bridge: add ?bridge=wide");
+  const requestText = await loadRequest(chosen.file);
 
   // Start-up: the JS glue, the .wasm download and its initialization, once.
+  const folder = wide ? "bridge-wide" : "bridge";
   const startedAt = performance.now();
-  const bridge = await import("./bridge/timetravel_bridge.js");
-  await bridge.default({ module_or_path: new URL("./bridge/timetravel_bridge_bg.wasm", import.meta.url) });
+  const bridge = await import(`./${folder}/timetravel_bridge.js`);
+  const exports = await bridge.default({
+    module_or_path: new URL(`./${folder}/timetravel_bridge_bg.wasm`, import.meta.url),
+  });
   const startup = performance.now() - startedAt;
+  const wasmAtStart = exports.memory.buffer.byteLength;
 
-  // The first answer must be the grid result: a timing of an error is worthless.
-  const first = JSON.parse(bridge.handleRequest(requestText));
-  if (first.kind !== "grid-result") throw new Error(`the typical request gave ${first.kind}`);
+  // The first answer must be the expected kind: a timing of the wrong outcome is
+  // worthless. The refused case must be the size refusal and nothing else.
+  const firstText = bridge.handleRequest(requestText);
+  const first = JSON.parse(firstText);
+  if (first.kind !== chosen.expect) throw new Error(`case ${letter} gave ${first.kind}, expected ${chosen.expect}`);
+  if (first.kind === "error" && !(first.code === "limit-exceeded" && first.limit?.name === "positions")) {
+    throw new Error(`case ${letter} was refused, but not as limit-exceeded on positions: ${firstText}`);
+  }
+  // Bytes of the UTF-8 text the module returned (what crosses the boundary).
+  const responseBytes = new TextEncoder().encode(firstText).length;
 
   let sink = 0;
   const call = () => {
     const text = bridge.handleRequest(requestText);
     // The conversion into the result form the viewer reads.
     const outcome = JSON.parse(text);
-    sink += outcome.bars.length;
+    sink += outcome.kind === "grid-result" ? outcome.bars.length : 1;
   };
-  for (let run = 0; run < WARM_UP_RUNS; run += 1) call();
+  for (let run = 0; run < chosen.warmUp; run += 1) call();
   const samples = [];
-  for (let run = 0; run < MEASURED_RUNS; run += 1) {
+  for (let run = 0; run < chosen.runs; run += 1) {
     const before = performance.now();
     call();
     samples.push(performance.now() - before);
   }
   samples.sort((a, b) => a - b);
 
+  const wasmAfter = exports.memory.buffer.byteLength;
+  const heap = performance.memory ? performance.memory.usedJSHeapSize : null;
   const step = clockStep();
+  const p50 = nearestRank(samples, 50);
+  const p95 = nearestRank(samples, 95);
+  const memoryRow =
+    `WebAssembly linear memory of this module instance ${wasmAfter} bytes (${megabytes(wasmAfter)}) after the runs, ` +
+    `${wasmAtStart} bytes (${megabytes(wasmAtStart)}) just after initialization; ` +
+    (heap === null
+      ? "JavaScript heap not exposed by this browser; "
+      : `JavaScript heap in use ${megabytes(heap)} (Chrome's coarse figure); `) +
+    "whole-browser memory is read from outside by measure/page-report.mjs and reported apart";
+  globalThis.measurementData = {
+    letter,
+    wide,
+    warmUp: chosen.warmUp,
+    runs: chosen.runs,
+    p50,
+    p95,
+    startup,
+    responseBytes,
+    wasmMemoryAfter: wasmAfter,
+    wasmMemoryAtStart: wasmAtStart,
+    jsHeapUsed: heap,
+  };
   return renderReport({
     measured:
       "WebAssembly bridge text entry in the browser: copy the request text in, decode, run EngineApi, serialize, copy the result text out, then convert it with JSON.parse",
-    request: `${FIXTURE} (${requestText.length} bytes of request text)`,
+    request: `measure/${chosen.file} (${requestText.length} bytes of request text)`,
+    caseRow: `${chosen.letter} - ${chosen.what}`,
+    wideRow: wide
+      ? "forced (separate force-wide measurement build of the bridge, target/bridge-measure/pkg)"
+      : "only on overflow (ordinary shipped build of the bridge)",
+    responseRow: `${responseBytes} bytes of encoded response (${first.kind})`,
     machine: machineText(),
     browser: await describeBrowser(),
-    build: "release build of the bridge module (target/viewer-bridge, no wasm-opt pass)",
+    build: wide
+      ? "release build of the bridge module with force-wide (target/bridge-measure, no wasm-opt pass)"
+      : "release build of the bridge module (target/viewer-bridge, no wasm-opt pass)",
     clock: `performance.now(), smallest step seen ${(step * 1000).toFixed(1)} microseconds, crossOriginIsolated ${self.crossOriginIsolated}`,
-    runs: `warm-up ${WARM_UP_RUNS} (discarded), measured ${MEASURED_RUNS}`,
+    runs: `warm-up ${chosen.warmUp} (discarded), measured ${chosen.runs}`,
     startup,
-    p50: nearestRank(samples, 50),
-    p95: nearestRank(samples, 95),
+    p50,
+    p95,
+    memoryRow,
+    targetApplies: letter === "a" || letter === "b",
     frameRows: null,
     fps: null,
     fpsRule: "",

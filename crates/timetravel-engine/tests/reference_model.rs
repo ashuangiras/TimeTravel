@@ -1,0 +1,1655 @@
+//! The independent reference model compared with the engine (NFR2.2 to NFR2.5).
+//!
+//! `model` computes a whole grid from plain values with `BigRational` and
+//! shares no code with the engine's `src/`: it imports no arithmetic, range or
+//! subdivision code, only the contract's wire types, which it reads requests
+//! through and writes results as, so that a comparison is a plain equality.
+//!
+//! `cases` holds the worked examples of the Functional Design, the full NFR2
+//! matrix and a seeded, reproducible set, and writes them as the shared data
+//! `fixtures/matrix/` (requests only; expected outputs are not stored). The test
+//! `matrix_files_match_the_generator` fails if a committed file differs from the
+//! generator, and the matrix and the seeded set are compared with the model on
+//! both engine paths (decoded text and typed request).
+//!
+//! The model lives in this one file as inline modules (not in a
+//! `tests/reference/` folder): the file tool cannot create that folder. It is
+//! still outside `src/`, so it is outside the engine's lint scope and coverage.
+//!
+//! To rewrite the shared data after changing the generator:
+//! `cargo test -p timetravel-engine --test reference_model -- --ignored regenerate_matrix_files`
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use timetravel_contract::{ContractError, ErrorCode, GridResult};
+use timetravel_engine::api::{
+    TypedGridRequest, TypedMeter, TypedTempo, answer_encoded, answer_typed,
+};
+use timetravel_engine::generator::FrameRounding;
+use timetravel_engine::timeline::CountedNote;
+
+use cases::{MATRIX_SAMPLE_RATES, SEED, SEEDED_COUNT};
+use model::{RefRequest, Refusal, estimate, solve};
+
+// ===========================================================================
+// The reference model
+// ===========================================================================
+
+mod model {
+    //! The whole grid, computed the slow and obvious way.
+    //!
+    //! Every number is a `BigRational`, so nothing here can overflow or round.
+    //! Each step is the Functional Design (BR2 to BR4) as plain mathematics:
+    //!
+    //! * one denominator note is `u = 60 x sampleRate / (tempo x countedNote x
+    //!   denominator)` frames, a beat span of `g` notes is `g x u` and a bar is
+    //!   `numerator x u`;
+    //! * a division `d` is available in a span when `d <= length`;
+    //! * the positions of a span are **every** fraction `j/d` of every available
+    //!   division, collected in a map (brute force, no merge), so a shared
+    //!   position is one map entry holding several divisions;
+    //! * the size guard is decided from a closed formula (the number of distinct
+    //!   fractions whose denominator divides some available division is the sum
+    //!   of Euler's phi over the union of their divisors) and the brute-force
+    //!   expansion is checked against it.
+
+    use std::collections::{BTreeMap, BTreeSet};
+
+    use num_rational::BigRational;
+    use timetravel_contract::{
+        Bar, BeatSpan, BoundaryPoint, Fraction, FramePosition, GridRequest, GridResult,
+        MusicalCoordinate, Position, Range, UnavailableSpan, WholeNumber,
+    };
+
+    /// The position limit of the contract.
+    pub const POSITION_LIMIT: u64 = 200_000;
+
+    /// A request as plain values, already known to be valid.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct RefRequest {
+        pub tempo_text: String,
+        pub note: String,
+        pub dotted: bool,
+        pub numerator: u64,
+        pub denominator: u64,
+        pub grouping: Vec<u64>,
+        pub sample_rate: u64,
+        pub start_bar: u64,
+        pub bar_count: u64,
+        pub divisions: Vec<u64>,
+        pub nearest: bool,
+    }
+
+    impl RefRequest {
+        /// Reads the plain values out of a decoded wire request.
+        pub fn from_wire(request: &GridRequest) -> Self {
+            let whole = |number: &WholeNumber| {
+                number
+                    .to_u64()
+                    .expect("a valid request holds small numbers")
+            };
+            Self {
+                tempo_text: request.tempo.value.clone(),
+                note: request.tempo.note.clone(),
+                dotted: request.tempo.dotted,
+                numerator: whole(&request.meter.numerator),
+                denominator: whole(&request.meter.denominator),
+                grouping: request.beat_grouping.iter().map(whole).collect(),
+                sample_rate: whole(&request.sample_rate),
+                start_bar: whole(&request.start_bar),
+                bar_count: whole(&request.bar_count),
+                divisions: request.divisions.iter().map(whole).collect(),
+                nearest: request.frame_rounding.as_deref() == Some("nearest"),
+            }
+        }
+
+        /// Reads a request from its JSON text with the shared decoder.
+        pub fn from_json(text: &str) -> Self {
+            let request = timetravel_contract::decode_request(text.as_bytes())
+                .unwrap_or_else(|error| panic!("not a request: {error:?}: {text}"));
+            Self::from_wire(&request)
+        }
+    }
+
+    /// Why the model refuses a request that is otherwise valid.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub enum Refusal {
+        /// More than 200,000 distinct positions (the total saturates at `u64`).
+        TooManyPositions { total: u64 },
+    }
+
+    // -- helpers ------------------------------------------------------------
+
+    pub fn ratio(numerator: u64, denominator: u64) -> BigRational {
+        BigRational::new(i128::from(numerator).into(), i128::from(denominator).into())
+    }
+
+    fn whole_text(value: &BigRational) -> String {
+        assert!(value.is_integer(), "{value} is not a whole number");
+        value.to_integer().to_string()
+    }
+
+    fn fraction(value: &BigRational) -> Fraction {
+        Fraction {
+            numerator: value.numer().to_string(),
+            denominator: value.denom().to_string(),
+        }
+    }
+
+    /// The nearest whole frame; an exact half goes to the later frame.
+    fn nearest_text(value: &BigRational) -> String {
+        whole_text(&(value + ratio(1, 2)).floor())
+    }
+
+    fn boundary(value: &BigRational, nearest: bool) -> BoundaryPoint {
+        let floor = value.floor();
+        BoundaryPoint {
+            frame: whole_text(&floor),
+            remainder: fraction(&(value - &floor)),
+            nearest_frame: nearest.then(|| nearest_text(value)),
+        }
+    }
+
+    // -- the timeline -------------------------------------------------------
+
+    /// The exact tempo: the digits over ten to the number of decimal digits.
+    fn tempo_value(text: &str) -> BigRational {
+        let (whole, decimals) = text.split_once('.').unwrap_or((text, ""));
+        let digits: i128 = format!("{whole}{decimals}")
+            .parse()
+            .expect("tempo digits are at most twelve");
+        let decimal_places = u32::try_from(decimals.len()).expect("a few digits");
+        BigRational::new(digits.into(), 10_i128.pow(decimal_places).into())
+    }
+
+    fn counted_note_value(note: &str, dotted: bool) -> BigRational {
+        let base = match note {
+            "whole" => 1,
+            "half" => 2,
+            "quarter" => 4,
+            "eighth" => 8,
+            "sixteenth" => 16,
+            "thirty-second" => 32,
+            other => panic!("not a counted note: {other}"),
+        };
+        let value = ratio(1, base);
+        if dotted { value * ratio(3, 2) } else { value }
+    }
+
+    struct Timeline {
+        bar_length: BigRational,
+        /// Length of each span, in frames.
+        lengths: Vec<BigRational>,
+        /// Start of each span within the bar.
+        starts: Vec<BigRational>,
+    }
+
+    fn timeline(request: &RefRequest) -> Timeline {
+        let tempo = tempo_value(&request.tempo_text);
+        let counted = counted_note_value(&request.note, request.dotted);
+        let frames_a_minute = ratio(60, 1) * ratio(request.sample_rate, 1);
+        let unit = frames_a_minute / (tempo * counted * ratio(request.denominator, 1));
+        let mut lengths = Vec::new();
+        let mut starts = Vec::new();
+        let mut running = ratio(0, 1);
+        for &group in &request.grouping {
+            let length = ratio(group, 1) * &unit;
+            starts.push(running.clone());
+            running += &length;
+            lengths.push(length);
+        }
+        Timeline {
+            bar_length: ratio(request.numerator, 1) * unit,
+            lengths,
+            starts,
+        }
+    }
+
+    // -- counting (closed formula) and patterns (brute force) ----------------
+
+    fn phi(mut n: u64) -> u64 {
+        let mut result = n;
+        let mut factor = 2;
+        while factor * factor <= n {
+            if n.is_multiple_of(factor) {
+                while n.is_multiple_of(factor) {
+                    n /= factor;
+                }
+                result -= result / factor;
+            }
+            factor += 1;
+        }
+        if n > 1 {
+            result -= result / n;
+        }
+        result
+    }
+
+    fn divisors(n: u64) -> Vec<u64> {
+        let mut found = Vec::new();
+        let mut candidate = 1;
+        while candidate * candidate <= n {
+            if n.is_multiple_of(candidate) {
+                found.push(candidate);
+                found.push(n / candidate);
+            }
+            candidate += 1;
+        }
+        found
+    }
+
+    /// The number of distinct fractions `j/d` in `[0, 1)` over the divisions: a
+    /// reduced fraction `p/q` is reached when `q` divides some division, and
+    /// there are `phi(q)` reduced fractions with denominator `q`.
+    pub fn distinct_fractions(available: &[u64]) -> u64 {
+        let denominators: BTreeSet<u64> = available.iter().flat_map(|&d| divisors(d)).collect();
+        denominators.into_iter().map(phi).sum()
+    }
+
+    fn distinct_sorted(divisions: &[u64]) -> Vec<u64> {
+        divisions
+            .iter()
+            .copied()
+            .collect::<BTreeSet<u64>>()
+            .into_iter()
+            .collect()
+    }
+
+    fn available_in(length: &BigRational, divisions: &[u64]) -> Vec<u64> {
+        divisions
+            .iter()
+            .copied()
+            .filter(|&d| ratio(d, 1) <= *length)
+            .collect()
+    }
+
+    /// The number of distinct positions the request would produce.
+    pub fn estimate(request: &RefRequest) -> u64 {
+        let timeline = timeline(request);
+        let divisions = distinct_sorted(&request.divisions);
+        let per_bar: u64 = timeline
+            .lengths
+            .iter()
+            .map(|length| distinct_fractions(&available_in(length, &divisions)))
+            .fold(0_u64, u64::saturating_add);
+        per_bar.saturating_mul(request.bar_count)
+    }
+
+    /// The number of unavailable-span entries the request would produce (a
+    /// division that does not fit a span), without expanding any position.
+    pub fn unavailable_count(request: &RefRequest) -> usize {
+        let timeline = timeline(request);
+        distinct_sorted(&request.divisions)
+            .iter()
+            .map(|&d| {
+                timeline
+                    .lengths
+                    .iter()
+                    .filter(|length| ratio(d, 1) > **length)
+                    .count()
+            })
+            .sum()
+    }
+
+    /// One position of a span's pattern: its fraction, its offset from the start
+    /// of the bar and the divisions that reach it.
+    struct Entry {
+        fraction: BigRational,
+        offset: BigRational,
+        divisions: Vec<u64>,
+    }
+
+    /// Every fraction of every available division, one map entry per exact value.
+    fn pattern(start: &BigRational, length: &BigRational, available: &[u64]) -> Vec<Entry> {
+        let mut map: BTreeMap<BigRational, Vec<u64>> = BTreeMap::new();
+        for &division in available {
+            for step in 0..division {
+                map.entry(ratio(step, division)).or_default().push(division);
+            }
+        }
+        assert_eq!(
+            u64::try_from(map.len()).expect("fits"),
+            distinct_fractions(available),
+            "the brute-force pattern and the closed formula disagree for {available:?}"
+        );
+        map.into_iter()
+            .map(|(fraction, divisions)| Entry {
+                offset: start + &fraction * length,
+                fraction,
+                divisions,
+            })
+            .collect()
+    }
+
+    // -- the grid -----------------------------------------------------------
+
+    fn position(
+        request: &RefRequest,
+        bar: u64,
+        span: usize,
+        bar_start: &BigRational,
+        entry: &Entry,
+    ) -> Position {
+        let time = bar_start + &entry.offset;
+        let floor = time.floor();
+        let remainder = &time - &floor;
+        let mut frames = vec![whole_text(&floor)];
+        if remainder != ratio(0, 1) {
+            frames.push(whole_text(&(&floor + ratio(1, 1))));
+        }
+        Position {
+            coordinate: MusicalCoordinate {
+                bar,
+                span: u64::try_from(span + 1).expect("small"),
+                fraction: fraction(&entry.fraction),
+            },
+            time: FramePosition {
+                frame: whole_text(&floor),
+                remainder: fraction(&remainder),
+            },
+            elapsed_seconds: fraction(&(&time / ratio(request.sample_rate, 1))),
+            frames,
+            nearest_frame: request.nearest.then(|| nearest_text(&time)),
+            divisions: entry.divisions.clone(),
+        }
+    }
+
+    fn ruler(request: &RefRequest, timeline: &Timeline) -> Vec<Bar> {
+        let nearest = request.nearest;
+        (request.start_bar..request.start_bar + request.bar_count)
+            .map(|bar| {
+                let bar_start = ratio(bar - 1, 1) * &timeline.bar_length;
+                let beat_spans = timeline
+                    .starts
+                    .iter()
+                    .zip(&timeline.lengths)
+                    .enumerate()
+                    .map(|(index, (start, length))| {
+                        let from = &bar_start + start;
+                        BeatSpan {
+                            span: u64::try_from(index + 1).expect("small"),
+                            start: boundary(&from, nearest),
+                            end: boundary(&(&from + length), nearest),
+                        }
+                    })
+                    .collect();
+                Bar {
+                    bar,
+                    start: boundary(&bar_start, nearest),
+                    end: boundary(&(&bar_start + &timeline.bar_length), nearest),
+                    beat_spans,
+                }
+            })
+            .collect()
+    }
+
+    fn range(request: &RefRequest, timeline: &Timeline) -> Range {
+        let start = ratio(request.start_bar - 1, 1) * &timeline.bar_length;
+        let end = ratio(request.start_bar - 1 + request.bar_count, 1) * &timeline.bar_length;
+        let first = start.ceil();
+        let last = end.ceil();
+        Range {
+            start_bar: request.start_bar,
+            bar_count: request.bar_count,
+            first_frame: whole_text(&first),
+            end_frame_exclusive: whole_text(&last),
+            frame_count: whole_text(&(&last - &first)),
+        }
+    }
+
+    /// Computes the whole grid, or refuses it when it would exceed the position
+    /// limit (decided from the closed formula before any position is built).
+    pub fn solve(request: &RefRequest) -> Result<GridResult, Refusal> {
+        let timeline = timeline(request);
+        let divisions = distinct_sorted(&request.divisions);
+
+        let total = estimate(request);
+        if total > POSITION_LIMIT {
+            return Err(Refusal::TooManyPositions { total });
+        }
+
+        let patterns: Vec<Vec<Entry>> = timeline
+            .starts
+            .iter()
+            .zip(&timeline.lengths)
+            .map(|(start, length)| pattern(start, length, &available_in(length, &divisions)))
+            .collect();
+
+        let mut positions = Vec::new();
+        for bar in request.start_bar..request.start_bar + request.bar_count {
+            let bar_start = ratio(bar - 1, 1) * &timeline.bar_length;
+            for (span, entries) in patterns.iter().enumerate() {
+                for entry in entries {
+                    positions.push(position(request, bar, span, &bar_start, entry));
+                }
+            }
+        }
+        assert_eq!(
+            u64::try_from(positions.len()).expect("fits"),
+            total,
+            "the expansion and the closed formula disagree"
+        );
+
+        // Unavailable spans: per division ascending, per span number ascending.
+        let mut unavailable_spans = Vec::new();
+        for &division in &divisions {
+            for (index, length) in timeline.lengths.iter().enumerate() {
+                if ratio(division, 1) > *length {
+                    unavailable_spans.push(UnavailableSpan {
+                        division,
+                        span: u64::try_from(index + 1).expect("small"),
+                        reason: "step-shorter-than-one-frame".to_owned(),
+                        frames_per_step: fraction(&(length / ratio(division, 1))),
+                    });
+                }
+            }
+        }
+
+        Ok(GridResult {
+            version: "0.1".to_owned(),
+            range: range(request, &timeline),
+            bars: ruler(request, &timeline),
+            positions,
+            unavailable_spans,
+        })
+    }
+}
+
+// ===========================================================================
+// The shared cases: worked examples, the NFR2 matrix and the seeded set
+// ===========================================================================
+
+mod cases {
+    //! The cases, and the files they are written to (`fixtures/matrix/`).
+
+    use super::model::{self, RefRequest};
+
+    /// The seed of the seeded set ("GRIDMATR" in ASCII).
+    pub const SEED: u64 = 0x4752_4944_4D41_5452;
+    /// The number of requests in the seeded set.
+    pub const SEEDED_COUNT: usize = 400;
+    /// The sample rates of the NFR2 matrix.
+    pub const MATRIX_SAMPLE_RATES: [u64; 5] = [44_100, 48_000, 88_200, 96_000, 192_000];
+    /// The tempos of the NFR2 matrix (counted notes a minute), fractional ones
+    /// included, up to the most digits a tempo may have after the point.
+    pub const MATRIX_TEMPOS: [&str; 10] = [
+        "20",
+        "33.5",
+        "60",
+        "87.5",
+        "120",
+        "133.3",
+        "174.25",
+        "240",
+        "400",
+        "399.999999",
+    ];
+    const MATRIX_DIVISION_SETS: [&[u64]; 5] = [
+        &[2, 3, 4, 5, 6, 7],
+        &[1, 8, 9, 10, 12],
+        &[5, 6, 7, 11],
+        &[3, 16, 24, 32],
+        &[2, 13, 17],
+    ];
+
+    /// The command that rewrites the shared data.
+    pub const COMMAND: &str = "cargo test -p timetravel-engine --test reference_model -- --ignored regenerate_matrix_files";
+
+    fn list(values: &[u64]) -> String {
+        let parts: Vec<String> = values.iter().map(ToString::to_string).collect();
+        format!("[{}]", parts.join(","))
+    }
+
+    impl RefRequest {
+        /// The contract's request, compact, in the contract's field order; the
+        /// dot only when set and the rounding only when requested.
+        pub fn to_json(&self) -> String {
+            let dotted = if self.dotted { ",\"dotted\":true" } else { "" };
+            let rounding = if self.nearest {
+                ",\"frameRounding\":\"nearest\""
+            } else {
+                ""
+            };
+            format!(
+                "{{\"version\":\"0.1\",\"tempo\":{{\"value\":\"{}\",\"note\":\"{}\"{dotted}}},\"meter\":{{\"numerator\":{},\"denominator\":{}}},\"beatGrouping\":{},\"sampleRate\":{},\"startBar\":{},\"barCount\":{},\"divisions\":{}{rounding}}}",
+                self.tempo_text,
+                self.note,
+                self.numerator,
+                self.denominator,
+                list(&self.grouping),
+                self.sample_rate,
+                self.start_bar,
+                self.bar_count,
+                list(&self.divisions),
+            )
+        }
+    }
+
+    /// 120 quarter-note BPM, 4/4 grouped 1+1+1+1, 48 kHz, bar 1 alone, no divisions.
+    fn base() -> RefRequest {
+        RefRequest {
+            tempo_text: "120".to_owned(),
+            note: "quarter".to_owned(),
+            dotted: false,
+            numerator: 4,
+            denominator: 4,
+            grouping: vec![1, 1, 1, 1],
+            sample_rate: 48_000,
+            start_bar: 1,
+            bar_count: 1,
+            divisions: Vec::new(),
+            nearest: false,
+        }
+    }
+
+    /// The worked examples of the Functional Design (S1 to S20) as requests.
+    pub fn worked_examples() -> Vec<(&'static str, RefRequest)> {
+        let at_128 = || RefRequest {
+            tempo_text: "128".to_owned(),
+            sample_rate: 44_100,
+            divisions: vec![5, 7],
+            nearest: true,
+            ..base()
+        };
+        vec![
+            (
+                "viewer-two-bars-divisions-2-to-6",
+                RefRequest {
+                    bar_count: 2,
+                    divisions: vec![2, 3, 4, 5, 6],
+                    ..base()
+                },
+            ),
+            (
+                "one-bar-divisions-5-6-nearest",
+                RefRequest {
+                    divisions: vec![5, 6],
+                    nearest: true,
+                    ..base()
+                },
+            ),
+            (
+                "bars-5-to-8",
+                RefRequest {
+                    start_bar: 5,
+                    bar_count: 4,
+                    divisions: vec![2, 3],
+                    ..base()
+                },
+            ),
+            (
+                "bar-5-alone",
+                RefRequest {
+                    start_bar: 5,
+                    divisions: vec![2, 3],
+                    ..base()
+                },
+            ),
+            ("adjacent-128-bpm-bar-1", at_128()),
+            (
+                "adjacent-128-bpm-bar-2",
+                RefRequest {
+                    start_bar: 2,
+                    ..at_128()
+                },
+            ),
+            (
+                "adjacent-128-bpm-bars-1-to-2",
+                RefRequest {
+                    bar_count: 2,
+                    ..at_128()
+                },
+            ),
+            (
+                "one-seventh-of-a-beat-and-nearest",
+                RefRequest {
+                    divisions: vec![7],
+                    nearest: true,
+                    ..base()
+                },
+            ),
+            (
+                "shared-half-beat-divisions-2-4-6",
+                RefRequest {
+                    bar_count: 2,
+                    divisions: vec![2, 4, 6],
+                    ..base()
+                },
+            ),
+            (
+                "seven-eight-2-2-3-division-30000",
+                RefRequest {
+                    numerator: 7,
+                    denominator: 8,
+                    grouping: vec![2, 2, 3],
+                    divisions: vec![3, 30_000],
+                    ..base()
+                },
+            ),
+            (
+                "six-eight-3-3-dotted-quarter",
+                RefRequest {
+                    dotted: true,
+                    numerator: 6,
+                    denominator: 8,
+                    grouping: vec![3, 3],
+                    divisions: vec![2, 3, 4],
+                    ..base()
+                },
+            ),
+            (
+                "step-of-exactly-one-frame",
+                RefRequest {
+                    numerator: 1,
+                    denominator: 32,
+                    grouping: vec![1],
+                    divisions: vec![3_000, 3_001],
+                    ..base()
+                },
+            ),
+            (
+                "fractional-span-length-edge",
+                RefRequest {
+                    tempo_text: "400".to_owned(),
+                    sample_rate: 44_100,
+                    numerator: 1,
+                    denominator: 8,
+                    grouping: vec![1],
+                    divisions: vec![3_307, 3_308],
+                    ..base()
+                },
+            ),
+            (
+                "fractional-tempo-133-3",
+                RefRequest {
+                    tempo_text: "133.3".to_owned(),
+                    bar_count: 2,
+                    divisions: vec![3, 5],
+                    ..base()
+                },
+            ),
+            (
+                "one-over-one-meter",
+                RefRequest {
+                    numerator: 1,
+                    denominator: 1,
+                    grouping: vec![1],
+                    divisions: vec![2, 3],
+                    ..base()
+                },
+            ),
+            (
+                "thirty-two-over-thirty-two-all-ones",
+                RefRequest {
+                    tempo_text: "60".to_owned(),
+                    note: "thirty-second".to_owned(),
+                    numerator: 32,
+                    denominator: 32,
+                    grouping: vec![1; 32],
+                    divisions: vec![2, 3],
+                    nearest: true,
+                    ..base()
+                },
+            ),
+            (
+                "dotted-whole-note-tempo",
+                RefRequest {
+                    tempo_text: "45".to_owned(),
+                    note: "whole".to_owned(),
+                    dotted: true,
+                    numerator: 3,
+                    denominator: 2,
+                    grouping: vec![3],
+                    bar_count: 3,
+                    divisions: vec![4, 5],
+                    ..base()
+                },
+            ),
+            (
+                "largest-range-no-divisions",
+                RefRequest {
+                    start_bar: 1_000_000,
+                    bar_count: 10_000,
+                    ..base()
+                },
+            ),
+        ]
+    }
+
+    /// The full NFR2 matrix: five sample rates, ten tempos (20 to 400, fractional
+    /// ones included), two places in the timeline (the origin and hundreds of
+    /// bars in) and four meters (4/4, 3/4, 6/8 3+3 with a dotted-quarter tempo,
+    /// 7/8 2+2+3). The division set rotates and every other case asks for
+    /// `nearest`. 5 x 10 x 2 x 4 = 400 requests.
+    pub fn matrix() -> Vec<RefRequest> {
+        let meters: [(bool, u64, u64, &[u64]); 4] = [
+            (false, 4, 4, &[1, 1, 1, 1]),
+            (false, 3, 4, &[1, 1, 1]),
+            (true, 6, 8, &[3, 3]),
+            (false, 7, 8, &[2, 2, 3]),
+        ];
+        let places: [(u64, u64); 2] = [(1, 2), (341, 3)];
+        let mut requests = Vec::new();
+        for sample_rate in MATRIX_SAMPLE_RATES {
+            for tempo in MATRIX_TEMPOS {
+                for (start_bar, bar_count) in places {
+                    for (dotted, numerator, denominator, grouping) in meters {
+                        let index = requests.len();
+                        requests.push(RefRequest {
+                            tempo_text: tempo.to_owned(),
+                            dotted,
+                            numerator,
+                            denominator,
+                            grouping: grouping.to_vec(),
+                            sample_rate,
+                            start_bar,
+                            bar_count,
+                            divisions: MATRIX_DIVISION_SETS[index % MATRIX_DIVISION_SETS.len()]
+                                .to_vec(),
+                            nearest: index % 2 == 0,
+                            ..base()
+                        });
+                    }
+                }
+            }
+        }
+        requests
+    }
+
+    // -- the seeded set -----------------------------------------------------
+
+    /// SplitMix64: a tiny generator with a fixed output for a seed.
+    pub struct Rng(u64);
+
+    impl Rng {
+        pub const fn new(seed: u64) -> Self {
+            Self(seed)
+        }
+
+        pub fn next_u64(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        pub fn below(&mut self, bound: u64) -> u64 {
+            self.next_u64() % bound
+        }
+
+        /// A value in `low..=high`.
+        pub fn between(&mut self, low: u64, high: u64) -> u64 {
+            low + self.below(high - low + 1)
+        }
+
+        fn pick<T: Copy>(&mut self, items: &[T]) -> T {
+            let index = usize::try_from(self.below(items.len() as u64)).expect("small");
+            items[index]
+        }
+    }
+
+    /// `count` decimal digits whose last one is not zero, so the value has
+    /// exactly that many decimal places and is never zero.
+    fn decimal_digits(rng: &mut Rng, count: u64) -> String {
+        let mut digits = String::new();
+        for place in 1..=count {
+            let digit = if place == count {
+                rng.between(1, 9)
+            } else {
+                rng.below(10)
+            };
+            digits.push_str(&digit.to_string());
+        }
+        digits
+    }
+
+    fn tempo_text(rng: &mut Rng) -> String {
+        match rng.below(6) {
+            0 => rng.between(20, 400).to_string(),
+            1 => {
+                let whole = rng.between(1, 999);
+                let places = rng.between(1, 3);
+                format!("{whole}.{}", decimal_digits(rng, places))
+            }
+            2 => rng.between(1, 999_999).to_string(),
+            3 => {
+                let places = rng.between(1, 6);
+                format!("0.{}", decimal_digits(rng, places))
+            }
+            4 => {
+                let whole = rng.between(1, 999);
+                let places = rng.below(7);
+                let padded = format!("{whole:06}");
+                if places == 0 {
+                    padded
+                } else {
+                    format!("{padded}.{}", decimal_digits(rng, places))
+                }
+            }
+            _ => {
+                let whole = rng.between(1, 500);
+                format!("{whole}.{}", decimal_digits(rng, 6))
+            }
+        }
+    }
+
+    fn composition(rng: &mut Rng, total: u64) -> Vec<u64> {
+        let mut left = total;
+        let mut parts = Vec::new();
+        while left > 0 {
+            let cap = if rng.below(3) == 0 { left } else { left.min(4) };
+            let part = rng.between(1, cap);
+            parts.push(part);
+            left -= part;
+        }
+        parts
+    }
+
+    fn division_list(rng: &mut Rng) -> Vec<u64> {
+        let length = match rng.below(10) {
+            0 => 0,
+            1..=6 => rng.between(1, 6),
+            7 | 8 => rng.between(1, 10),
+            _ => rng.between(11, 64),
+        };
+        (0..length)
+            .map(|_| match rng.below(8) {
+                0..=4 => rng.between(1, 24),
+                5 => rng.between(1, 300),
+                6 => rng.between(1, 5_000),
+                _ => rng.between(1, 1_000_000),
+            })
+            .collect()
+    }
+
+    fn seeded_request(rng: &mut Rng) -> RefRequest {
+        const NOTES: [&str; 6] = [
+            "whole",
+            "half",
+            "quarter",
+            "eighth",
+            "sixteenth",
+            "thirty-second",
+        ];
+        const RATES: [u64; 12] = [
+            1, 2, 7, 8_000, 11_025, 22_050, 32_000, 44_100, 48_000, 96_000, 192_000, 1_000_000,
+        ];
+        let numerator = rng.between(1, 32);
+        let sample_rate = match rng.below(3) {
+            0 => rng.pick(&RATES),
+            1 => rng.between(1, 200_000),
+            _ => rng.between(1, 1_000_000),
+        };
+        let start_bar = match rng.below(10) {
+            0..=3 => 1,
+            4..=7 => rng.between(2, 40),
+            8 => rng.between(41, 2_000),
+            _ => rng.between(2_001, 1_000_000),
+        };
+        let bar_count = match rng.below(10) {
+            0..=5 => rng.between(1, 3),
+            6..=8 => rng.between(4, 8),
+            _ => rng.between(9, 40),
+        };
+        let mut request = RefRequest {
+            tempo_text: tempo_text(rng),
+            note: rng.pick(&NOTES).to_owned(),
+            dotted: rng.below(2) == 0,
+            numerator,
+            denominator: rng.pick(&[1, 2, 4, 8, 16, 32]),
+            grouping: composition(rng, numerator),
+            sample_rate,
+            start_bar,
+            bar_count,
+            divisions: division_list(rng),
+            nearest: rng.below(2) == 0,
+        };
+        // Keep the model's brute force quick: most requests stay under 3,000
+        // positions and one in ten under 12,000. Drop the largest division until
+        // they do (the model's own closed count decides).
+        let budget = if rng.below(10) == 0 { 12_000 } else { 3_000 };
+        while model::estimate(&request) > budget {
+            let Some(&largest) = request.divisions.iter().max() else {
+                break;
+            };
+            request.divisions.retain(|&d| d != largest);
+        }
+        request
+    }
+
+    /// The seeded set: `count` valid requests for `seed`, the same every time.
+    pub fn seeded(seed: u64, count: usize) -> Vec<RefRequest> {
+        let mut rng = Rng::new(seed);
+        (0..count).map(|_| seeded_request(&mut rng)).collect()
+    }
+
+    /// Requests that are valid but too large: refused by the position guard
+    /// before any position is built (`limit-exceeded`, `positions`).
+    pub fn refused() -> Vec<RefRequest> {
+        vec![
+            // A beat of 48,000 frames at 96 kHz: division 30,000 over two bars of
+            // four spans is 4 x 30,000 x 2 = 240,000 positions.
+            RefRequest {
+                sample_rate: 96_000,
+                bar_count: 2,
+                divisions: vec![30_000],
+                ..base()
+            },
+            // The combined pair: 10,000 bars of 4/4 with division 6 is 240,000
+            // (division 5 is exactly 200,000, accepted, and is tested by the
+            // generator tests rather than expanded here).
+            RefRequest {
+                bar_count: 10_000,
+                divisions: vec![6],
+                ..base()
+            },
+            // The finest division of the contract over a long span: at one beat a
+            // minute every span of 7/8 is millions of frames, so division
+            // 1,000,000 is available in all three.
+            RefRequest {
+                tempo_text: "1".to_owned(),
+                sample_rate: 192_000,
+                numerator: 7,
+                denominator: 8,
+                grouping: vec![2, 2, 3],
+                divisions: vec![1_000_000],
+                ..base()
+            },
+        ]
+    }
+
+    // -- the files ----------------------------------------------------------
+
+    /// One named group of requests in `requests.jsonl`.
+    pub struct Section {
+        pub name: &'static str,
+        pub about: &'static str,
+        pub expect: &'static str,
+        pub requests: Vec<RefRequest>,
+    }
+
+    pub fn sections() -> Vec<Section> {
+        vec![
+            Section {
+                name: "worked-examples",
+                about: "the worked examples of the Functional Design: the viewer request, bars 5 to 8 and bar 5 alone, the 128 BPM adjacent-range example, one seventh of a beat, the 7/8 2+2+3 division 30,000 case, 6/8 3+3 with a dotted-quarter tempo, a step of exactly one frame, the meter limits, a fractional tempo and the largest range",
+                expect: "grid-result",
+                requests: cases_of(worked_examples()),
+            },
+            Section {
+                name: "nfr2-matrix",
+                about: "sample rates 44.1, 48, 88.2, 96 and 192 kHz x ten tempos from 20 to 400 BPM (fractional ones included) x the origin and hundreds of bars in x 4/4, 3/4, 6/8 3+3 dotted-quarter and 7/8 2+2+3; the division set rotates and every other request asks for nearest",
+                expect: "grid-result",
+                requests: matrix(),
+            },
+            Section {
+                name: "seeded",
+                about: "valid requests drawn at random from the seed: any tempo within the digit limits, any counted note with or without the dot, meters 1/1 to 32/32 with any grouping, any sample rate, start bars up to 1,000,000, up to 40 bars and up to 64 divisions with repeats",
+                expect: "grid-result",
+                requests: seeded(SEED, SEEDED_COUNT),
+            },
+            Section {
+                name: "deliberately-refused",
+                about: "valid requests whose result would exceed 200,000 positions",
+                expect: "error:limit-exceeded limit=positions",
+                requests: refused(),
+            },
+        ]
+    }
+
+    fn cases_of(named: Vec<(&'static str, RefRequest)>) -> Vec<RefRequest> {
+        named.into_iter().map(|(_, request)| request).collect()
+    }
+
+    /// The text of `requests.jsonl`: one request per line.
+    pub fn requests_jsonl() -> String {
+        let mut text = String::new();
+        for section in sections() {
+            for request in &section.requests {
+                text.push_str(&request.to_json());
+                text.push('\n');
+            }
+        }
+        text
+    }
+
+    /// The text of `manifest.json`.
+    pub fn manifest_json() -> String {
+        let requests = requests_jsonl();
+        let sections = sections();
+        let total: usize = sections.iter().map(|section| section.requests.len()).sum();
+        let mut first_line = 1;
+        let mut entries = Vec::new();
+        for section in &sections {
+            entries.push(format!(
+                "    {{\"name\": \"{}\", \"firstLine\": {first_line}, \"lines\": {}, \"expect\": \"{}\", \"about\": \"{}\"}}",
+                section.name,
+                section.requests.len(),
+                section.expect,
+                section.about,
+            ));
+            first_line += section.requests.len();
+        }
+        format!(
+            "{{\n  \"format\": \"timetravel-matrix/1\",\n  \"about\": \"Shared cases for the library, the command line tool and the browser bridge (NFR2.5). One contract request per line, compact JSON in the contract's field order. Expected outputs are not stored: run each line through the library, the CLI and the bridge and compare the three outputs byte for byte (the library is the comparison point). U2's own tests compare the library with an independent reference model.\",\n  \"requestsFile\": \"requests.jsonl\",\n  \"requestForm\": \"one contract request (version 0.1) per line\",\n  \"generator\": {{\"source\": \"crates/timetravel-engine/tests/reference_model.rs (module cases)\", \"rng\": \"splitmix64\", \"seed\": \"0x{SEED:016x}\", \"command\": \"{}\", \"check\": \"the test matrix_files_match_the_generator fails when a committed file differs from what the generator writes\"}},\n  \"totals\": {{\"requests\": {total}, \"requestsFileBytes\": {}, \"seededCount\": {SEEDED_COUNT}}},\n  \"sections\": [\n{}\n  ],\n  \"refused\": \"the lines of the section deliberately-refused are valid requests whose result would exceed 200,000 positions; every other line is answered with a grid result\"\n}}\n",
+            COMMAND,
+            requests.len(),
+            entries.join(",\n"),
+        )
+    }
+
+    /// Whether the model estimates this request under the position limit.
+    pub fn within_limit(request: &RefRequest) -> bool {
+        model::estimate(request) <= model::POSITION_LIMIT
+    }
+}
+
+// ===========================================================================
+// Comparison helpers
+// ===========================================================================
+
+fn typed(request: &RefRequest) -> TypedGridRequest {
+    let note = match request.note.as_str() {
+        "whole" => CountedNote::Whole,
+        "half" => CountedNote::Half,
+        "quarter" => CountedNote::Quarter,
+        "eighth" => CountedNote::Eighth,
+        "sixteenth" => CountedNote::Sixteenth,
+        "thirty-second" => CountedNote::ThirtySecond,
+        other => panic!("not a counted note: {other}"),
+    };
+    TypedGridRequest {
+        version: "0.1".to_owned(),
+        tempo: TypedTempo {
+            value: request.tempo_text.clone(),
+            note,
+            dotted: request.dotted,
+        },
+        meter: TypedMeter {
+            numerator: request.numerator,
+            denominator: request.denominator,
+        },
+        beat_grouping: request.grouping.clone(),
+        sample_rate: request.sample_rate,
+        start_bar: request.start_bar,
+        bar_count: request.bar_count,
+        divisions: request.divisions.clone(),
+        frame_rounding: if request.nearest {
+            FrameRounding::Nearest
+        } else {
+            FrameRounding::Off
+        },
+    }
+}
+
+/// The first place two results differ, described briefly (a whole result can be
+/// megabytes), or `None` when they are equal.
+fn first_difference(engine: &GridResult, model: &GridResult) -> Option<String> {
+    if engine.version != model.version {
+        return Some(format!(
+            "version: engine {} model {}",
+            engine.version, model.version
+        ));
+    }
+    if engine.range != model.range {
+        return Some(format!(
+            "range: engine {:?} model {:?}",
+            engine.range, model.range
+        ));
+    }
+    if engine.bars.len() != model.bars.len() {
+        return Some(format!(
+            "bar count: engine {} model {}",
+            engine.bars.len(),
+            model.bars.len()
+        ));
+    }
+    for (index, (a, b)) in engine.bars.iter().zip(&model.bars).enumerate() {
+        if a != b {
+            return Some(format!("bars[{index}]: engine {a:?} model {b:?}"));
+        }
+    }
+    if engine.positions.len() != model.positions.len() {
+        return Some(format!(
+            "position count: engine {} model {}",
+            engine.positions.len(),
+            model.positions.len()
+        ));
+    }
+    for (index, (a, b)) in engine.positions.iter().zip(&model.positions).enumerate() {
+        if a != b {
+            return Some(format!("positions[{index}]: engine {a:?} model {b:?}"));
+        }
+    }
+    if engine.unavailable_spans != model.unavailable_spans {
+        return Some(format!(
+            "unavailableSpans: engine {:?} model {:?}",
+            engine.unavailable_spans, model.unavailable_spans
+        ));
+    }
+    None
+}
+
+fn limit_name(error: &ContractError) -> Option<&str> {
+    error.limit.as_ref().map(|limit| limit.name.as_str())
+}
+
+/// Runs one request through both engine paths and the model. `label` names the
+/// case (with the seed for a seeded one) and is printed on a failure with the
+/// request text.
+fn compare(label: &str, request: &RefRequest) {
+    let json = request.to_json();
+    let from_text = answer_encoded(json.as_bytes());
+    let from_typed = answer_typed(&typed(request));
+    assert!(
+        from_text == from_typed,
+        "{label}: the decoded and the typed path differ\nrequest: {json}"
+    );
+    match solve(request) {
+        Ok(expected) => {
+            let actual = from_text
+                .unwrap_or_else(|error| panic!("{label}: the engine refused {json}: {error:?}"));
+            if let Some(difference) = first_difference(&actual, &expected) {
+                panic!("{label}: the engine and the model differ at {difference}\nrequest: {json}");
+            }
+        }
+        Err(Refusal::TooManyPositions { total }) => {
+            let error = from_text.expect_err(&format!(
+                "{label}: the model counts {total} positions but the engine answered {json}"
+            ));
+            assert_eq!(error.code, ErrorCode::LimitExceeded, "{label}: {json}");
+            assert_eq!(limit_name(&error), Some("positions"), "{label}: {json}");
+        }
+    }
+}
+
+/// Both answers for one request, for the tests that also state hand-computed
+/// facts.
+fn both(request: &RefRequest) -> (GridResult, GridResult) {
+    let json = request.to_json();
+    let engine = answer_encoded(json.as_bytes()).expect("the engine answers");
+    let model = solve(request).expect("the model answers");
+    if let Some(difference) = first_difference(&engine, &model) {
+        panic!("the engine and the model differ at {difference}\nrequest: {json}");
+    }
+    (engine, model)
+}
+
+fn example(name: &str) -> RefRequest {
+    cases::worked_examples()
+        .into_iter()
+        .find(|(candidate, _)| *candidate == name)
+        .unwrap_or_else(|| panic!("no worked example {name}"))
+        .1
+}
+
+fn find_position<'a>(
+    result: &'a GridResult,
+    bar: u64,
+    span: u64,
+    fraction: (&str, &str),
+) -> &'a timetravel_contract::Position {
+    result
+        .positions
+        .iter()
+        .find(|p| {
+            p.coordinate.bar == bar
+                && p.coordinate.span == span
+                && p.coordinate.fraction.numerator == fraction.0
+                && p.coordinate.fraction.denominator == fraction.1
+        })
+        .unwrap_or_else(|| panic!("no position {bar}:{span}:{}/{}", fraction.0, fraction.1))
+}
+
+fn matrix_directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/matrix")
+}
+
+// ===========================================================================
+// The model against hand-computed facts (the model must be right on its own)
+// ===========================================================================
+
+#[test]
+fn model_the_viewer_request_has_the_acceptance_frames_4000_and_4800() {
+    let (engine, model) = both(&RefRequest {
+        divisions: vec![5, 6],
+        ..example("viewer-two-bars-divisions-2-to-6")
+    });
+    for result in [&engine, &model] {
+        let sixth = find_position(result, 1, 1, ("1", "6"));
+        let fifth = find_position(result, 1, 1, ("1", "5"));
+        assert_eq!(sixth.time.frame, "4000");
+        assert_eq!(fifth.time.frame, "4800");
+        assert_eq!(sixth.divisions, [6]);
+        assert_eq!(sixth.frames, ["4000"]);
+    }
+}
+
+#[test]
+fn model_adjacent_ranges_meet_at_frame_82688_with_no_gap_or_overlap() {
+    let first = both(&example("adjacent-128-bpm-bar-1")).1.range;
+    let second = both(&example("adjacent-128-bpm-bar-2")).1.range;
+    let together = both(&example("adjacent-128-bpm-bars-1-to-2")).1.range;
+    assert_eq!(
+        (
+            first.first_frame.as_str(),
+            first.end_frame_exclusive.as_str()
+        ),
+        ("0", "82688")
+    );
+    assert_eq!(
+        (
+            second.first_frame.as_str(),
+            second.end_frame_exclusive.as_str()
+        ),
+        ("82688", "165375")
+    );
+    assert_eq!(
+        (
+            together.first_frame.as_str(),
+            together.end_frame_exclusive.as_str()
+        ),
+        ("0", "165375")
+    );
+    assert_eq!(together.frame_count, "165375");
+}
+
+#[test]
+fn model_nearest_frame_rounds_a_half_up_and_keeps_the_exact_time() {
+    let result = both(&example("adjacent-128-bpm-bar-1")).1;
+    // The bar is 82,687.5 frames: its end is exactly a half and goes up.
+    assert_eq!(result.bars[0].end.frame, "82687");
+    assert_eq!(result.bars[0].end.remainder.numerator, "1");
+    assert_eq!(result.bars[0].end.remainder.denominator, "2");
+    assert_eq!(result.bars[0].end.nearest_frame.as_deref(), Some("82688"));
+    // One fifth of a beat is 20,671.875 / 5 = 4,134 and 3/8 frames: nearest 4,134.
+    let fifth = find_position(&result, 1, 1, ("1", "5"));
+    assert_eq!(fifth.time.frame, "4134");
+    assert_eq!(fifth.time.remainder.numerator, "3");
+    assert_eq!(fifth.time.remainder.denominator, "8");
+    assert_eq!(fifth.nearest_frame.as_deref(), Some("4134"));
+    assert_eq!(fifth.frames, ["4134", "4135"]);
+}
+
+#[test]
+fn model_one_seventh_of_a_beat_is_between_frames_3428_and_3429() {
+    let result = both(&example("one-seventh-of-a-beat-and-nearest")).1;
+    let seventh = find_position(&result, 1, 1, ("1", "7"));
+    assert_eq!(seventh.time.frame, "3428");
+    assert_eq!(seventh.time.remainder.numerator, "4");
+    assert_eq!(seventh.time.remainder.denominator, "7");
+    assert_eq!(seventh.frames, ["3428", "3429"]);
+    assert_eq!(seventh.nearest_frame.as_deref(), Some("3429"));
+}
+
+#[test]
+fn model_seven_eight_2_2_3_has_spans_of_24000_24000_and_36000_frames() {
+    let result = both(&example("seven-eight-2-2-3-division-30000")).1;
+    let spans = &result.bars[0].beat_spans;
+    let starts: Vec<&str> = spans.iter().map(|s| s.start.frame.as_str()).collect();
+    assert_eq!(starts, ["0", "24000", "48000"]);
+    assert_eq!(spans[2].end.frame, "84000");
+    // Division 30,000 is too fine for the two 24,000-frame spans (0.8 frames a
+    // step) and available in the 36,000-frame span (1.2 frames a step).
+    let unavailable: Vec<(u64, u64, &str, &str)> = result
+        .unavailable_spans
+        .iter()
+        .map(|u| {
+            (
+                u.division,
+                u.span,
+                u.frames_per_step.numerator.as_str(),
+                u.frames_per_step.denominator.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(unavailable, [(30_000, 1, "4", "5"), (30_000, 2, "4", "5")]);
+    let in_third = result
+        .positions
+        .iter()
+        .filter(|p| p.coordinate.span == 3 && p.divisions.contains(&30_000))
+        .count();
+    assert_eq!(in_third, 30_000);
+}
+
+#[test]
+fn model_six_eight_3_3_with_a_dotted_quarter_tempo_has_beats_of_24000_frames() {
+    let result = both(&example("six-eight-3-3-dotted-quarter")).1;
+    // u = 60 x 48000 / (120 x 3/8 x 8) = 8,000, so each span is 24,000.
+    let spans = &result.bars[0].beat_spans;
+    assert_eq!(spans[0].end.frame, "24000");
+    assert_eq!(spans[1].end.frame, "48000");
+    assert_eq!(result.range.end_frame_exclusive, "48000");
+}
+
+#[test]
+fn model_a_step_of_exactly_one_frame_is_available_and_a_shorter_step_is_not() {
+    let result = both(&example("step-of-exactly-one-frame")).1;
+    // The span is 3,000 frames: division 3,000 is one frame a step, 3,001 less.
+    assert_eq!(result.positions.len(), 3_000);
+    assert!(result.positions.iter().all(|p| p.divisions == [3_000]));
+    assert_eq!(result.unavailable_spans.len(), 1);
+    assert_eq!(result.unavailable_spans[0].division, 3_001);
+    assert_eq!(
+        result.unavailable_spans[0].frames_per_step.numerator,
+        "3000"
+    );
+    assert_eq!(
+        result.unavailable_spans[0].frames_per_step.denominator,
+        "3001"
+    );
+}
+
+#[test]
+fn model_a_span_of_a_fractional_length_decides_availability_exactly() {
+    // 6,615 / 2 = 3,307.5 frames: 3,307 steps fit, 3,308 do not.
+    let result = both(&example("fractional-span-length-edge")).1;
+    assert_eq!(result.positions.len(), 3_307);
+    assert_eq!(result.unavailable_spans.len(), 1);
+    assert_eq!(result.unavailable_spans[0].division, 3_308);
+}
+
+#[test]
+fn model_shared_positions_name_every_division_and_the_count_matches_the_formula() {
+    let result = both(&example("shared-half-beat-divisions-2-4-6")).1;
+    let half = find_position(&result, 1, 1, ("1", "2"));
+    assert_eq!(half.divisions, [2, 4, 6]);
+    assert_eq!(half.time.frame, "12000");
+    // 0, 1/2, 1/4, 3/4, 1/6, 1/3, 2/3, 5/6: eight distinct fractions in a span.
+    assert_eq!(model::distinct_fractions(&[2, 4, 6]), 8);
+    assert_eq!(result.positions.len(), 8 * 4 * 2);
+}
+
+#[test]
+fn model_the_size_guard_counts_distinct_positions_from_the_formula() {
+    let at = |sample_rate: u64, bar_count: u64, division: u64| RefRequest {
+        sample_rate,
+        bar_count,
+        divisions: vec![division],
+        ..example("viewer-two-bars-divisions-2-to-6")
+    };
+    // 4 x 30,000 per bar at 96 kHz.
+    assert_eq!(estimate(&at(96_000, 1, 30_000)), 120_000);
+    assert_eq!(estimate(&at(96_000, 2, 30_000)), 240_000);
+    assert_eq!(
+        solve(&at(96_000, 2, 30_000)),
+        Err(Refusal::TooManyPositions { total: 240_000 })
+    );
+    // The combined pair: 10,000 bars of 4/4 is exactly 200,000 with division 5
+    // (accepted) and 240,000 with division 6 (refused).
+    assert_eq!(estimate(&at(48_000, 10_000, 5)), 200_000);
+    assert_eq!(estimate(&at(48_000, 10_000, 6)), 240_000);
+    assert!(cases::within_limit(&at(48_000, 10_000, 5)));
+    assert!(!cases::within_limit(&at(48_000, 10_000, 6)));
+}
+
+// ===========================================================================
+// The engine against the model
+// ===========================================================================
+
+#[test]
+fn reference_worked_examples_match_the_engine_on_both_paths() {
+    for (name, request) in cases::worked_examples() {
+        compare(&format!("worked example {name}"), &request);
+    }
+}
+
+#[test]
+fn reference_a_bar_alone_equals_the_same_bar_inside_a_longer_range() {
+    let alone = both(&example("bar-5-alone")).1;
+    let inside = both(&example("bars-5-to-8")).1;
+    let of_bar_5: Vec<_> = inside
+        .positions
+        .iter()
+        .filter(|p| p.coordinate.bar == 5)
+        .cloned()
+        .collect();
+    assert_eq!(alone.positions, of_bar_5);
+    assert_eq!(inside.range.first_frame, "384000");
+    assert_eq!(inside.range.end_frame_exclusive, "768000");
+}
+
+/// The matrix of one sample rate (80 requests), against the model.
+fn compare_matrix_rate(sample_rate: u64) {
+    let requests: Vec<(usize, RefRequest)> = cases::matrix()
+        .into_iter()
+        .enumerate()
+        .filter(|(_, request)| request.sample_rate == sample_rate)
+        .collect();
+    assert_eq!(requests.len(), 80, "10 tempos x 2 places x 4 meters");
+    for (index, request) in &requests {
+        compare(&format!("matrix case #{index}"), request);
+    }
+}
+
+#[test]
+fn reference_matrix_at_44100_hz() {
+    compare_matrix_rate(MATRIX_SAMPLE_RATES[0]);
+}
+
+#[test]
+fn reference_matrix_at_48000_hz() {
+    compare_matrix_rate(MATRIX_SAMPLE_RATES[1]);
+}
+
+#[test]
+fn reference_matrix_at_88200_hz() {
+    compare_matrix_rate(MATRIX_SAMPLE_RATES[2]);
+}
+
+#[test]
+fn reference_matrix_at_96000_hz() {
+    compare_matrix_rate(MATRIX_SAMPLE_RATES[3]);
+}
+
+#[test]
+fn reference_matrix_at_192000_hz() {
+    compare_matrix_rate(MATRIX_SAMPLE_RATES[4]);
+}
+
+#[test]
+fn reference_matrix_covers_what_the_nfr2_list_names() {
+    let matrix = cases::matrix();
+    assert_eq!(matrix.len(), 400);
+    let has = |test: &dyn Fn(&RefRequest) -> bool| matrix.iter().any(test);
+    // Both places in the timeline.
+    assert!(has(&|r| r.start_bar == 1));
+    assert!(has(&|r| r.start_bar >= 300));
+    // Fractional tempos and both ends of the range.
+    assert!(has(&|r| r.tempo_text == "20"));
+    assert!(has(&|r| r.tempo_text == "400"));
+    assert!(has(&|r| r.tempo_text.contains('.')));
+    // The four meters, the dotted quarter in 6/8.
+    assert!(has(&|r| r.numerator == 4 && r.denominator == 4));
+    assert!(has(&|r| r.numerator == 3 && r.denominator == 4));
+    assert!(has(&|r| r.numerator == 6
+        && r.dotted
+        && r.grouping == [3, 3]));
+    assert!(has(&|r| r.numerator == 7 && r.grouping == [2, 2, 3]));
+    // Both rounding choices.
+    assert!(has(&|r| r.nearest));
+    assert!(has(&|r| !r.nearest));
+}
+
+/// One quarter of the seeded set.
+fn compare_seeded_quarter(quarter: usize) {
+    let requests = cases::seeded(SEED, SEEDED_COUNT);
+    assert_eq!(requests.len(), SEEDED_COUNT);
+    let size = SEEDED_COUNT / 4;
+    for (offset, request) in requests.iter().enumerate().skip(quarter * size).take(size) {
+        compare(
+            &format!("seeded case #{offset} (seed 0x{SEED:016x}; the set is cases::seeded)"),
+            request,
+        );
+    }
+}
+
+#[test]
+fn reference_seeded_set_first_quarter() {
+    compare_seeded_quarter(0);
+}
+
+#[test]
+fn reference_seeded_set_second_quarter() {
+    compare_seeded_quarter(1);
+}
+
+#[test]
+fn reference_seeded_set_third_quarter() {
+    compare_seeded_quarter(2);
+}
+
+#[test]
+fn reference_seeded_set_fourth_quarter() {
+    compare_seeded_quarter(3);
+}
+
+#[test]
+fn reference_seeded_set_is_reproducible_and_varied() {
+    let first = cases::seeded(SEED, SEEDED_COUNT);
+    assert_eq!(first, cases::seeded(SEED, SEEDED_COUNT));
+    assert_ne!(first, cases::seeded(SEED ^ 1, SEEDED_COUNT));
+    let has = |test: &dyn Fn(&RefRequest) -> bool| first.iter().any(test);
+    // The set reaches the corners: unavailable spans, empty division lists,
+    // repeats, far start bars, every counted note, dotted and plain, nearest or
+    // not, and up to 64 divisions.
+    assert!(has(&|r| r.divisions.is_empty()));
+    assert!(has(&|r| r.divisions.len() > 8));
+    assert!(has(&|r| r.start_bar > 100_000));
+    assert!(has(&|r| r.dotted) && has(&|r| !r.dotted));
+    assert!(has(&|r| r.nearest) && has(&|r| !r.nearest));
+    for note in [
+        "whole",
+        "half",
+        "quarter",
+        "eighth",
+        "sixteenth",
+        "thirty-second",
+    ] {
+        assert!(has(&|r| r.note == note), "no seeded request counts {note}");
+    }
+    assert!(has(&|r| r.numerator == 32) || has(&|r| r.numerator > 24));
+    assert!(has(&|r| r.tempo_text.starts_with("000")));
+    // Some request has a division the span cannot hold (an unavailable span).
+    let with_unavailable = first
+        .iter()
+        .filter(|r| model::unavailable_count(r) > 0)
+        .count();
+    assert!(with_unavailable > 10, "only {with_unavailable}");
+}
+
+#[test]
+fn reference_refused_requests_are_refused_by_both_the_model_and_the_engine() {
+    for (index, request) in cases::refused().iter().enumerate() {
+        assert!(matches!(
+            solve(request),
+            Err(Refusal::TooManyPositions { .. })
+        ));
+        compare(&format!("refused case #{index}"), request);
+    }
+}
+
+// ===========================================================================
+// The shared data in fixtures/matrix/
+// ===========================================================================
+
+#[test]
+fn matrix_files_match_the_generator() {
+    let directory = matrix_directory();
+    let requests = fs::read_to_string(directory.join("requests.jsonl"))
+        .expect("fixtures/matrix/requests.jsonl exists (run the regenerate_matrix_files test)");
+    let manifest = fs::read_to_string(directory.join("manifest.json"))
+        .expect("fixtures/matrix/manifest.json exists (run the regenerate_matrix_files test)");
+    let expected_requests = cases::requests_jsonl();
+    if requests != expected_requests {
+        let line = requests
+            .lines()
+            .zip(expected_requests.lines())
+            .position(|(committed, generated)| committed != generated)
+            .map_or(
+                requests
+                    .lines()
+                    .count()
+                    .min(expected_requests.lines().count()),
+                |n| n,
+            );
+        panic!(
+            "fixtures/matrix/requests.jsonl differs from the generator at line {} (command: {})",
+            line + 1,
+            cases::COMMAND
+        );
+    }
+    assert_eq!(
+        manifest,
+        cases::manifest_json(),
+        "fixtures/matrix/manifest.json differs from the generator (command: {})",
+        cases::COMMAND
+    );
+}
+
+#[test]
+fn matrix_every_committed_line_is_a_valid_request_and_the_sections_add_up() {
+    let text = fs::read_to_string(matrix_directory().join("requests.jsonl")).expect("the file");
+    let sections = cases::sections();
+    let total: usize = sections.iter().map(|section| section.requests.len()).sum();
+    assert_eq!(text.lines().count(), total);
+    assert!(text.ends_with('\n'));
+    for (number, line) in text.lines().enumerate() {
+        // The shared decoder accepts it, and the model's reading of the line
+        // is the case that wrote it.
+        let request = RefRequest::from_json(line);
+        assert_eq!(request.to_json(), line, "line {}", number + 1);
+    }
+    let counts: Vec<(&str, usize)> = sections
+        .iter()
+        .map(|section| (section.name, section.requests.len()))
+        .collect();
+    assert_eq!(
+        counts,
+        [
+            ("worked-examples", 18),
+            ("nfr2-matrix", 400),
+            ("seeded", SEEDED_COUNT),
+            ("deliberately-refused", 3)
+        ]
+    );
+}
+
+#[test]
+fn matrix_data_stays_small() {
+    let bytes = fs::metadata(matrix_directory().join("requests.jsonl"))
+        .expect("the file")
+        .len();
+    assert!(bytes < 1_000_000, "requests.jsonl is {bytes} bytes");
+}
+
+#[test]
+fn matrix_the_marked_expectations_follow_the_position_limit() {
+    // Every accepted section holds only requests the model counts within the
+    // limit, and the refused section only requests it counts beyond it; the
+    // comparison tests above are the strict check of each answer.
+    for section in cases::sections() {
+        let accepted = section.expect == "grid-result";
+        for (index, request) in section.requests.iter().enumerate() {
+            assert_eq!(
+                cases::within_limit(request),
+                accepted,
+                "{} #{index}: {}",
+                section.name,
+                request.to_json()
+            );
+        }
+    }
+}
+
+/// Rewrites `fixtures/matrix/` from the generator. Not part of the normal run.
+#[test]
+#[ignore = "writes fixtures/matrix/; run on purpose with --ignored regenerate_matrix_files"]
+fn regenerate_matrix_files() {
+    let directory = matrix_directory();
+    fs::create_dir_all(&directory).expect("create fixtures/matrix");
+    fs::write(directory.join("requests.jsonl"), cases::requests_jsonl()).expect("write requests");
+    fs::write(directory.join("manifest.json"), cases::manifest_json()).expect("write manifest");
+}

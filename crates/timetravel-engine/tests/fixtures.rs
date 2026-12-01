@@ -173,6 +173,14 @@ fn fixtures_raw_every_case_gives_its_recorded_error_on_the_library() {
             "{}",
             case.name
         );
+        // U2 never returns the reserved first-slice code, so no raw case may
+        // record it.
+        assert_ne!(
+            case.expected.code,
+            ErrorCode::NotYetSupported,
+            "{}",
+            case.name
+        );
     }
 }
 
@@ -220,18 +228,22 @@ fn fixtures_raw_the_expected_first_errors_are_all_recorded() {
     expect("whole-number-1e0", ErrorCode::InvalidField, "whole-number");
     expect(
         "large-integer-sample-rate",
-        ErrorCode::NotYetSupported,
-        "first-slice-subset",
+        ErrorCode::LimitExceeded,
+        "sample-rate",
+    );
+    // The three raw cases of U1 that U2 supersedes (BR6.1, BR6.5): the sample-rate
+    // limit now applies, frame rounding floor is an invalid value, and the tempo
+    // case uses an input that stays invalid (tempo 121 is an ordinary request
+    // from U2 and gets a result, see the api tests).
+    expect(
+        "invalid-tempo-text-abc",
+        ErrorCode::InvalidField,
+        "tempo-text",
     );
     expect(
-        "not-yet-supported-tempo-121",
-        ErrorCode::NotYetSupported,
-        "first-slice-subset",
-    );
-    expect(
-        "not-yet-supported-frame-rounding-floor",
-        ErrorCode::NotYetSupported,
-        "first-slice-subset",
+        "frame-rounding-floor",
+        ErrorCode::InvalidField,
+        "allowed-value",
     );
     expect(
         "limit-regression-tempo-0000000120",

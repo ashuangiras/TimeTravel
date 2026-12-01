@@ -1,11 +1,26 @@
 //! Tests for the range resolver (BR3.1, BR3.2, BR2.4). Written before the behaviour.
 
+use timetravel_contract::limits;
 use timetravel_engine::exact::ExactFraction;
-use timetravel_engine::range::{BarRange, RangeError, resolve};
+use timetravel_engine::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
+use timetravel_engine::range::{BarRange, RangeError, check_bar_count, check_start_bar, resolve};
 use timetravel_engine::timeline::{CountedNote, Timeline};
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
     ExactFraction::new(numerator, denominator).expect("a valid fraction")
+}
+
+/// The documented limits, as `EngineApi` supplies them to the engine's blocks.
+fn documented() -> Limits {
+    Limits {
+        tempo_whole_digits: limits::TEMPO_WHOLE_DIGITS,
+        tempo_decimal_digits: limits::TEMPO_DECIMAL_DIGITS,
+        sample_rate: limits::SAMPLE_RATE,
+        start_bar: limits::START_BAR,
+        bar_count: limits::BAR_COUNT,
+        division: limits::DIVISION,
+        divisions_per_request: limits::DIVISIONS_PER_REQUEST,
+    }
 }
 
 fn reference_timeline() -> Timeline {
@@ -243,5 +258,239 @@ fn range_property_adjacent_ranges_leave_no_gap_and_no_overlap() {
                 assert_eq!(pair[0].end(), pair[1].start());
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// U2 Step 7 (BR1.5, BR3.1 to BR3.4; S1 to S3, S14): the range for any start bar
+// and bar count, its limits at and beyond, and the largest request. Written
+// before the checks.
+// ---------------------------------------------------------------------------
+
+fn contains(range: &BarRange, frame: i128) -> bool {
+    range.first_frame() <= frame && frame < range.end_frame_exclusive()
+}
+
+#[test]
+fn range_start_bar_is_a_whole_number_from_1_to_the_limit() {
+    let check = |value: WholeInput| check_start_bar(value, &documented());
+    assert_eq!(check(WholeInput::Value(1)), Ok(1));
+    assert_eq!(check(WholeInput::Value(5)), Ok(5));
+    assert_eq!(
+        check(WholeInput::Value(1_000_000)),
+        Ok(1_000_000),
+        "at the limit"
+    );
+    let below = Err(Rejection::rule(Field::StartBar, Rule::PositiveWholeNumber));
+    assert_eq!(check(WholeInput::Value(0)), below);
+    assert_eq!(check(WholeInput::Negative), below);
+    let above = Err(Rejection::limit(Field::StartBar, LimitName::StartBar));
+    assert_eq!(check(WholeInput::Value(1_000_001)), above, "one beyond");
+    assert_eq!(check(WholeInput::Value(u64::MAX)), above);
+    assert_eq!(check(WholeInput::TooLarge), above, "of any size");
+}
+
+#[test]
+fn range_bar_count_is_a_whole_number_from_1_to_the_limit() {
+    let check = |value: WholeInput| check_bar_count(value, &documented());
+    assert_eq!(check(WholeInput::Value(1)), Ok(1));
+    assert_eq!(check(WholeInput::Value(4)), Ok(4));
+    assert_eq!(check(WholeInput::Value(10_000)), Ok(10_000), "at the limit");
+    let below = Err(Rejection::rule(Field::BarCount, Rule::PositiveWholeNumber));
+    assert_eq!(check(WholeInput::Value(0)), below);
+    assert_eq!(check(WholeInput::Negative), below);
+    let above = Err(Rejection::limit(Field::BarCount, LimitName::BarCount));
+    assert_eq!(check(WholeInput::Value(10_001)), above, "one beyond");
+    assert_eq!(check(WholeInput::Value(u64::MAX)), above);
+    assert_eq!(check(WholeInput::TooLarge), above, "of any size");
+}
+
+#[test]
+fn range_the_limits_are_the_ones_supplied() {
+    let small = Limits {
+        start_bar: 10,
+        bar_count: 3,
+        ..documented()
+    };
+    assert_eq!(check_start_bar(WholeInput::Value(10), &small), Ok(10));
+    assert_eq!(
+        check_start_bar(WholeInput::Value(11), &small),
+        Err(Rejection::limit(Field::StartBar, LimitName::StartBar))
+    );
+    assert_eq!(check_bar_count(WholeInput::Value(3), &small), Ok(3));
+    assert_eq!(
+        check_bar_count(WholeInput::Value(4), &small),
+        Err(Rejection::limit(Field::BarCount, LimitName::BarCount))
+    );
+}
+
+#[test]
+fn range_s1_bars_5_to_8_hold_frames_384000_to_767999_and_four_ruler_bars() {
+    let range = resolve(&reference_timeline(), 5, 4).unwrap();
+    assert_eq!(range.first_frame(), 384_000);
+    assert_eq!(range.end_frame_exclusive() - 1, 767_999, "the last frame");
+    assert_eq!(range.end_frame_exclusive(), 768_000);
+    let numbers: Vec<u64> = range.bars().iter().map(|bar| bar.bar()).collect();
+    assert_eq!(numbers, vec![5, 6, 7, 8]);
+}
+
+#[test]
+fn range_s2_adjacent_ranges_share_no_frame_and_leave_no_gap() {
+    let timeline = bpm_128_at_44_1_khz();
+    let bar_1 = resolve(&timeline, 1, 1).unwrap();
+    let bar_2 = resolve(&timeline, 2, 1).unwrap();
+    let both = resolve(&timeline, 1, 2).unwrap();
+    assert_eq!(
+        (bar_1.first_frame(), bar_1.end_frame_exclusive() - 1),
+        (0, 82_687)
+    );
+    assert_eq!(
+        (bar_2.first_frame(), bar_2.end_frame_exclusive() - 1),
+        (82_688, 165_374)
+    );
+    assert_eq!(
+        (both.first_frame(), both.end_frame_exclusive() - 1),
+        (0, 165_374)
+    );
+    assert_eq!(
+        both.frame_count(),
+        bar_1.frame_count() + bar_2.frame_count()
+    );
+    // Frame 82,687 is in bar 1 only and frame 82,688 in bar 2 only.
+    assert!(contains(&bar_1, 82_687) && !contains(&bar_2, 82_687));
+    assert!(!contains(&bar_1, 82_688) && contains(&bar_2, 82_688));
+    // Every frame of the combined range is in exactly one of the two.
+    for frame in [0, 1, 82_686, 82_687, 82_688, 82_689, 165_373, 165_374] {
+        assert_eq!(
+            usize::from(contains(&bar_1, frame)) + usize::from(contains(&bar_2, frame)),
+            1,
+            "frame {frame}"
+        );
+        assert!(contains(&both, frame));
+    }
+    assert!(!contains(&both, 165_375) && !contains(&both, -1));
+}
+
+#[test]
+fn range_s3_a_bar_alone_and_inside_a_longer_range_are_identical() {
+    for timeline in [reference_timeline(), bpm_128_at_44_1_khz()] {
+        let alone = resolve(&timeline, 5, 1).unwrap();
+        let inside = resolve(&timeline, 5, 4).unwrap();
+        assert_eq!(alone.bars().first(), inside.bars().first());
+        assert_eq!(alone.first_frame(), inside.first_frame());
+        // A later bar is the same as well, wherever it falls in the range.
+        let later_alone = resolve(&timeline, 7, 1).unwrap();
+        assert_eq!(inside.bars().get(2), later_alone.bars().first());
+    }
+}
+
+#[test]
+fn range_half_open_rule_matches_an_independent_ceiling_for_any_start_and_count() {
+    // 128 quarter-note BPM at 44.1 kHz: a bar is 165,375/2 frames, so every
+    // odd-numbered boundary falls between two frames.
+    let timeline = bpm_128_at_44_1_khz();
+    let mut rng = Xorshift(0x1234_5678_9ABC_DEF1);
+    let mut cases = vec![(1, 1), (2, 1), (1, 2), (1_000_000, 10_000), (999_999, 2)];
+    for _ in 0..300 {
+        cases.push((1 + rng.below(1_000_000), 1 + rng.below(200)));
+    }
+    for (start_bar, bar_count) in cases {
+        let range = resolve(&timeline, start_bar, bar_count).unwrap();
+        // ceil(n x 165,375 / 2) = (n x 165,375 + 1) / 2 for a whole number n.
+        let ceil_half = |bars: u64| (i128::from(bars) * 165_375 + 1) / 2;
+        assert_eq!(
+            range.first_frame(),
+            ceil_half(start_bar - 1),
+            "{start_bar}+{bar_count}"
+        );
+        assert_eq!(
+            range.end_frame_exclusive(),
+            ceil_half(start_bar - 1 + bar_count),
+            "{start_bar}+{bar_count}"
+        );
+        assert_eq!(
+            range.frame_count(),
+            range.end_frame_exclusive() - range.first_frame()
+        );
+        // The ruler's first bar starts at the exact (not rounded) range start.
+        let first = range.bars().first().unwrap();
+        assert_eq!(
+            first.start().to_fraction().unwrap(),
+            frac(i128::from(start_bar - 1) * 165_375, 2)
+        );
+        assert_eq!(range.bars().len() as u64, bar_count);
+    }
+}
+
+#[test]
+fn range_s14_the_largest_request_resolves_to_a_ten_thousand_bar_ruler() {
+    let range = resolve(&reference_timeline(), 1_000_000, 10_000).unwrap();
+    assert_eq!((range.start_bar(), range.bar_count()), (1_000_000, 10_000));
+    assert_eq!(range.bars().len(), 10_000);
+    assert_eq!(range.first_frame(), 999_999 * 96_000);
+    // The range ends where bar 1,010,000 (the exclusive end bar) would begin,
+    // which is the end of the inclusive end bar 1,009,999.
+    assert_eq!(range.end_frame_exclusive(), 1_009_999 * 96_000);
+    assert_eq!(range.frame_count(), 10_000 * 96_000);
+    let first = range.bars().first().unwrap();
+    let last = range.bars().last().unwrap();
+    assert_eq!(first.bar(), 1_000_000);
+    assert_eq!(last.bar(), 1_009_999, "the inclusive end bar");
+    assert_eq!(
+        last.end().frame(),
+        1_009_999 * 96_000,
+        "the start of the exclusive end bar 1,010,000"
+    );
+    for pair in range.bars().windows(2) {
+        assert_eq!(pair[0].end(), pair[1].start());
+    }
+}
+
+#[test]
+fn range_the_largest_frame_address_the_limits_allow_stays_inside_the_exact_bound() {
+    // The slowest tempo, the highest rate and the longest bar (32/1, thirty-second
+    // notes): 6.144 x 10^16 frames a bar, about 6.2 x 10^22 at the last bar's end
+    // (1,009,999 bars from the origin).
+    let longest = Timeline::new(
+        frac(1, 1_000_000),
+        CountedNote::ThirtySecond,
+        false,
+        32,
+        1,
+        &[1; 32],
+        1_000_000,
+    )
+    .unwrap();
+    let range = resolve(&longest, 1_000_000, 10_000).unwrap();
+    assert_eq!(range.bars().len(), 10_000);
+    assert_eq!(
+        range.end_frame_exclusive(),
+        62_054_338_560_000_000_000_000,
+        "1,009,999 bars of 61,440,000,000,000,000 frames"
+    );
+    assert!(range.end_frame_exclusive() < timetravel_engine::exact::MAX_MAGNITUDE);
+    let last = range.bars().last().unwrap();
+    assert_eq!(last.beat_spans().len(), 32);
+    assert_eq!(last.beat_spans().last().unwrap().end(), last.end());
+}
+
+#[test]
+fn range_every_requested_range_is_the_same_whether_asked_alone_or_in_pieces() {
+    // The union of two adjacent ranges is the range of the whole, on a timeline
+    // with beats that never fall on a frame (S2 generalised).
+    let timeline = bpm_128_at_44_1_khz();
+    let mut rng = Xorshift(0xFEED_FACE_CAFE_BEEF);
+    for _ in 0..200 {
+        let start = 1 + rng.below(1_000_000);
+        let (first, second) = (1 + rng.below(50), 1 + rng.below(50));
+        let a = resolve(&timeline, start, first).unwrap();
+        let b = resolve(&timeline, start + first, second).unwrap();
+        let whole = resolve(&timeline, start, first + second).unwrap();
+        assert_eq!(a.end_frame_exclusive(), b.first_frame());
+        assert_eq!(a.first_frame(), whole.first_frame());
+        assert_eq!(b.end_frame_exclusive(), whole.end_frame_exclusive());
+        let mut pieces = a.bars().to_vec();
+        pieces.extend_from_slice(b.bars());
+        assert_eq!(pieces, whole.bars());
     }
 }

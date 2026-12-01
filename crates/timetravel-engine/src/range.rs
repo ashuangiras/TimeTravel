@@ -8,7 +8,29 @@
 //! resolver takes any timeline, start bar and bar count (BR2.4).
 
 use crate::exact::{ExactError, ExactFraction, FramePosition};
+use crate::input::{Field, LimitName, Limits, Rejection, WholeInput};
 use crate::timeline::Timeline;
+
+/// Checks the start bar: a whole number of 1 or more, at most the supplied
+/// limit (BR1.5). A value exactly at the limit is accepted.
+///
+/// # Errors
+/// `PositiveWholeNumber` below 1; the `StartBar` limit above the maximum, of any
+/// size. There is no limit on the sum of the start bar and the bar count
+/// (BR3.4).
+pub fn check_start_bar(value: WholeInput, limits: &Limits) -> Result<u64, Rejection> {
+    value.positive_within(Field::StartBar, LimitName::StartBar, limits.start_bar)
+}
+
+/// Checks the bar count: a whole number of 1 or more, at most the supplied
+/// limit (BR1.5).
+///
+/// # Errors
+/// `PositiveWholeNumber` below 1; the `BarCount` limit above the maximum, of any
+/// size.
+pub fn check_bar_count(value: WholeInput, limits: &Limits) -> Result<u64, Rejection> {
+    value.positive_within(Field::BarCount, LimitName::BarCount, limits.bar_count)
+}
 
 /// Why a range could not be resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -165,7 +187,8 @@ fn bars_to_frames(bars: u128, bar_length: ExactFraction) -> Result<ExactFraction
 
 fn build_bar(timeline: &Timeline, bar: u64) -> Result<Bar, RangeError> {
     let bar_length = timeline.bar_length_frames();
-    let bar_start = bars_to_frames(u128::from(bar - 1), bar_length)?;
+    let before = bar.checked_sub(1).ok_or(RangeError::ZeroBar)?;
+    let bar_start = bars_to_frames(u128::from(before), bar_length)?;
     let bar_end = bars_to_frames(u128::from(bar), bar_length)?;
 
     let mut beat_spans = Vec::with_capacity(timeline.beat_groups().len());
@@ -209,9 +232,12 @@ pub fn resolve(
         return Err(RangeError::ZeroBar);
     }
     let bar_length = timeline.bar_length_frames();
-    let range_start = bars_to_frames(u128::from(start_bar - 1), bar_length)?;
+    let before = start_bar.checked_sub(1).ok_or(RangeError::ZeroBar)?;
+    let range_start = bars_to_frames(u128::from(before), bar_length)?;
     let range_end = bars_to_frames(
-        u128::from(start_bar - 1) + u128::from(bar_count),
+        u128::from(before)
+            .checked_add(u128::from(bar_count))
+            .ok_or(ExactError::Overflow)?,
         bar_length,
     )?;
     let first_frame = range_start.ceil()?;

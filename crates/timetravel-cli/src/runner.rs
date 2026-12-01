@@ -313,7 +313,8 @@ mod tests {
             "empty-input",
             "invalid-json",
             "version-99-0",
-            "not-yet-supported-tempo-121",
+            "frame-rounding-floor",
+            "invalid-tempo-text-abc",
             "nesting-depth-over-limit",
         ] {
             let case = parse_raw_input_case(&fixture("raw", case_name)).expect("case");

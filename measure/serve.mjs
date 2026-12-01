@@ -12,6 +12,8 @@
 //   /          measure/             the measurement page and its script
 //   /bridge/   target/viewer-bridge/  the bridge's WebAssembly module
 //                                   (build it with: bash scripts/build-bridge-module.sh)
+//   /bridge-wide/ target/bridge-measure/pkg/  the forced-wide bridge, case b only
+//                                   (build it with: bash scripts/measure-bridge-wide.sh)
 //   /fixtures/ fixtures/            the request fixtures
 //
 // The measurement page is served cross-origin isolated (COOP and COEP headers)
@@ -38,6 +40,9 @@ const TYPES = {
 
 export const MEASUREMENT_SITE = [
   ["/bridge/", join(repositoryRoot, "target", "viewer-bridge")],
+  // The forced-wide bridge measurement build (scripts/measure-bridge-wide.sh), for
+  // case b only; never copied into the shipped viewer.
+  ["/bridge-wide/", join(repositoryRoot, "target", "bridge-measure", "pkg")],
   ["/fixtures/", join(repositoryRoot, "fixtures")],
   ["/", here],
 ];

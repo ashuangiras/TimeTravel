@@ -16,9 +16,14 @@
     clippy::float_arithmetic,
     clippy::float_cmp
 )]
+// Input-dependent arithmetic is checked (NFR8.2, NFR10.3). Unit tests inside
+// `src` are exempt; the integration tests under `tests/` are separate crates and
+// are not subject to this attribute.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 pub mod api;
 pub mod exact;
 pub mod generator;
+pub mod input;
 pub mod range;
 pub mod timeline;

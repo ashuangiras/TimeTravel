@@ -1,0 +1,217 @@
+//! The wide path of the exact-arithmetic module (BR5.2, NFR1.3).
+//!
+//! When a step of the checked 128-bit path overflows, `ExactFraction` repeats
+//! the operation here on arbitrary-size integers, reduces the result to lowest
+//! terms and converts it back. A reduced numerator or denominator beyond
+//! `2^127 - 1` is [`ExactError::Overflow`]: a result whose reduced parts fit is
+//! kept however large the intermediate was (BR5.3).
+//!
+//! This is the only file in the engine that names the big-integer crate. It is
+//! a private child module of `exact` (declared there with a `path` attribute),
+//! and nothing in it is public: no wide value leaves the module. Every
+//! operation uses the crate's checked methods, so the lint
+//! `arithmetic_side_effects` (which also flags `BigInt` operators) needs no
+//! allow in this file, and the only division (`checked_div`) is by a greatest
+//! common divisor or a denominator already known to be non-zero, and reports a
+//! zero divisor instead of panicking.
+
+use num_bigint::{BigInt, Sign};
+
+use super::{ExactError, ExactFraction};
+
+/// The marker the shipped-build checks search for. It is compiled in only under
+/// the `force-wide` feature, so a shipped build that contains it is a defect
+/// (NFR3.5, NFR10.9).
+#[cfg(feature = "force-wide")]
+const MARKER: &str = "TT_FORCE_WIDE_MARKER";
+
+/// Whether the wide path is tried first. Always true under `force-wide`, and the
+/// call keeps the marker string reachable so a control build can be searched.
+#[cfg(feature = "force-wide")]
+#[inline(never)]
+pub(super) fn forced() -> bool {
+    !std::hint::black_box(MARKER).is_empty()
+}
+
+/// Whether the wide path is tried first: never, in a build without `force-wide`.
+#[cfg(not(feature = "force-wide"))]
+pub(super) const fn forced() -> bool {
+    false
+}
+
+/// A checked `BigInt` result. Only a division by zero produces `None`, so that
+/// is what it reports.
+fn present(value: Option<BigInt>) -> Result<BigInt, ExactError> {
+    value.ok_or(ExactError::DivisionByZero)
+}
+
+fn big(value: i128) -> BigInt {
+    BigInt::from(value)
+}
+
+fn is_zero(value: &BigInt) -> bool {
+    value.sign() == Sign::NoSign
+}
+
+/// The greatest common divisor of two magnitudes, by Euclid's algorithm with
+/// checked division. The divisor of every step is non-zero (the loop ends when
+/// it reaches zero), so the division never fails.
+fn gcd(left: &BigInt, right: &BigInt) -> Result<BigInt, ExactError> {
+    let mut a = BigInt::from(left.magnitude().clone());
+    let mut b = BigInt::from(right.magnitude().clone());
+    while !is_zero(&b) {
+        let quotient = present(a.checked_div(&b))?;
+        let product = present(quotient.checked_mul(&b))?;
+        let rest = present(a.checked_sub(&product))?;
+        (a, b) = (b, rest);
+    }
+    Ok(a)
+}
+
+/// Reduces `numerator / denominator` to lowest terms with a positive
+/// denominator and converts it back to the 128-bit form, applying the bound to
+/// the reduced parts.
+fn reduce(numerator: BigInt, denominator: BigInt) -> Result<ExactFraction, ExactError> {
+    let (numerator, denominator) = match denominator.sign() {
+        Sign::NoSign => return Err(ExactError::DivisionByZero),
+        Sign::Plus => (numerator, denominator),
+        Sign::Minus => {
+            let minus_one = big(-1);
+            (
+                present(numerator.checked_mul(&minus_one))?,
+                present(denominator.checked_mul(&minus_one))?,
+            )
+        }
+    };
+    if is_zero(&numerator) {
+        return Ok(ExactFraction::zero());
+    }
+    let divisor = gcd(&numerator, &denominator)?;
+    let numerator = present(numerator.checked_div(&divisor))?;
+    let denominator = present(denominator.checked_div(&divisor))?;
+    ExactFraction::from_reduced(
+        i128::try_from(&numerator).map_err(|_| ExactError::Overflow)?,
+        i128::try_from(&denominator).map_err(|_| ExactError::Overflow)?,
+    )
+}
+
+/// `left + right`, exactly: cross-multiply, then reduce.
+pub(super) fn add(left: ExactFraction, right: ExactFraction) -> Result<ExactFraction, ExactError> {
+    let a = present(big(left.numerator).checked_mul(&big(right.denominator)))?;
+    let b = present(big(right.numerator).checked_mul(&big(left.denominator)))?;
+    let denominator = present(big(left.denominator).checked_mul(&big(right.denominator)))?;
+    reduce(present(a.checked_add(&b))?, denominator)
+}
+
+/// `left x right`, exactly: multiply the parts, then reduce.
+pub(super) fn mul(left: ExactFraction, right: ExactFraction) -> Result<ExactFraction, ExactError> {
+    let numerator = present(big(left.numerator).checked_mul(&big(right.numerator)))?;
+    let denominator = present(big(left.denominator).checked_mul(&big(right.denominator)))?;
+    reduce(numerator, denominator)
+}
+
+#[cfg(test)]
+mod tests {
+    //! Direct tests of the wide path (NFR1.3): they need no feature, so they
+    //! run in the default test run and count towards coverage. They compare the
+    //! wide path with the checked path wherever the checked path can finish.
+
+    use super::*;
+
+    fn frac(numerator: i128, denominator: i128) -> ExactFraction {
+        ExactFraction::new(numerator, denominator).unwrap_or(ExactFraction::zero())
+    }
+
+    #[test]
+    fn wide_path_agrees_with_the_checked_path_where_both_finish() {
+        let values = [
+            frac(1, 3),
+            frac(-7, 12),
+            frac(24_000, 7),
+            frac(165_375, 2),
+            frac(0, 1),
+            frac(1_000_000_007, 998_244_353),
+            frac(-(1_i128 << 100), 3),
+            frac(5, (1_i128 << 90) + 1),
+        ];
+        for left in values {
+            for right in values {
+                assert_eq!(
+                    add(left, right),
+                    left.add_checked(right),
+                    "{left:?} + {right:?}"
+                );
+                assert_eq!(
+                    mul(left, right),
+                    left.mul_checked(right),
+                    "{left:?} x {right:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn wide_path_keeps_a_result_the_checked_path_cannot_finish() {
+        let half_of_max = frac(i128::MAX, 2);
+        assert_eq!(
+            half_of_max.add_checked(half_of_max),
+            Err(ExactError::Overflow)
+        );
+        assert_eq!(add(half_of_max, half_of_max), Ok(frac(i128::MAX, 1)));
+
+        let left = frac(1_i128 << 125, 3);
+        let right = frac(3, 1_i128 << 125);
+        assert_eq!(mul(left, right), Ok(frac(1, 1)));
+    }
+
+    #[test]
+    fn wide_path_refuses_a_reduced_result_beyond_the_bound() {
+        let two_to_the_126 = frac(1_i128 << 126, 1);
+        assert_eq!(
+            add(two_to_the_126, two_to_the_126),
+            Err(ExactError::Overflow)
+        );
+        assert_eq!(
+            mul(frac(1, 1_i128 << 126), frac(1, 2)),
+            Err(ExactError::Overflow)
+        );
+        assert_eq!(
+            mul(frac(i128::MAX, 3), frac(i128::MAX, 5)),
+            Err(ExactError::Overflow)
+        );
+    }
+
+    #[test]
+    fn wide_path_never_divides_by_zero() {
+        // A zero denominator is reported, not divided by.
+        assert_eq!(reduce(big(1), big(0)), Err(ExactError::DivisionByZero));
+        assert_eq!(reduce(big(0), big(0)), Err(ExactError::DivisionByZero));
+        // A zero numerator reduces to 0/1 without a gcd.
+        assert_eq!(reduce(big(0), big(5)), Ok(frac(0, 1)));
+        // The gcd of zero and a value is that value; of two zeros it is zero.
+        assert_eq!(gcd(&big(0), &big(6)), Ok(big(6)));
+        assert_eq!(gcd(&big(-6), &big(0)), Ok(big(6)));
+        assert_eq!(gcd(&big(0), &big(0)), Ok(big(0)));
+        // Zero operands of every operation.
+        let value = frac(i128::MAX, 1);
+        assert_eq!(add(value, frac(0, 1)), Ok(value));
+        assert_eq!(mul(value, frac(0, 1)), Ok(frac(0, 1)));
+        assert_eq!(add(value, frac(-i128::MAX, 1)), Ok(frac(0, 1)));
+    }
+
+    #[test]
+    fn wide_path_reduces_signs_and_common_factors() {
+        assert_eq!(reduce(big(6), big(-8)), Ok(frac(-3, 4)));
+        assert_eq!(reduce(big(-6), big(-8)), Ok(frac(3, 4)));
+        assert_eq!(gcd(&big(48), &big(18)), Ok(big(6)));
+        // The numerator alone is one beyond the bound: refused, never rounded.
+        assert_eq!(
+            reduce(BigInt::from(i128::MAX) + 1, big(1)),
+            Err(ExactError::Overflow)
+        );
+        assert_eq!(
+            reduce(big(1), BigInt::from(i128::MAX) + 1),
+            Err(ExactError::Overflow)
+        );
+    }
+}

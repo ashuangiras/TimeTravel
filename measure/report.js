@@ -36,12 +36,22 @@ function milliseconds(value) {
  *   fps          the overall frame rate, or null
  *   fpsRule      how the frame-rate target was judged
  *   notes        array of text lines
+ *
+ * Optional, for the measurement cases a to g: caseRow, wideRow, responseRow,
+ * memoryRow (text rows) and targetApplies (false for every case but the typical
+ * request: the 50 ms target is judged for that one only).
  */
 export function renderReport(report) {
   const lines = [
     "TimeTravel measurement report (NFR3.8)",
     row("Measured:", report.measured),
     row("Request:", report.request),
+  ];
+  // The rows of the measurement cases a to g (NFR3.4); absent for other reports.
+  if (report.caseRow) lines.push(row("Case:", report.caseRow));
+  if (report.wideRow) lines.push(row("Wide path:", report.wideRow));
+  if (report.responseRow) lines.push(row("Response:", report.responseRow));
+  lines.push(
     row("Machine:", report.machine),
     row("Browser:", report.browser),
     row("Build:", report.build),
@@ -50,7 +60,8 @@ export function renderReport(report) {
     row("Start-up:", report.startup === null ? "not applicable" : milliseconds(report.startup)),
     row("p50:", report.p50 === null ? "not measured by this tool" : milliseconds(report.p50)),
     row("p95:", report.p95 === null ? "not measured by this tool" : milliseconds(report.p95)),
-  ];
+  );
+  if (report.memoryRow) lines.push(row("Memory:", report.memoryRow));
   if (report.frameRows === null) {
     lines.push(row("Frame rate:", "not measured by this tool"));
   } else {
@@ -61,6 +72,8 @@ export function renderReport(report) {
   }
   if (report.p95 === null) {
     lines.push("Target 50 ms (engine speed, p95): not measured by this tool");
+  } else if (report.targetApplies === false) {
+    lines.push("Target 50 ms (engine speed, p95): applies to the typical request only; this case is a recorded baseline");
   } else {
     const verdict = report.p95 < TARGET_P95_MS ? "met" : "missed";
     lines.push(

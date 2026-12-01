@@ -1,0 +1,318 @@
+//! Tests for the contract's complete vocabulary and wording (BR6.3, BR1.8;
+//! AC5.1.3, AC5.1.4): every error U2 adds has a constructor and a plain-language
+//! message in the contract's own words, every rule named in the contract
+//! summary is one the crate can produce, and the contract summary documents what
+//! a position means and how versions may change. Written before the behaviour.
+
+use std::collections::BTreeSet;
+
+use timetravel_contract::{
+    ContractError, ErrorCode, SUPPORTED_VERSIONS, decode_request, encode_error, limits,
+};
+
+const SUMMARY: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../aidlc/spaces/default/intents/261130-time-grid-engine/inception/contract-design/contract-summary.md"
+);
+
+fn summary() -> String {
+    std::fs::read_to_string(SUMMARY).expect("the contract summary is readable")
+}
+
+#[test]
+fn vocabulary_tempo_text_and_greater_than_zero() {
+    assert_eq!(
+        encode_error(&ContractError::tempo_text()),
+        r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"tempo.value","rule":"tempo-text","message":"Tempo must be written as digits with an optional decimal point and digits, such as 120 or 133.3."}"#
+    );
+    assert_eq!(
+        encode_error(&ContractError::greater_than_zero()),
+        r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"tempo.value","rule":"greater-than-zero","message":"Tempo must be greater than zero."}"#
+    );
+}
+
+#[test]
+fn vocabulary_allowed_value_names_the_allowed_words() {
+    let message = |path: &str| ContractError::allowed_value(path).message.clone();
+    assert_eq!(
+        message("tempo.note"),
+        "Tempo note must be one of whole, half, quarter, eighth, sixteenth or thirty-second."
+    );
+    assert_eq!(
+        message("meter.denominator"),
+        "Meter denominator must be one of 1, 2, 4, 8, 16 or 32."
+    );
+    assert_eq!(message("frameRounding"), "Frame rounding must be nearest.");
+    let error = ContractError::allowed_value("tempo.note");
+    assert_eq!(error.code, ErrorCode::InvalidField);
+    assert_eq!(error.field.as_deref(), Some("tempo.note"));
+    assert_eq!(error.rule.as_deref(), Some("allowed-value"));
+    assert_eq!(error.version, "0.1");
+}
+
+#[test]
+fn vocabulary_allowed_range_and_grouping_sum() {
+    let error = ContractError::allowed_range("meter.numerator");
+    assert_eq!(
+        encode_error(&error),
+        r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"meter.numerator","rule":"allowed-range","message":"Meter numerator must be from 1 to 32."}"#
+    );
+    let error = ContractError::grouping_sum(7);
+    assert_eq!(
+        encode_error(&error),
+        r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"beatGrouping","rule":"grouping-sum","message":"Beat grouping must add up to the meter numerator, 7, with every part 1 or more."}"#
+    );
+}
+
+#[test]
+fn vocabulary_positive_whole_number_uses_the_label_function() {
+    let cases = [
+        (
+            "sampleRate",
+            "Sample rate must be a whole number of 1 or more.",
+        ),
+        ("startBar", "Start bar must be a whole number of 1 or more."),
+        ("barCount", "Bar count must be a whole number of 1 or more."),
+        (
+            "divisions[2]",
+            "Divisions[2] must be a whole number of 1 or more.",
+        ),
+        (
+            "beatGrouping[0]",
+            "Each beat grouping entry must be a whole number of 1 or more.",
+        ),
+        (
+            "beatGrouping[3]",
+            "Each beat grouping entry must be a whole number of 1 or more.",
+        ),
+    ];
+    for (path, message) in cases {
+        let error = ContractError::positive_whole_number(path);
+        assert_eq!(error.code, ErrorCode::InvalidField, "{path}");
+        assert_eq!(error.field.as_deref(), Some(path));
+        assert_eq!(error.rule.as_deref(), Some("positive-whole-number"));
+        assert_eq!(error.message, message, "{path}");
+    }
+}
+
+#[test]
+fn vocabulary_each_field_limit_names_its_field_limit_and_value() {
+    let cases = [
+        (
+            ContractError::sample_rate_limit(),
+            "sampleRate",
+            "sample-rate",
+            "1000000",
+            "Sample rate is above the limit of 1000000.",
+        ),
+        (
+            ContractError::start_bar_limit(),
+            "startBar",
+            "start-bar",
+            "1000000",
+            "Start bar is above the limit of 1000000.",
+        ),
+        (
+            ContractError::bar_count_limit(),
+            "barCount",
+            "bar-count",
+            "10000",
+            "Bar count is above the limit of 10000.",
+        ),
+        (
+            ContractError::division_limit(0),
+            "divisions[0]",
+            "division",
+            "1000000",
+            "Divisions[0] is above the limit of 1000000.",
+        ),
+        (
+            ContractError::division_limit(63),
+            "divisions[63]",
+            "division",
+            "1000000",
+            "Divisions[63] is above the limit of 1000000.",
+        ),
+    ];
+    for (error, field, name, value, message) in cases {
+        assert_eq!(error.code, ErrorCode::LimitExceeded, "{name}");
+        assert_eq!(error.field.as_deref(), Some(field));
+        let limit = error.limit.as_ref().expect("a limit");
+        assert_eq!((limit.name.as_str(), limit.value.as_str()), (name, value));
+        assert_eq!(error.message, message);
+        assert_eq!(error.rule, None);
+        assert_eq!(error.suggestion, None);
+    }
+    // The values are the documented constants, not copies.
+    assert_eq!(limits::SAMPLE_RATE.to_string(), "1000000");
+    assert_eq!(limits::START_BAR.to_string(), "1000000");
+    assert_eq!(limits::BAR_COUNT.to_string(), "10000");
+    assert_eq!(limits::DIVISION.to_string(), "1000000");
+}
+
+#[test]
+fn vocabulary_positions_limit_has_the_suggestion_and_no_field() {
+    assert_eq!(
+        encode_error(&ContractError::positions_limit()),
+        r#"{"kind":"error","version":"0.1","code":"limit-exceeded","limit":{"name":"positions","value":"200000"},"message":"This request would produce more than 200000 positions.","suggestion":"Use a narrower range, fewer subdivision rows or a coarser division."}"#
+    );
+    assert_eq!(limits::POSITIONS, 200_000);
+}
+
+#[test]
+fn vocabulary_the_u1_texts_are_unchanged() {
+    assert_eq!(
+        ContractError::unrepresentable_value().message,
+        "A required exact value is too large to represent."
+    );
+    assert_eq!(
+        ContractError::tempo_whole_digits().message,
+        "Tempo has more than 6 digits before the decimal point."
+    );
+    assert_eq!(
+        ContractError::tempo_decimal_digits().message,
+        "Tempo has more than 6 digits after the decimal point."
+    );
+    assert_eq!(
+        ContractError::divisions_per_request().message,
+        "The request lists more than 64 divisions."
+    );
+    assert_eq!(
+        ContractError::engine_failure().message,
+        "The engine failed. Try again."
+    );
+}
+
+#[test]
+fn vocabulary_not_yet_supported_stays_reserved_in_the_vocabulary() {
+    // The code and its rule stay in the vocabulary (BR1.8, BR6.1); the engine
+    // never returns them from U2, but the wire can still carry them.
+    let error = ContractError::not_yet_supported();
+    assert_eq!(error.code, ErrorCode::NotYetSupported);
+    assert_eq!(error.code.as_str(), "not-yet-supported");
+    assert_eq!(error.rule.as_deref(), Some("first-slice-subset"));
+}
+
+#[test]
+fn vocabulary_the_supported_versions_are_exactly_0_1() {
+    assert_eq!(SUPPORTED_VERSIONS, ["0.1"]);
+    let unsupported = ContractError::unsupported_version("99.0");
+    assert_eq!(unsupported.version, "0.1");
+    assert_eq!(unsupported.requested_version.as_deref(), Some("99.0"));
+    assert_eq!(
+        unsupported.supported_versions.as_deref(),
+        Some(&["0.1".to_owned()][..])
+    );
+    let malformed = ContractError::version_format("99");
+    assert_eq!(malformed.version, "0.1");
+    assert_eq!(malformed.requested_version.as_deref(), Some("99"));
+    assert_eq!(malformed.rule.as_deref(), Some("version-format"));
+}
+
+/// Every rule name of the contract summary's vocabulary table.
+fn documented_rules() -> BTreeSet<String> {
+    let text = summary();
+    let table = text
+        .split("**`rule` names**")
+        .nth(1)
+        .expect("the rule names table")
+        .split("**`limit.name` values:**")
+        .next()
+        .expect("the end of the table");
+    table
+        .lines()
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.split('|').map(str::trim).collect();
+            let rule = cells.get(2)?.strip_prefix('`')?.strip_suffix('`')?;
+            Some(rule.to_owned())
+        })
+        .collect()
+}
+
+#[test]
+fn vocabulary_every_documented_rule_can_be_produced_and_no_other_exists() {
+    let mut produced: BTreeSet<String> = BTreeSet::new();
+    let mut add = |error: ContractError| {
+        produced.insert(error.rule.clone().expect("an error with a rule"));
+    };
+    add(ContractError::empty_input());
+    add(ContractError::not_utf8());
+    add(ContractError::not_json());
+    add(ContractError::duplicate_key("version"));
+    add(ContractError::not_an_object());
+    add(ContractError::required("tempo"));
+    // wrong-type is built by the decoder only.
+    add(decode_request(br#"{"version":1}"#).unwrap_err());
+    add(ContractError::unknown_field("bogus"));
+    add(ContractError::version_format("99"));
+    add(ContractError::whole_number("sampleRate"));
+    add(ContractError::positive_whole_number("barCount"));
+    add(ContractError::tempo_text());
+    add(ContractError::greater_than_zero());
+    add(ContractError::allowed_value("tempo.note"));
+    add(ContractError::allowed_range("meter.numerator"));
+    add(ContractError::grouping_sum(4));
+    add(ContractError::unrepresentable_value());
+    add(ContractError::not_yet_supported());
+    add(ContractError::engine_failure());
+    add(ContractError::wasm_start_failure());
+    assert_eq!(produced, documented_rules());
+}
+
+// ---------------------------------------------------------------------------
+// AC5.1.3 and AC5.1.4: the contract summary documents the meaning of a result
+// and how versions may change
+// ---------------------------------------------------------------------------
+
+#[test]
+fn documentation_the_summary_defines_what_a_position_and_a_range_mean() {
+    let text = summary();
+    // AC5.1.3: musical coordinates, sample addresses, range boundaries including
+    // the exclusive end, and division membership.
+    let section = text
+        .split("### What each position and field means")
+        .nth(1)
+        .expect("the section 'What each position and field means'")
+        .split("\n### ")
+        .next()
+        .expect("the section body");
+    for needle in [
+        "Positions are shared",
+        "`divisions` lists every requested division that reaches it",
+        "`firstFrame`",
+        "`endFrameExclusive`",
+        "[firstFrame, endFrameExclusive)",
+        "Adjacent ranges meet with no gap and no overlap",
+        "`frames`",
+        "`remainder`",
+        "`nearestFrame`",
+        "Unavailable spans",
+    ] {
+        assert!(section.contains(needle), "the section lacks {needle:?}");
+    }
+    // The schema names the musical coordinate and the range.
+    for needle in ["MusicalCoordinate:", "endFrameExclusive:", "FramePosition:"] {
+        assert!(text.contains(needle), "the schema lacks {needle:?}");
+    }
+}
+
+#[test]
+fn documentation_the_summary_states_the_version_policy() {
+    let text = summary();
+    let section = text
+        .split("### Versioning and breaking changes")
+        .nth(1)
+        .expect("the section 'Versioning and breaking changes'")
+        .split("\n## ")
+        .next()
+        .expect("the section body");
+    // AC5.1.4: before 1.0 a new version may break compatibility; from 1.0 a
+    // breaking change needs a new major version.
+    assert!(
+        section.contains(
+            "Until the owner declares `1.0`, a new version may break compatibility. From `1.0` a change that breaks callers needs a new major version."
+        ),
+        "the version policy sentence is missing"
+    );
+    assert!(section.contains("An unsupported version is refused with the supported set."));
+}

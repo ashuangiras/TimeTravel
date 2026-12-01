@@ -189,12 +189,13 @@ mod tests {
     }
 
     #[test]
-    fn bridge_the_two_limit_regressions_and_not_yet_supported_are_error_documents() {
+    fn bridge_the_two_limit_regressions_and_the_superseded_cases_are_error_documents() {
         for name in [
             "limit-regression-tempo-0000000120",
             "limit-regression-65-divisions",
-            "not-yet-supported-tempo-121",
-            "not-yet-supported-frame-rounding-floor",
+            "frame-rounding-floor",
+            "invalid-tempo-text-abc",
+            "large-integer-sample-rate",
         ] {
             let (text, expected) = raw_text(name);
             assert_eq!(handle_request(&text), encode_error(&expected), "{name}");

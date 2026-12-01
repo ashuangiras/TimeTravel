@@ -1,17 +1,30 @@
 //! Exact arithmetic (`ExactArithmetic`): fractions of checked 128-bit integers
-//! in lowest terms, and frame positions (BR2.3, BR4.1, NFR1.1, NFR1.5).
+//! in lowest terms, and frame positions (BR5.1 to BR5.5, NFR1.1 to NFR1.5).
 //!
-//! No operation here wraps, rounds or panics. A result whose normalized
-//! numerator or denominator would exceed [`MAX_MAGNITUDE`] (`2^127 - 1`) is an
-//! [`ExactError::Overflow`] value. Operations reduce before they multiply, so an
-//! intermediate product that would overflow while the reduced result fits does
-//! not fail. (The one remaining intermediate is the sum inside `checked_add`;
-//! U2 tests that wider case before it widens the supported range.)
+//! No operation here wraps, rounds or panics. The bound [`MAX_MAGNITUDE`]
+//! (`2^127 - 1`) applies to the **reduced** result only: an operation reduces
+//! common factors before it multiplies, tries the checked 128-bit path first,
+//! and when a step of that path overflows repeats the operation on the wide
+//! path (`wide`, the only file that names the big-integer crate) and reduces. A
+//! reduced numerator or denominator above the bound is an
+//! [`ExactError::Overflow`] value; a result that fits is kept even when an
+//! intermediate product was larger. The wide form is an internal detail and
+//! appears in no public type.
 
 use std::cmp::Ordering;
 
+// The wide path lives in one private file, `exact_wide.rs`, declared as a child
+// of this module so it can reach the private parts of `ExactFraction`; it is the
+// only file that names the big-integer crate.
+#[path = "exact_wide.rs"]
+mod wide;
+
 /// The largest magnitude of a normalized numerator or denominator: `2^127 - 1`.
 pub const MAX_MAGNITUDE: i128 = i128::MAX;
+
+/// Whether this build tries the wide path first (the `force-wide` test and
+/// measurement harness, never enabled in a shipped build; NFR3.5).
+pub const WIDE_FORCED: bool = cfg!(feature = "force-wide");
 
 /// Why an exact operation produced no value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -24,12 +37,21 @@ pub enum ExactError {
     Negative,
 }
 
+// Scoped allow 1 of 1 in this module: `b` is non-zero inside the loop, so the
+// remainder cannot divide by zero, and a `u128` remainder cannot overflow.
+#[allow(clippy::arithmetic_side_effects)]
 fn gcd(a: u128, b: u128) -> u128 {
     let (mut a, mut b) = (a, b);
     while b != 0 {
         (a, b) = (b, a % b);
     }
     a
+}
+
+/// `value / divisor` for a divisor that is never zero where it is called.
+/// A zero divisor (or `i128::MIN / -1`) is reported, never a panic.
+fn quotient(value: i128, divisor: i128) -> Result<i128, ExactError> {
+    value.checked_div(divisor).ok_or(ExactError::DivisionByZero)
 }
 
 /// The greatest common divisor of two values inside the bound. It never exceeds
@@ -62,10 +84,14 @@ impl ExactFraction {
             return Ok(Self::zero());
         }
         let divisor = gcd_i128(numerator, denominator);
-        let (mut numerator, mut denominator) = (numerator / divisor, denominator / divisor);
+        let (mut numerator, mut denominator) = (
+            quotient(numerator, divisor)?,
+            quotient(denominator, divisor)?,
+        );
         if denominator < 0 {
-            numerator = -numerator;
-            denominator = -denominator;
+            // Neither part is `i128::MIN` (refused above), so negating is exact.
+            numerator = numerator.checked_neg().ok_or(ExactError::Overflow)?;
+            denominator = denominator.checked_neg().ok_or(ExactError::Overflow)?;
         }
         Ok(Self {
             numerator,
@@ -127,23 +153,21 @@ impl ExactFraction {
         })
     }
 
-    fn negated(self) -> Self {
-        // The numerator is never `i128::MIN`, so negating it cannot overflow.
-        Self {
-            numerator: -self.numerator,
+    fn negated(self) -> Result<Self, ExactError> {
+        // The numerator is never `i128::MIN`, so negating it cannot fail.
+        Ok(Self {
+            numerator: self.numerator.checked_neg().ok_or(ExactError::Overflow)?,
             denominator: self.denominator,
-        }
+        })
     }
 
-    /// `self + other`, exactly.
-    ///
-    /// # Errors
-    /// [`ExactError::Overflow`] when the reduced result is beyond the bound.
-    pub fn checked_add(self, other: Self) -> Result<Self, ExactError> {
-        // Knuth, TAOCP 4.5.1: reduce by the gcd of the denominators first.
+    /// `self + other` on the checked 128-bit path (Knuth, TAOCP 4.5.1: reduce by
+    /// the gcd of the denominators first). `Overflow` here means only that this
+    /// path could not finish; the caller repeats the step on the wide path.
+    fn add_checked(self, other: Self) -> Result<Self, ExactError> {
         let g = gcd_i128(self.denominator, other.denominator);
-        let left_scale = other.denominator / g;
-        let right_scale = self.denominator / g;
+        let left_scale = quotient(other.denominator, g)?;
+        let right_scale = quotient(self.denominator, g)?;
         let sum = self
             .numerator
             .checked_mul(left_scale)
@@ -155,9 +179,43 @@ impl ExactFraction {
         }
         let g2 = gcd_i128(sum, g);
         let denominator = right_scale
-            .checked_mul(other.denominator / g2)
+            .checked_mul(quotient(other.denominator, g2)?)
             .ok_or(ExactError::Overflow)?;
-        Self::from_reduced(sum / g2, denominator)
+        Self::from_reduced(quotient(sum, g2)?, denominator)
+    }
+
+    /// `self x other` on the checked 128-bit path, cross-reducing first.
+    fn mul_checked(self, other: Self) -> Result<Self, ExactError> {
+        if self.is_zero() || other.is_zero() {
+            return Ok(Self::zero());
+        }
+        let g1 = gcd_i128(self.numerator, other.denominator);
+        let g2 = gcd_i128(other.numerator, self.denominator);
+        let numerator = quotient(self.numerator, g1)?
+            .checked_mul(quotient(other.numerator, g2)?)
+            .ok_or(ExactError::Overflow)?;
+        let denominator = quotient(self.denominator, g2)?
+            .checked_mul(quotient(other.denominator, g1)?)
+            .ok_or(ExactError::Overflow)?;
+        Self::from_reduced(numerator, denominator)
+    }
+
+    /// `self + other`, exactly.
+    ///
+    /// Tries the checked 128-bit path; when a step of it overflows, the
+    /// operation is repeated on the wide path and reduced, and the bound is
+    /// applied to that reduced result (BR5.2, BR5.3).
+    ///
+    /// # Errors
+    /// [`ExactError::Overflow`] when the reduced result is beyond the bound.
+    pub fn checked_add(self, other: Self) -> Result<Self, ExactError> {
+        if wide::forced() {
+            return wide::add(self, other);
+        }
+        match self.add_checked(other) {
+            Err(ExactError::Overflow) => wide::add(self, other),
+            outcome => outcome,
+        }
     }
 
     /// `self - other`, exactly.
@@ -165,7 +223,7 @@ impl ExactFraction {
     /// # Errors
     /// [`ExactError::Overflow`] when the reduced result is beyond the bound.
     pub fn checked_sub(self, other: Self) -> Result<Self, ExactError> {
-        self.checked_add(other.negated())
+        self.checked_add(other.negated()?)
     }
 
     /// `self x other`, exactly. Cross-reduces before multiplying.
@@ -173,18 +231,13 @@ impl ExactFraction {
     /// # Errors
     /// [`ExactError::Overflow`] when the reduced result is beyond the bound.
     pub fn checked_mul(self, other: Self) -> Result<Self, ExactError> {
-        if self.is_zero() || other.is_zero() {
-            return Ok(Self::zero());
+        if wide::forced() {
+            return wide::mul(self, other);
         }
-        let g1 = gcd_i128(self.numerator, other.denominator);
-        let g2 = gcd_i128(other.numerator, self.denominator);
-        let numerator = (self.numerator / g1)
-            .checked_mul(other.numerator / g2)
-            .ok_or(ExactError::Overflow)?;
-        let denominator = (self.denominator / g2)
-            .checked_mul(other.denominator / g1)
-            .ok_or(ExactError::Overflow)?;
-        Self::from_reduced(numerator, denominator)
+        match self.mul_checked(other) {
+            Err(ExactError::Overflow) => wide::mul(self, other),
+            outcome => outcome,
+        }
     }
 
     /// `self / other`, exactly.
@@ -198,8 +251,11 @@ impl ExactFraction {
         }
         let reciprocal = if other.numerator < 0 {
             Self {
-                numerator: -other.denominator,
-                denominator: -other.numerator,
+                numerator: other
+                    .denominator
+                    .checked_neg()
+                    .ok_or(ExactError::Overflow)?,
+                denominator: other.numerator.checked_neg().ok_or(ExactError::Overflow)?,
             }
         } else {
             Self {
@@ -238,8 +294,13 @@ impl ExactFraction {
     pub fn nearest(&self) -> Result<i128, ExactError> {
         let floor = self.floor();
         let remainder = self.numerator.rem_euclid(self.denominator);
-        // remainder / denominator >= 1/2, written so that nothing can overflow.
-        if remainder >= self.denominator - remainder {
+        // remainder / denominator >= 1/2, written so that nothing can overflow:
+        // the remainder is below the denominator, so the subtraction is exact.
+        let other_side = self
+            .denominator
+            .checked_sub(remainder)
+            .ok_or(ExactError::Overflow)?;
+        if remainder >= other_side {
             floor.checked_add(1).ok_or(ExactError::Overflow)
         } else {
             Ok(floor)

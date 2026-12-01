@@ -1,8 +1,12 @@
-//! The fixed wording and constructors of every error U1 can produce (BR6.1).
+//! The fixed wording and constructors of every error the engine can produce
+//! (BR6.1 in U1, BR6.3 in U2).
 //!
 //! Every error carries a plain-language message, shown first, and its stable
 //! code, shown second. The message for a wrong type names the expected type and
-//! the type that was sent, never the value itself.
+//! the type that was sent, never the value itself. The wording of a field
+//! error uses the label of the request path (`Tempo value`, `Meter numerator`,
+//! `Beat grouping[1]`, `Divisions[2]`) so each text is one-to-one with the
+//! contract's examples.
 
 use crate::error::{ContractError, ErrorBody, ErrorCode, Limit};
 use crate::limits;
@@ -118,7 +122,12 @@ impl ContractError {
         Self::field_body(field, rule, message).into()
     }
 
-    fn limit_exceeded(field: Option<&str>, name: &str, value: &str, message: &str) -> Self {
+    fn limit_exceeded_body(
+        field: Option<&str>,
+        name: &str,
+        value: &str,
+        message: &str,
+    ) -> ErrorBody {
         ErrorBody {
             field: field.map(str::to_owned),
             limit: Some(Limit {
@@ -127,7 +136,10 @@ impl ContractError {
             }),
             ..Self::body(ErrorCode::LimitExceeded, message)
         }
-        .into()
+    }
+
+    fn limit_exceeded(field: Option<&str>, name: &str, value: &str, message: &str) -> Self {
+        Self::limit_exceeded_body(field, name, value, message).into()
     }
 
     /// The encoded request is larger than 1,048,576 bytes (BR1.1).
@@ -319,6 +331,11 @@ impl ContractError {
     }
 
     /// The request passed the decoder but is outside the first slice (BR2.1).
+    ///
+    /// **Reserved.** U1 returned this for every request outside its two cases.
+    /// From U2 every valid request is supported and the engine never returns
+    /// it; the code and its rule stay in the vocabulary (BR1.8) so a recorded
+    /// U1 answer and the wire can still carry them.
     #[must_use]
     pub fn not_yet_supported() -> Self {
         Self::with_rule(
@@ -326,6 +343,137 @@ impl ContractError {
             "first-slice-subset",
             "This build supports only 120 quarter-note BPM, 4/4 and 48000 Hz from bar 1 with the first-slice division sets.",
         )
+    }
+
+    /// The tempo text is not digits with an optional decimal point and digits
+    /// (BR1.2).
+    #[must_use]
+    pub fn tempo_text() -> Self {
+        Self::field_rule(
+            "tempo.value",
+            "tempo-text",
+            "Tempo must be written as digits with an optional decimal point and digits, such as 120 or 133.3.",
+        )
+    }
+
+    /// The tempo reads as zero (BR1.2).
+    #[must_use]
+    pub fn greater_than_zero() -> Self {
+        Self::field_rule(
+            "tempo.value",
+            "greater-than-zero",
+            "Tempo must be greater than zero.",
+        )
+    }
+
+    /// The value at `path` is not one of the allowed words or numbers (BR1.3):
+    /// `tempo.note`, `meter.denominator` or `frameRounding`.
+    #[must_use]
+    pub fn allowed_value(path: &str) -> Self {
+        let allowed = match path {
+            "tempo.note" => "one of whole, half, quarter, eighth, sixteenth or thirty-second",
+            "meter.denominator" => "one of 1, 2, 4, 8, 16 or 32",
+            "frameRounding" => "nearest",
+            _ => "one of the allowed values",
+        };
+        Self::field_rule(
+            path,
+            "allowed-value",
+            format!("{} must be {allowed}.", display_name(path)),
+        )
+    }
+
+    /// The meter numerator is outside 1 to 32 (BR1.3).
+    #[must_use]
+    pub fn allowed_range(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "allowed-range",
+            format!("{} must be from 1 to 32.", display_name(path)),
+        )
+    }
+
+    /// The beat grouping is empty or does not add up to `numerator` (BR1.4).
+    #[must_use]
+    pub fn grouping_sum(numerator: u64) -> Self {
+        Self::field_rule(
+            "beatGrouping",
+            "grouping-sum",
+            format!(
+                "Beat grouping must add up to the meter numerator, {numerator}, with every part 1 or more."
+            ),
+        )
+    }
+
+    /// A whole number below 1 where 1 or more is required (BR1.4 to BR1.6);
+    /// `path` is the field's request path, such as `barCount` or `divisions[2]`.
+    /// An entry of the beat grouping has the contract's own wording.
+    #[must_use]
+    pub fn positive_whole_number(path: &str) -> Self {
+        let message = if path.starts_with("beatGrouping[") {
+            "Each beat grouping entry must be a whole number of 1 or more.".to_owned()
+        } else {
+            format!(
+                "{} must be a whole number of 1 or more.",
+                display_name(path)
+            )
+        };
+        Self::field_rule(path, "positive-whole-number", message)
+    }
+
+    /// `path` is above the limit `name` of `value` (BR1.5, BR1.6).
+    fn above_limit(path: &str, name: &str, value: u64) -> Self {
+        Self::limit_exceeded(
+            Some(path),
+            name,
+            &value.to_string(),
+            &format!("{} is above the limit of {value}.", display_name(path)),
+        )
+    }
+
+    /// The sample rate is above 1,000,000 Hz (BR1.5).
+    #[must_use]
+    pub fn sample_rate_limit() -> Self {
+        Self::above_limit("sampleRate", "sample-rate", limits::SAMPLE_RATE)
+    }
+
+    /// The start bar is above 1,000,000 (BR1.5).
+    #[must_use]
+    pub fn start_bar_limit() -> Self {
+        Self::above_limit("startBar", "start-bar", limits::START_BAR)
+    }
+
+    /// The bar count is above 10,000 (BR1.5).
+    #[must_use]
+    pub fn bar_count_limit() -> Self {
+        Self::above_limit("barCount", "bar-count", limits::BAR_COUNT)
+    }
+
+    /// The division at `index` is above 1,000,000 (BR1.6).
+    #[must_use]
+    pub fn division_limit(index: usize) -> Self {
+        Self::above_limit(&format!("divisions[{index}]"), "division", limits::DIVISION)
+    }
+
+    /// The request would produce more than 200,000 distinct positions (BR4.9),
+    /// with a suggestion for what to try instead.
+    #[must_use]
+    pub fn positions_limit() -> Self {
+        ErrorBody {
+            suggestion: Some(
+                "Use a narrower range, fewer subdivision rows or a coarser division.".to_owned(),
+            ),
+            ..Self::limit_exceeded_body(
+                None,
+                "positions",
+                &limits::POSITIONS.to_string(),
+                &format!(
+                    "This request would produce more than {} positions.",
+                    limits::POSITIONS
+                ),
+            )
+        }
+        .into()
     }
 
     /// The engine failed (BR5.2).

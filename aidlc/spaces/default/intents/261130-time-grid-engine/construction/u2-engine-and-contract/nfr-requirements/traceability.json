@@ -1,0 +1,25 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u2-engine-and-contract",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7", "NFR8", "NFR9", "NFR10"],
+  "coverage": [
+    { "id": "NFR1", "status": "OK", "target": "NFR1.1, NFR1.2, NFR1.3, NFR1.4, NFR1.5, NFR1.6, NFR1.7" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.1, NFR2.2, NFR2.3, NFR2.4, NFR2.6" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.1, NFR3.2, NFR3.3, NFR3.4, NFR3.5, NFR3.6, NFR3.10, NFR3.11, NFR3.12, NFR3.13, NFR3.14, NFR3.15, NFR3.16, NFR3.18" },
+    { "id": "NFR4", "status": "N/A", "target": "U2 builds no viewer; the 60 FPS target stays with U5, U6 and U8 (handoff NFR4.1)" },
+    { "id": "NFR5", "status": "OK", "target": "NFR5.1" },
+    { "id": "NFR6", "status": "N/A", "target": "U2 builds no user interface (handoff NFR6.1)" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.1, NFR7.2" },
+    { "id": "NFR8", "status": "OK", "target": "NFR8.1, NFR8.2, NFR8.3, NFR8.4, NFR8.5, NFR8.6" },
+    { "id": "NFR9", "status": "OK", "target": "NFR9.1, NFR9.2, NFR9.3, NFR9.4" },
+    { "id": "NFR10", "status": "OK", "target": "NFR10.1, NFR10.2, NFR10.3, NFR10.4, NFR10.5, NFR10.6, NFR10.7, NFR10.8, NFR10.9, NFR10.10, NFR10.11, NFR10.12" }
+  ],
+  "handoffs": [
+    { "id": "NFR2.5", "status": "N/A", "target": "U3 and U4: the shared cases in fixtures/matrix (JSON Lines requests and a manifest with the seed) run through the library, the command line tool and the bridge, with byte-for-byte comparison of the three outputs." },
+    { "id": "NFR3.7", "status": "N/A", "target": "Every later Bolt that changes engine behaviour or the bridge: re-measure the cases a to g of NFR3.4 and report any change." },
+    { "id": "NFR3.17", "status": "N/A", "target": "U5 and U8: the recorded response sizes and memory figures go to U5's browser design (the viewer bar limit N before B5) and to U8's README." },
+    { "id": "NFR4.1", "status": "N/A", "target": "U5, U6 and U8: viewer frame rate (60 FPS) is measured when the viewer's panning and zooming are built." },
+    { "id": "NFR5.2", "status": "N/A", "target": "U5, U6 and U8: further browser-version records and manual checks." },
+    { "id": "NFR6.1", "status": "N/A", "target": "U5 and U6: keyboard operation, focus, text readout and status without colour alone." }
+  ]
+}

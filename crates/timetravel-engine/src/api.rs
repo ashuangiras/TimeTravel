@@ -1,198 +1,152 @@
 //! `EngineApi`: the one entry point that takes a request, typed or decoded, and
-//! returns one result or one error through the same checks (BR5.1).
+//! returns one result or one error through the same checks (BR1.1, BR1.7).
 //!
 //! It is the only place that knows both the contract's vocabulary and the
-//! engine's (ADR-002): it checks the version (typed requests), applies the two
-//! narrow U1 limits (step 5b), recognizes the two supported cases **before any
-//! timeline arithmetic** (BR2.1), runs the engine, and translates the answer
-//! into the contract's result with every exact number as decimal text (BR4.6).
-//! A decoded request arrives after the shared decoder; a typed request starts
-//! at the version check, so both reach the same checks in the same order.
+//! engine's (ADR-002, BR6.6). Every request, whichever way it arrived, is the
+//! contract's exact-integer [`GridRequest`] by the time it is checked:
+//!
+//! * an **encoded** request has been through the shared decoder (steps 1 to 5
+//!   of the contract's check order);
+//! * a **typed** Rust request ([`TypedGridRequest`]) has its version checked
+//!   first and is then converted, once, into that same form.
+//!
+//! Then one fixed order runs for both (BR1.1): `tempo.value`, `tempo.note`,
+//! `tempo.dotted`, `meter.numerator`, `meter.denominator`, `beatGrouping`,
+//! `sampleRate`, `startBar`, `barCount`, `divisions`, `frameRounding`. Each
+//! field is checked by the block that owns it (`TimelineDefinition`,
+//! `RangeResolver`, `GridGenerator`), with the documented limits supplied from
+//! here; `EngineApi` owns only the call order, the two vocabulary words (the
+//! counted note and the frame rounding, turned into the engine's enumerations at
+//! their own place in the order) and the mapping of each failure to a
+//! [`ContractError`]. Only when every field is valid are the derived values
+//! computed (an exact result beyond `2^127 - 1` is `unrepresentable-value`) and
+//! the result size checked (more than 200,000 positions is `limit-exceeded`
+//! before any position is built). The first failure ends the request with one
+//! error; no partial result is ever returned.
 
 use timetravel_contract::{
-    self as wire, ContractError, GridRequest, GridResult, decode_request, limits,
+    self as wire, ContractError, ContractVersion, GridRequest, GridResult, Meter, Tempo,
+    WholeNumber, decode_request, limits,
 };
 
 use crate::exact::{ExactError, ExactFraction, FramePosition};
-use crate::generator::{Division, FrameRounding, Grid, generate};
-use crate::range::{BarRange, resolve};
-use crate::timeline::{CountedNote, Timeline, TimelineError};
+use crate::generator::{
+    Division, FrameRounding, Grid, GridError, check_divisions, plan as plan_grid,
+};
+use crate::input::{Field, LimitName, Limits, Problem, Rejection, Rule, WholeInput};
+use crate::range::{
+    BarRange, RangeError, check_bar_count, check_start_bar, resolve as resolve_range,
+};
+use crate::timeline::{
+    CountedNote, Timeline, TimelineError, check_beat_grouping, check_meter_denominator,
+    check_meter_numerator, check_sample_rate, parse_tempo,
+};
 
-/// One of the two requests U1 answers (BR2.1). It exists only in the first
-/// slice; U2 removes it.
+// ---------------------------------------------------------------------------
+// The typed request
+// ---------------------------------------------------------------------------
+
+/// The tempo of a typed request: its exact decimal text, the counted note and
+/// whether it carries one dot.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SupportedCase {
-    bar_count: u64,
-    divisions: Vec<u64>,
-    nearest_frames: bool,
+pub struct TypedTempo {
+    /// The tempo text exactly as a caller would write it on the wire (`120`,
+    /// `133.3`). It is read exactly and its digits are counted as supplied.
+    pub value: String,
+    /// The note the tempo counts.
+    pub note: CountedNote,
+    /// Whether the counted note has one dot.
+    pub dotted: bool,
 }
 
-impl SupportedCase {
-    /// The number of bars: 1 or 2.
-    #[must_use]
-    pub const fn bar_count(&self) -> u64 {
-        self.bar_count
-    }
-
-    /// The set of divisions, ascending and without repeats: `[5, 6]` or
-    /// `[2, 3, 4, 5, 6]`.
-    #[must_use]
-    pub fn divisions(&self) -> &[u64] {
-        &self.divisions
-    }
-
-    /// Whether the request asked for `frameRounding: "nearest"`.
-    #[must_use]
-    pub const fn nearest_frames(&self) -> bool {
-        self.nearest_frames
-    }
+/// The meter of a typed request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedMeter {
+    /// Beats in a bar, in notes of the denominator (1 to 32).
+    pub numerator: u64,
+    /// The note value of a beat: 1, 2, 4, 8, 16 or 32.
+    pub denominator: u64,
 }
 
-/// Answers a typed request.
+/// A request in the Rust caller's form: the tempo as text, whole numbers as
+/// bounded unsigned integers, and the counted note and the frame rounding as
+/// enumerations that cannot hold an invalid word. It means exactly what the wire
+/// request means and is checked by the same code (BR1.7); a value above a limit
+/// is `limit-exceeded`, never wrapped or narrowed.
 ///
-/// # Errors
-/// One [`ContractError`]: the first problem found, in the order version, the
-/// two narrow limits, support, then the engine's own failures (BR1.7).
-pub fn answer(request: &GridRequest) -> Result<GridResult, ContractError> {
-    answer_with(request, |case| build_result(request, case))
+/// The version is text so that a caller can name any version: a malformed one
+/// (`"99"`) is `invalid-field` with the rule `version-format` and a well-formed
+/// unsupported one (`"99.0"`) is `unsupported-version`, before any other field.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedGridRequest {
+    /// The contract version the request names (`0.1` is the only one supported).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second.
+    pub sample_rate: u64,
+    /// The first bar of the range.
+    pub start_bar: u64,
+    /// The number of bars.
+    pub bar_count: u64,
+    /// The divisions, as supplied (duplicates are removed by the generator).
+    pub divisions: Vec<u64>,
+    /// Whether every position carries the nearest whole frame
+    /// ([`FrameRounding::Off`] is the field left out).
+    pub frame_rounding: FrameRounding,
 }
 
-/// Answers an encoded request: the shared decoder, then the same path as
-/// [`answer`].
-///
-/// # Errors
-/// One [`ContractError`]: a decoder error or any error of [`answer`].
-pub fn answer_encoded(input: &[u8]) -> Result<GridResult, ContractError> {
-    answer(&decode_request(input)?)
-}
-
-/// The checks of [`answer`] with the engine step supplied by the caller.
-///
-/// `build` runs only for a request that passed the version, the narrow limits
-/// and support. This is the test seam for mapping a boundary error from the
-/// exact layer to `unrepresentable-value` without a request that could cause it.
-///
-/// # Errors
-/// As [`answer`]; an [`ExactError`] from `build` is mapped by
-/// [`map_exact_error`].
-pub fn answer_with<F>(request: &GridRequest, build: F) -> Result<GridResult, ContractError>
-where
-    F: FnOnce(&SupportedCase) -> Result<GridResult, ExactError>,
-{
-    if !request.version.is_supported() {
-        return Err(ContractError::unsupported_version(request.version.as_str()));
-    }
-    check_narrow_limits(request)?;
-    let case = recognize(request).ok_or_else(ContractError::not_yet_supported)?;
-    build(&case).map_err(map_exact_error)
-}
-
-/// Maps a failure of the exact layer to the contract's error: a result beyond
-/// `2^127 - 1` is `unrepresentable-value` (BR2.3); any other arithmetic fault
-/// cannot be caused by a request and is an `internal-failure`.
-#[must_use]
-pub fn map_exact_error(error: ExactError) -> ContractError {
-    match error {
-        ExactError::Overflow => ContractError::unrepresentable_value(),
-        ExactError::DivisionByZero | ExactError::Negative => ContractError::engine_failure(),
-    }
-}
-
-// ---------------------------------------------------------------------------
-// Step 5b: the two narrow limits (BR1.6)
-// ---------------------------------------------------------------------------
-
-/// Splits tempo text of the form digits with an optional decimal point and
-/// digits into its whole and decimal digits, as supplied. Any other text is not
-/// counted and gives `None`.
-fn tempo_digits(text: &str) -> Option<(&str, &str)> {
-    let all_digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
-    match text.split_once('.') {
-        Some((whole, decimals)) if all_digits(whole) && all_digits(decimals) => {
-            Some((whole, decimals))
+impl TypedGridRequest {
+    /// The one conversion into the internal form: the version is checked first,
+    /// then each whole number becomes an exact whole number, the counted note
+    /// and the rounding become their wire words and the tempo text is carried
+    /// unchanged.
+    fn to_request(&self) -> Result<GridRequest, ContractError> {
+        if !wire::is_major_minor(&self.version) {
+            return Err(ContractError::version_format(&self.version));
         }
-        None if all_digits(text) => Some((text, "")),
-        _ => None,
+        let version = ContractVersion::parse(&self.version)
+            .filter(ContractVersion::is_supported)
+            .ok_or_else(|| ContractError::unsupported_version(&self.version))?;
+        let whole = |numbers: &[u64]| numbers.iter().copied().map(WholeNumber::from).collect();
+        Ok(GridRequest {
+            version,
+            tempo: Tempo {
+                value: self.tempo.value.clone(),
+                note: note_name(self.tempo.note).to_owned(),
+                dotted: self.tempo.dotted,
+            },
+            meter: Meter {
+                numerator: WholeNumber::from(self.meter.numerator),
+                denominator: WholeNumber::from(self.meter.denominator),
+            },
+            beat_grouping: whole(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            start_bar: WholeNumber::from(self.start_bar),
+            bar_count: WholeNumber::from(self.bar_count),
+            divisions: whole(&self.divisions),
+            frame_rounding: match self.frame_rounding {
+                FrameRounding::Off => None,
+                FrameRounding::Nearest => Some("nearest".to_owned()),
+            },
+        })
     }
 }
 
-fn check_narrow_limits(request: &GridRequest) -> Result<(), ContractError> {
-    if let Some((whole, decimals)) = tempo_digits(&request.tempo.value) {
-        if whole.len() > limits::TEMPO_WHOLE_DIGITS {
-            return Err(ContractError::tempo_whole_digits());
-        }
-        if decimals.len() > limits::TEMPO_DECIMAL_DIGITS {
-            return Err(ContractError::tempo_decimal_digits());
-        }
+/// The wire words of the counted note (the contract's vocabulary).
+const fn note_name(note: CountedNote) -> &'static str {
+    match note {
+        CountedNote::Whole => "whole",
+        CountedNote::Half => "half",
+        CountedNote::Quarter => "quarter",
+        CountedNote::Eighth => "eighth",
+        CountedNote::Sixteenth => "sixteenth",
+        CountedNote::ThirtySecond => "thirty-second",
     }
-    if request.divisions.len() > limits::DIVISIONS_PER_REQUEST {
-        return Err(ContractError::divisions_per_request());
-    }
-    Ok(())
-}
-
-// ---------------------------------------------------------------------------
-// Support (BR2.1): decided before any timeline arithmetic
-// ---------------------------------------------------------------------------
-
-/// Whether the tempo text reads as exactly 120: `120`, `120.0` and `0120` do.
-fn tempo_is_120(text: &str) -> bool {
-    tempo_digits(text).is_some_and(|(whole, decimals)| {
-        whole.trim_start_matches('0') == "120" && decimals.bytes().all(|b| b == b'0')
-    })
-}
-
-fn values_of(numbers: &[wire::WholeNumber]) -> Option<Vec<u64>> {
-    numbers.iter().map(wire::WholeNumber::to_u64).collect()
-}
-
-fn recognize(request: &GridRequest) -> Option<SupportedCase> {
-    let nearest_frames = match request.frame_rounding.as_deref() {
-        None => false,
-        Some("nearest") => true,
-        Some(_) => return None,
-    };
-    let reference_settings = tempo_is_120(&request.tempo.value)
-        && request.tempo.note == "quarter"
-        && !request.tempo.dotted
-        && request.meter.numerator.to_u64() == Some(4)
-        && request.meter.denominator.to_u64() == Some(4)
-        && values_of(&request.beat_grouping)? == [1, 1, 1, 1]
-        && request.sample_rate.to_u64() == Some(48_000)
-        && request.start_bar.to_u64() == Some(1);
-    if !reference_settings {
-        return None;
-    }
-    let bar_count = request.bar_count.to_u64()?;
-    let mut divisions = values_of(&request.divisions)?;
-    divisions.sort_unstable();
-    divisions.dedup();
-    match (bar_count, divisions.as_slice()) {
-        (1, [5, 6]) | (2, [2, 3, 4, 5, 6]) => Some(SupportedCase {
-            bar_count,
-            divisions,
-            nearest_frames,
-        }),
-        _ => None,
-    }
-}
-
-// ---------------------------------------------------------------------------
-// The engine step: request -> timeline -> range -> grid -> result
-// ---------------------------------------------------------------------------
-
-/// A failure that no recognized request can cause: it is reported as an
-/// arithmetic fault and mapped to `internal-failure`.
-const FAULT: ExactError = ExactError::DivisionByZero;
-
-fn tempo_fraction(text: &str) -> Result<ExactFraction, ExactError> {
-    let (whole, decimals) = tempo_digits(text).ok_or(FAULT)?;
-    let digits = format!("{whole}{decimals}");
-    let numerator: i128 = digits.parse().map_err(|_| ExactError::Overflow)?;
-    let denominator = 10_i128
-        .checked_pow(u32::try_from(decimals.len()).map_err(|_| ExactError::Overflow)?)
-        .ok_or(ExactError::Overflow)?;
-    ExactFraction::new(numerator, denominator)
 }
 
 fn note_from_name(name: &str) -> Option<CountedNote> {
@@ -207,52 +161,348 @@ fn note_from_name(name: &str) -> Option<CountedNote> {
     }
 }
 
-fn timeline_from(request: &GridRequest) -> Result<Timeline, ExactError> {
-    let small = |number: &wire::WholeNumber| {
+// ---------------------------------------------------------------------------
+// The validated request
+// ---------------------------------------------------------------------------
+
+/// A request whose every field passed its check, in the engine's own types. It
+/// is what the engine step receives (and what a test seam sees, see
+/// [`answer_with`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ValidatedRequest {
+    tempo: ExactFraction,
+    note: CountedNote,
+    dotted: bool,
+    meter_numerator: u32,
+    meter_denominator: u32,
+    beat_grouping: Vec<u32>,
+    sample_rate: u64,
+    start_bar: u64,
+    bar_count: u64,
+    divisions: Vec<Division>,
+    rounding: FrameRounding,
+}
+
+impl ValidatedRequest {
+    /// The first bar of the range.
+    #[must_use]
+    pub const fn start_bar(&self) -> u64 {
+        self.start_bar
+    }
+
+    /// The number of bars.
+    #[must_use]
+    pub const fn bar_count(&self) -> u64 {
+        self.bar_count
+    }
+
+    /// The divisions as supplied, with any repeats.
+    #[must_use]
+    pub fn divisions(&self) -> &[Division] {
+        &self.divisions
+    }
+
+    /// Whether `frameRounding: "nearest"` was requested.
+    #[must_use]
+    pub const fn nearest_frames(&self) -> bool {
+        matches!(self.rounding, FrameRounding::Nearest)
+    }
+}
+
+/// Answers a typed request: the version is checked first, then the request goes
+/// through the same path as a decoded one ([`answer`]).
+///
+/// # Errors
+/// One [`ContractError`]: the first problem found, in the order version, then
+/// the fields in the contract's fixed order, then the derived values and the
+/// result size (BR1.1, BR1.7).
+pub fn answer_typed(request: &TypedGridRequest) -> Result<GridResult, ContractError> {
+    answer(&request.to_request()?)
+}
+
+/// Answers a request in the internal (decoded) form.
+///
+/// # Errors
+/// One [`ContractError`]: an unsupported version, then the first failing field
+/// check in the fixed order, then the derived values and the result size.
+pub fn answer(request: &GridRequest) -> Result<GridResult, ContractError> {
+    answer_checked(request, |valid| build_result(request, valid))
+}
+
+/// Answers an encoded request: the shared decoder, then the same path as
+/// [`answer`].
+///
+/// # Errors
+/// One [`ContractError`]: a decoder error or any error of [`answer`].
+pub fn answer_encoded(input: &[u8]) -> Result<GridResult, ContractError> {
+    answer(&decode_request(input)?)
+}
+
+/// The checks of [`answer`] with the engine step supplied by the caller.
+///
+/// `build` runs only for a request whose version and fields all passed. This is
+/// the test seam for mapping a boundary error from the exact layer to
+/// `unrepresentable-value` without a request that could cause it.
+///
+/// # Errors
+/// As [`answer`]; an [`ExactError`] from `build` is mapped by
+/// [`map_exact_error`].
+pub fn answer_with<F>(request: &GridRequest, build: F) -> Result<GridResult, ContractError>
+where
+    F: FnOnce(&ValidatedRequest) -> Result<GridResult, ExactError>,
+{
+    answer_checked(request, |valid| build(valid).map_err(BuildFailure::Exact))
+}
+
+/// Maps a failure of the exact layer to the contract's error: a result beyond
+/// `2^127 - 1` is `unrepresentable-value` (BR2.5); any other arithmetic fault
+/// cannot be caused by a request and is an `internal-failure`.
+#[must_use]
+pub fn map_exact_error(error: ExactError) -> ContractError {
+    match error {
+        ExactError::Overflow => ContractError::unrepresentable_value(),
+        ExactError::DivisionByZero | ExactError::Negative => ContractError::engine_failure(),
+    }
+}
+
+/// Why the engine step failed after every field was valid.
+#[derive(Debug, Clone, Copy)]
+enum BuildFailure {
+    Exact(ExactError),
+    /// More than 200,000 distinct positions (BR4.9).
+    TooManyPositions,
+    /// A failure no valid request can cause.
+    Fault,
+}
+
+impl From<ExactError> for BuildFailure {
+    fn from(error: ExactError) -> Self {
+        Self::Exact(error)
+    }
+}
+
+impl From<TimelineError> for BuildFailure {
+    fn from(error: TimelineError) -> Self {
+        match error {
+            TimelineError::Exact(exact) => Self::Exact(exact),
+            _ => Self::Fault,
+        }
+    }
+}
+
+impl From<RangeError> for BuildFailure {
+    fn from(error: RangeError) -> Self {
+        match error {
+            RangeError::Exact(exact) => Self::Exact(exact),
+            RangeError::ZeroBar => Self::Fault,
+        }
+    }
+}
+
+impl From<GridError> for BuildFailure {
+    fn from(error: GridError) -> Self {
+        match error {
+            GridError::Exact(exact) => Self::Exact(exact),
+            GridError::TooManyPositions { .. } => Self::TooManyPositions,
+        }
+    }
+}
+
+fn map_build_failure(failure: BuildFailure) -> ContractError {
+    match failure {
+        BuildFailure::Exact(error) => map_exact_error(error),
+        BuildFailure::TooManyPositions => ContractError::positions_limit(),
+        BuildFailure::Fault => ContractError::engine_failure(),
+    }
+}
+
+/// The one path: version, fields in the fixed order, then the engine step.
+fn answer_checked<F>(request: &GridRequest, build: F) -> Result<GridResult, ContractError>
+where
+    F: FnOnce(&ValidatedRequest) -> Result<GridResult, BuildFailure>,
+{
+    if !request.version.is_supported() {
+        return Err(ContractError::unsupported_version(request.version.as_str()));
+    }
+    let valid = validate(request)?;
+    build(&valid).map_err(map_build_failure)
+}
+
+// ---------------------------------------------------------------------------
+// Field validation in the fixed order (BR1.1)
+// ---------------------------------------------------------------------------
+
+/// The documented limits, supplied to the blocks that enforce them.
+const fn documented_limits() -> Limits {
+    Limits {
+        tempo_whole_digits: limits::TEMPO_WHOLE_DIGITS,
+        tempo_decimal_digits: limits::TEMPO_DECIMAL_DIGITS,
+        sample_rate: limits::SAMPLE_RATE,
+        start_bar: limits::START_BAR,
+        bar_count: limits::BAR_COUNT,
+        division: limits::DIVISION,
+        divisions_per_request: limits::DIVISIONS_PER_REQUEST,
+    }
+}
+
+/// A decoded whole number as the checks read it: its class, never narrowed.
+fn whole_input(number: &WholeNumber) -> WholeInput {
+    if number.is_negative() {
+        WholeInput::Negative
+    } else {
         number
             .to_u64()
-            .and_then(|value| u32::try_from(value).ok())
-            .ok_or(FAULT)
-    };
-    let grouping = request
-        .beat_grouping
+            .map_or(WholeInput::TooLarge, WholeInput::Value)
+    }
+}
+
+/// Maps a failed check to the contract's error. `numerator` is the meter
+/// numerator the beat grouping was checked against.
+fn reject(rejection: Rejection, numerator: u32) -> ContractError {
+    match (rejection.field, rejection.problem) {
+        (Field::TempoValue, Problem::Rule(Rule::TempoText)) => ContractError::tempo_text(),
+        (Field::TempoValue, Problem::Rule(Rule::GreaterThanZero)) => {
+            ContractError::greater_than_zero()
+        }
+        (Field::TempoValue, Problem::Limit(LimitName::TempoWholeDigits)) => {
+            ContractError::tempo_whole_digits()
+        }
+        (Field::TempoValue, Problem::Limit(LimitName::TempoDecimalDigits)) => {
+            ContractError::tempo_decimal_digits()
+        }
+        (Field::MeterNumerator, Problem::Rule(Rule::AllowedRange)) => {
+            ContractError::allowed_range("meter.numerator")
+        }
+        (Field::MeterDenominator, Problem::Rule(Rule::AllowedValue)) => {
+            ContractError::allowed_value("meter.denominator")
+        }
+        (Field::BeatGrouping, Problem::Rule(Rule::GroupingSum)) => {
+            ContractError::grouping_sum(u64::from(numerator))
+        }
+        (Field::BeatGroupingEntry(index), Problem::Rule(Rule::PositiveWholeNumber)) => {
+            ContractError::positive_whole_number(&format!("beatGrouping[{index}]"))
+        }
+        (Field::SampleRate, Problem::Rule(Rule::PositiveWholeNumber)) => {
+            ContractError::positive_whole_number("sampleRate")
+        }
+        (Field::SampleRate, Problem::Limit(LimitName::SampleRate)) => {
+            ContractError::sample_rate_limit()
+        }
+        (Field::StartBar, Problem::Rule(Rule::PositiveWholeNumber)) => {
+            ContractError::positive_whole_number("startBar")
+        }
+        (Field::StartBar, Problem::Limit(LimitName::StartBar)) => ContractError::start_bar_limit(),
+        (Field::BarCount, Problem::Rule(Rule::PositiveWholeNumber)) => {
+            ContractError::positive_whole_number("barCount")
+        }
+        (Field::BarCount, Problem::Limit(LimitName::BarCount)) => ContractError::bar_count_limit(),
+        (Field::Divisions, Problem::Limit(LimitName::DivisionsPerRequest)) => {
+            ContractError::divisions_per_request()
+        }
+        (Field::DivisionsEntry(index), Problem::Rule(Rule::PositiveWholeNumber)) => {
+            ContractError::positive_whole_number(&format!("divisions[{index}]"))
+        }
+        (Field::DivisionsEntry(index), Problem::Limit(LimitName::Division)) => {
+            ContractError::division_limit(index)
+        }
+        // A pairing no check produces: the engine is at fault, not the request.
+        _ => ContractError::engine_failure(),
+    }
+}
+
+fn reject_timeline(error: TimelineError, numerator: u32) -> ContractError {
+    match error {
+        TimelineError::Rejected(rejection) => reject(rejection, numerator),
+        TimelineError::Exact(exact) => map_exact_error(exact),
+        _ => ContractError::engine_failure(),
+    }
+}
+
+/// Checks every field, in the contract's fixed order, and returns the first
+/// problem. Each check belongs to the block that owns the field; this function
+/// only orders the calls, supplies the limits and maps the failures.
+fn validate(request: &GridRequest) -> Result<ValidatedRequest, ContractError> {
+    let limits = documented_limits();
+    // tempo.value (BR1.2)
+    let tempo = parse_tempo(&request.tempo.value, &limits).map_err(|e| reject_timeline(e, 0))?;
+    // tempo.note: the one vocabulary word the engine turns into its own type,
+    // here, between the tempo and the meter (BR1.1).
+    let note = note_from_name(&request.tempo.note)
+        .ok_or_else(|| ContractError::allowed_value("tempo.note"))?;
+    // tempo.dotted is a boolean the decoder has already typed.
+    let meter_numerator =
+        check_meter_numerator(whole_input(&request.meter.numerator)).map_err(|r| reject(r, 0))?;
+    let meter_denominator = check_meter_denominator(whole_input(&request.meter.denominator))
+        .map_err(|r| reject(r, meter_numerator))?;
+    let grouping_entries: Vec<WholeInput> = request.beat_grouping.iter().map(whole_input).collect();
+    let beat_grouping = check_beat_grouping(&grouping_entries, meter_numerator)
+        .map_err(|r| reject(r, meter_numerator))?;
+    let sample_rate = check_sample_rate(whole_input(&request.sample_rate), &limits)
+        .map_err(|r| reject(r, meter_numerator))?;
+    let start_bar = check_start_bar(whole_input(&request.start_bar), &limits)
+        .map_err(|r| reject(r, meter_numerator))?;
+    let bar_count = check_bar_count(whole_input(&request.bar_count), &limits)
+        .map_err(|r| reject(r, meter_numerator))?;
+    // Only as many entries are read as can decide the count check, so a very
+    // long list is refused without being copied.
+    let division_entries: Vec<WholeInput> = request
+        .divisions
         .iter()
-        .map(small)
-        .collect::<Result<Vec<u32>, ExactError>>()?;
-    Timeline::new(
-        tempo_fraction(&request.tempo.value)?,
-        note_from_name(&request.tempo.note).ok_or(FAULT)?,
-        request.tempo.dotted,
-        small(&request.meter.numerator)?,
-        small(&request.meter.denominator)?,
-        &grouping,
-        request.sample_rate.to_u64().ok_or(FAULT)?,
-    )
-    .map_err(|error| match error {
-        TimelineError::Exact(exact) => exact,
-        _ => FAULT,
+        .take(limits.divisions_per_request.saturating_add(1))
+        .map(whole_input)
+        .collect();
+    let divisions =
+        check_divisions(&division_entries, &limits).map_err(|r| reject(r, meter_numerator))?;
+    // frameRounding: the other vocabulary word, judged last (BR1.1).
+    let rounding = match request.frame_rounding.as_deref() {
+        None => FrameRounding::Off,
+        Some("nearest") => FrameRounding::Nearest,
+        Some(_) => return Err(ContractError::allowed_value("frameRounding")),
+    };
+    Ok(ValidatedRequest {
+        tempo,
+        note,
+        dotted: request.tempo.dotted,
+        meter_numerator,
+        meter_denominator,
+        beat_grouping,
+        sample_rate,
+        start_bar,
+        bar_count,
+        divisions,
+        rounding,
     })
 }
 
-fn build_result(request: &GridRequest, case: &SupportedCase) -> Result<GridResult, ExactError> {
-    let timeline = timeline_from(request)?;
-    let start_bar = request.start_bar.to_u64().ok_or(FAULT)?;
-    let range = resolve(&timeline, start_bar, case.bar_count()).map_err(|error| match error {
-        crate::range::RangeError::Exact(exact) => exact,
-        crate::range::RangeError::ZeroBar => FAULT,
-    })?;
-    let divisions = case
-        .divisions()
-        .iter()
-        .map(|number| Division::new(*number).ok_or(FAULT))
-        .collect::<Result<Vec<Division>, ExactError>>()?;
-    let rounding = if case.nearest_frames() {
-        FrameRounding::Nearest
-    } else {
-        FrameRounding::Off
-    };
-    let grid = generate(&timeline, &range, &divisions, rounding)?;
-    translate(request, &range, &grid, case.nearest_frames())
+// ---------------------------------------------------------------------------
+// The engine step: timeline -> range -> plan (size guard) -> grid -> result
+// ---------------------------------------------------------------------------
+
+fn build_result(
+    request: &GridRequest,
+    valid: &ValidatedRequest,
+) -> Result<GridResult, BuildFailure> {
+    let timeline = Timeline::new(
+        valid.tempo,
+        valid.note,
+        valid.dotted,
+        valid.meter_numerator,
+        valid.meter_denominator,
+        &valid.beat_grouping,
+        valid.sample_rate,
+    )?;
+    let range = resolve_range(&timeline, valid.start_bar, valid.bar_count)?;
+    let max_positions = u64::try_from(limits::POSITIONS).unwrap_or(u64::MAX);
+    // The size is decided from the patterns alone: a refused request builds no
+    // position (BR4.9).
+    let planned = plan_grid(&timeline, &range, &valid.divisions, max_positions)?;
+    let grid = planned.expand(&timeline, &range, valid.rounding)?;
+    Ok(translate(
+        request.version.as_str(),
+        &range,
+        &grid,
+        valid.nearest_frames(),
+    )?)
 }
 
 // ---------------------------------------------------------------------------
@@ -306,7 +556,7 @@ fn bar_text(bar: &crate::range::Bar, nearest: bool) -> Result<wire::Bar, ExactEr
 }
 
 fn translate(
-    request: &GridRequest,
+    version: &str,
     range: &BarRange,
     grid: &Grid,
     nearest: bool,
@@ -343,7 +593,7 @@ fn translate(
         })
         .collect();
     Ok(GridResult {
-        version: request.version.as_str().to_owned(),
+        version: version.to_owned(),
         range: wire::Range {
             start_bar: range.start_bar(),
             bar_count: range.bar_count(),

@@ -376,14 +376,15 @@ async function run() {
       await t.prepareZoomed(base);
       await t.clickTick("1/5", 4800);
       const hash = await t.hash();
-      await t.setField("settings-tempo-input", "121");
+      // "abc" stays invalid in every version (tempo-text); from U2 a tempo of 121 is a valid request.
+      await t.setField("settings-tempo-input", "abc");
       await page.click("update-grid-button");
       await page.waitFor(`${q("error-text")}.textContent !== ""`, { label: "the engine error" });
       const error = await t.text("error-text");
-      expect(error.endsWith("(not-yet-supported)") && error.startsWith("This build supports only"), `error line: ${error}`);
+      expect(error.endsWith("(invalid-field)") && error.startsWith("Tempo must be written as digits"), `error line: ${error}`);
       same(await t.frame(), "4800", "selection after the error");
       same(await t.hash(), hash, "canvas after the error (grid, viewport, selection)");
-      same(await page.evaluate(`${q("settings-tempo-input")}.value`), "121", "typed tempo kept");
+      same(await page.evaluate(`${q("settings-tempo-input")}.value`), "abc", "typed tempo kept");
       same(await t.active(), "update-grid-button", "focus after the error");
       await t.setField("settings-tempo-input", "120");
       await t.setField("settings-start-bar-input", "abc");
@@ -420,7 +421,7 @@ async function run() {
         let started = 0;
         timetravelBridge.whenReady = () => { started += 1; const mine = started; return new Promise((done) => setTimeout(() => done(null), mine === 1 ? 900 : 20)); };
         window.__errorDoc = (message) => {
-          const doc = JSON.parse(real(JSON.stringify({ ...${JSON.stringify(fixtureRequest)}, tempo: { value: "121", note: "quarter" } })));
+          const doc = JSON.parse(real(JSON.stringify({ ...${JSON.stringify(fixtureRequest)}, tempo: { value: "abc", note: "quarter" } })));
           doc.message = message;
           return JSON.stringify(doc);
         };
@@ -448,13 +449,13 @@ async function run() {
       const markup = `<img src=x onerror="window.__xss=1"> <b>bold</b> &amp; <script>window.__xss=2</script>`;
       await page.evaluate(`(() => {
         const real = timetravelBridge.handleRequest;
-        const doc = () => { const d = JSON.parse(real(JSON.stringify({ ...${JSON.stringify(fixtureRequest)}, tempo: { value: "121", note: "quarter" } }))); d.message = ${JSON.stringify(markup)}; return JSON.stringify(d); };
+        const doc = () => { const d = JSON.parse(real(JSON.stringify({ ...${JSON.stringify(fixtureRequest)}, tempo: { value: "abc", note: "quarter" } }))); d.message = ${JSON.stringify(markup)}; return JSON.stringify(d); };
         timetravelBridge.handleRequest = () => doc();
       })()`);
       await page.click("update-grid-button");
       await page.waitFor(`${q("error-text")}.textContent !== ""`);
       const shown = await t.text("error-text");
-      same(shown, `${markup} (not-yet-supported)`, "the shown error line");
+      same(shown, `${markup} (invalid-field)`, "the shown error line");
       const inside = await page.evaluate(`({ children: ${q("error-line")}.querySelectorAll("img, b, script").length, xss: typeof window.__xss, html: ${q("error-text")}.innerHTML })`);
       same(inside.children, 0, "markup elements created inside the status area");
       same(inside.xss, "undefined", "script side effects");
@@ -549,7 +550,7 @@ async function run() {
       await t.clickTick("1/6", 4000);
       await page.press("ArrowRight");
       await page.press("Enter");
-      await t.setField("settings-tempo-input", "121");
+      await t.setField("settings-tempo-input", "abc");
       await page.click("update-grid-button");
       await page.waitFor(`${q("error-text")}.textContent !== ""`);
       await t.setField("settings-start-bar-input", "x");
@@ -677,7 +678,7 @@ async function run() {
       })`);
       expect(readout.position.startsWith("Bar 1, beat 1"), `position: ${readout.position}`);
       expect(readout.focus.startsWith("Keyboard focus: "), `focus line: ${readout.focus}`);
-      await t.setField("settings-tempo-input", "121");
+      await t.setField("settings-tempo-input", "abc");
       await page.click("update-grid-button");
       await page.waitFor(`${q("error-text")}.textContent !== ""`);
       const roles = await page.evaluate(`({
@@ -686,7 +687,7 @@ async function run() {
       })`);
       same(roles.statusRole, "status", "status role");
       same(roles.alertRole, "alert", "error role");
-      expect(roles.mark.includes("!") && roles.text.length > 0 && roles.text.includes("(not-yet-supported)"), `error line: ${JSON.stringify(roles)}`);
+      expect(roles.mark.includes("!") && roles.text.length > 0 && roles.text.includes("(invalid-field)"), `error line: ${JSON.stringify(roles)}`);
       return `readout: ${readout.position} | ${readout.exact} | ${readout.elapsed} | frame ${readout.frame} | shared by ${readout.shared} | focus line "${readout.focus}" (aria-live=${readout.live}); error line carries a "!" mark, the message and the code as text, role=alert; status role=status`;
     });
 
@@ -694,7 +695,7 @@ async function run() {
       const measureTheme = async (theme) => {
         await page.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] });
         await t.open(base);
-        await t.setField("settings-tempo-input", "121");
+        await t.setField("settings-tempo-input", "abc");
         await page.click("update-grid-button");
         await page.waitFor(`${q("error-text")}.textContent !== ""`);
         return page.evaluate(`(() => {
