@@ -222,6 +222,18 @@ impl ContractError {
         )
     }
 
+    /// The command line tool was started with an argument (BR1.2). Only the
+    /// tool returns it, before any request exists. The message shows the
+    /// invocation and never repeats the argument.
+    #[must_use]
+    pub fn unexpected_argument() -> Self {
+        Self::with_rule(
+            ErrorCode::MalformedRequest,
+            "unexpected-argument",
+            "The tool takes no arguments. Send the request on standard input: timetravel < request.json",
+        )
+    }
+
     /// A required field is missing; `path` is the field's request path.
     #[must_use]
     pub fn required(path: &str) -> Self {

@@ -2,7 +2,7 @@
 
 These tools take the B1 baseline measurements (extended in U2 with the cases a to g) and run the browser checks. None of them is part of `scripts/check.sh`, none ships inside the viewer build, and none returns a failure for a missed target (the 50 ms and 60 FPS targets are measured, not gates). Run every command from the repository root. Node 22 or later is the only extra requirement; no package is installed.
 
-All three measurement tools print the **same fixed report layout** (NFR3.8): what was measured, the request, the machine, the browser and version, the build, the clock, the run counts, start-up, p50, p95, the frame rate rows, then **separate** rows for the 50 ms engine target and the 60 FPS target. Rows a tool does not measure say "not measured by this tool".
+All three measurement tools print the **same fixed report layout** (NFR3.8): what was measured, the request, the machine, the browser and version, the build, the clock, the run counts, start-up, p50, p95, the frame rate rows, then **separate** rows for the 50 ms engine target and the 60 FPS target. Rows a tool does not measure say "not measured by this tool". The command line tool's measurement (section 1b) uses the same rows, adds the macOS and Rust versions, and is a baseline with no 50 ms row.
 
 ## 1. Native timing (the engine's text path, no browser)
 
@@ -24,6 +24,26 @@ Case b needs the `force-wide` build, which is a test-only feature of the engine:
 ```
 
 Many heavy requests in a row keep several gigabytes resident on macOS (the allocator does not return freed pages at once), so the single-request figure (`--once`) is the cost of one request.
+
+## 1b. The command line tool, end to end (`cli_measure`)
+
+The real `timetravel` executable, measured as a person runs it: a fresh process per run. Not part of `scripts/check.sh` (NFR3.5), and it builds nothing itself: build the release tool first, then run the measurement, both from the repository root.
+
+```bash
+cargo build --release -p timetravel-cli
+cargo run --release -p timetravel-measure --bin cli_measure               # cases a, c, e, f, g
+cargo run --release -p timetravel-measure --bin cli_measure -- --case g   # one case by its letter (a, c, e, f or g)
+```
+
+Without the release build the program refuses to run and names the build command. Cases b (the forced wide path) and d are measured by the other programs; this one measures **a** (the typical request), **c**, **e**, **f** and **g** (refused for size), reading only each case's letter and request file from `cases.txt`.
+
+Method (NFR3.3, NFR3.4):
+
+- **One run** starts a fresh process with standard input, output and error piped. A writer thread writes the request and closes standard input; two reader threads drain standard output and standard error in 64 KiB chunks and keep only a tally per stream (bytes, first byte, last byte, newline count; a short head of standard error is kept only to decode case g's one error line). The clock starts just before the spawn and stops when both streams reached end of file, the process exited and its status was collected, so process start-up is part of every figure.
+- **Every run is checked** before it counts, warm-ups included. A success (a, c, e, f) is exit 0, exactly one line on standard output that starts with `{`, and an empty standard error. Case g is exit 2, exactly one line on standard error that decodes as `limit-exceeded` with limit name `positions`, and an empty standard output. The byte count must equal the first measured run's. A run that differs stops the measurement and names the case and the run.
+- **Run counts** are constants of the program, not the counts in `cases.txt`: warm-up and measured runs are 20 and 200 for the typical request, 3 and 30 for c, e and f, and 10 and 100 for g. p50 and p95 are nearest-rank, with the number of measured runs beside each.
+- **Peak memory** is a separate single-run pass per case under `/usr/bin/time -l target/release/timetravel`, never inside the timed runs. Its standard error is split by line: a line starting with `{` is the tool's own error line, every other line is the `time` report. The figure is the integer on the report's one `maximum resident set size` line (bytes on macOS). The first pass is case g, and the program refuses to continue unless the wrapper returns the tool's exit status 2; the typical request's figure must lie between 1 MiB and 1 GiB, which confirms the unit.
+- **The report** uses the layout of the other programs, adds the macOS and Rust versions, is labelled **baseline**, and prints no met-or-missed verdict and no 50 ms line: the 50 ms target belongs to the library and the bridge, and no target or gate exists for the tool.
 
 ## 2. Bridge timing in a browser (the compiled WebAssembly bridge)
 
@@ -99,7 +119,8 @@ trunk serve --offline          # http://127.0.0.1:8080/ (127.0.0.1 only, set in 
 | `report.js` | The fixed report layout and the nearest-rank percentile, shared by the page and the frame-rate script |
 | `serve.mjs` | A static server on 127.0.0.1 for the measurement page and for the check scripts |
 | `index.html`, `bridge-timing.js` | The browser measurement page |
-| `cases.txt`, `case-*.json` | The measurement cases a to g and their requests (read by the native program and the page) |
+| `cases.txt`, `case-*.json` | The measurement cases a to g and their requests (read by the native programs and the page) |
+| `crates/timetravel-measure/src/cli_measure.rs` | The end-to-end measurement of the `timetravel` executable (section 1b) |
 | `page-report.mjs` | Runs the page headless and prints its report |
 | `frame-rate.mjs` | The frame-rate script |
 | `browser-checks.mjs` | The browser checks |

@@ -41,73 +41,13 @@ use timetravel_contract::encode_outcome;
 use timetravel_engine::api::answer_encoded;
 use timetravel_engine::exact::WIDE_FORCED;
 
+// The case-list reader and the nearest-rank percentile, shared with `cli_measure`.
+#[path = "shared.rs"]
+mod shared;
+use shared::{CASE_LIST, Case, nearest_rank, parse_cases};
+
 /// The engine's speed target, in milliseconds (NFR3), at the 95th percentile.
 const TARGET_P95_MS: f64 = 50.0;
-/// The list of cases, shared with the browser measurement page.
-const CASE_LIST: &str = "measure/cases.txt";
-
-/// One measurement case, from a line of `measure/cases.txt`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Case {
-    letter: String,
-    file: String,
-    /// `grid-result` or `error`.
-    expect: String,
-    warm_up: usize,
-    runs: usize,
-    what: String,
-}
-
-/// Parses the case list: `letter|file|expect|warm-up|runs|what`, blank lines and
-/// lines starting with `#` ignored.
-fn parse_cases(text: &str) -> Result<Vec<Case>, String> {
-    let mut cases = Vec::new();
-    for (index, line) in text.lines().enumerate() {
-        let line = line.trim();
-        if line.is_empty() || line.starts_with('#') {
-            continue;
-        }
-        let parts: Vec<&str> = line.splitn(6, '|').collect();
-        let [letter, file, expect, warm_up, runs, what] = parts[..] else {
-            return Err(format!(
-                "{CASE_LIST} line {}: expected six fields",
-                index + 1
-            ));
-        };
-        let number = |name: &str, value: &str| {
-            value
-                .parse::<usize>()
-                .ok()
-                .filter(|count| *count > 0)
-                .ok_or_else(|| {
-                    format!(
-                        "{CASE_LIST} line {}: {name} is not a positive whole number",
-                        index + 1
-                    )
-                })
-        };
-        cases.push(Case {
-            letter: letter.to_owned(),
-            file: file.to_owned(),
-            expect: expect.to_owned(),
-            warm_up: number("warm-up runs", warm_up)?,
-            runs: number("measured runs", runs)?,
-            what: what.to_owned(),
-        });
-    }
-    Ok(cases)
-}
-
-/// The nearest-rank percentile of samples already sorted ascending: the value
-/// at rank `ceil(percent / 100 * n)`, counting from 1.
-fn nearest_rank(sorted: &[Duration], percent: usize) -> Option<Duration> {
-    if sorted.is_empty() || percent == 0 || percent > 100 {
-        return None;
-    }
-    let rank = (percent * sorted.len()).div_ceil(100);
-    sorted.get(rank - 1).copied()
-}
-
 fn milliseconds(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }

@@ -209,6 +209,21 @@ fn vocabulary_the_supported_versions_are_exactly_0_1() {
     assert_eq!(malformed.rule.as_deref(), Some("version-format"));
 }
 
+#[test]
+fn vocabulary_unexpected_argument_shows_the_invocation_and_names_no_argument() {
+    let error = ContractError::unexpected_argument();
+    assert_eq!(error.code, ErrorCode::MalformedRequest);
+    assert_eq!(error.rule.as_deref(), Some("unexpected-argument"));
+    assert_eq!(error.field, None);
+    assert_eq!(error.limit, None);
+    assert_eq!(error.version, "0.1");
+    assert!(error.message.contains("timetravel < request.json"));
+    assert_eq!(
+        encode_error(&error),
+        r#"{"kind":"error","version":"0.1","code":"malformed-request","rule":"unexpected-argument","message":"The tool takes no arguments. Send the request on standard input: timetravel < request.json"}"#
+    );
+}
+
 /// Every rule name of the contract summary's vocabulary table.
 fn documented_rules() -> BTreeSet<String> {
     let text = summary();
@@ -240,6 +255,7 @@ fn vocabulary_every_documented_rule_can_be_produced_and_no_other_exists() {
     add(ContractError::not_json());
     add(ContractError::duplicate_key("version"));
     add(ContractError::not_an_object());
+    add(ContractError::unexpected_argument());
     add(ContractError::required("tempo"));
     // wrong-type is built by the decoder only.
     add(decode_request(br#"{"version":1}"#).unwrap_err());

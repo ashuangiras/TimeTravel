@@ -1,0 +1,11 @@
+{
+  "stage": "code-generation",
+  "unit": "u3-surfaces",
+  "version": 1,
+  "writes": [
+    { "path": "README.md" },
+    { "path": "crates/" },
+    { "path": "measure/" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

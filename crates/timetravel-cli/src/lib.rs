@@ -7,4 +7,4 @@
 
 mod runner;
 
-pub use runner::{EXIT_INTERNAL_FAILURE, EXIT_OK, EXIT_REQUEST_FAILURE, run};
+pub use runner::{EXIT_INTERNAL_FAILURE, EXIT_OK, EXIT_REQUEST_FAILURE, run, run_with_args};

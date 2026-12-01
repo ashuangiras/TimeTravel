@@ -6,12 +6,18 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 # `cargo run -p timetravel-measure` keeps running the timing program now that
-# the package has a second program, compat_observe.
+# the package has more programs, compat_observe and cli_measure.
 default-run = "timetravel-measure"
 
 [[bin]]
 name = "compat_observe"
 path = "src/compat_observe.rs"
+
+# The command line tool, measured end to end (NFR3.3, NFR3.4). It needs the
+# release build of `timetravel`; it is not part of `scripts/check.sh`.
+[[bin]]
+name = "cli_measure"
+path = "src/cli_measure.rs"
 
 [dependencies]
 timetravel-contract = { path = "../timetravel-contract" }

@@ -1,0 +1,19 @@
+{
+  "stage": "functional-design",
+  "unit": "u3-surfaces",
+  "upstream_ids": ["AC6.1.1", "AC6.1.2", "AC6.1.3", "AC6.1.4", "AC6.1.5"],
+  "coverage": [
+    { "id": "AC6.1.1", "status": "OK", "target": "BR2.1" },
+    { "id": "AC6.1.2", "status": "OK", "target": "BR1.1, BR2.2" },
+    { "id": "AC6.1.3", "status": "OK", "target": "BR2.3" },
+    { "id": "AC6.1.4", "status": "OK", "target": "BR4.1, BR4.2" },
+    { "id": "AC6.1.5", "status": "N/A", "target": "u8-local-delivery" }
+  ],
+  "reverse": [
+    { "id": "BR1.2", "status": "N/A", "target": "the stable rule name and message of the argument refusal (owner decision Q1)" },
+    { "id": "BR2.4", "status": "N/A", "target": "input and output failures and panics (settled in Contract Design C2 and U1's NFR Design)" },
+    { "id": "BR3.1", "status": "N/A", "target": "the bridge's text-only entry (owner decision Q2)" },
+    { "id": "BR3.2", "status": "N/A", "target": "the bridge's byte cap (contract C3)" },
+    { "id": "BR3.3", "status": "N/A", "target": "the bridge has no logic of its own (ADR-003, contract C3)" }
+  ]
+}

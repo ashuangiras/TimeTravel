@@ -457,6 +457,7 @@ The `version` of an error is the requested version when it is supported; otherwi
 | | `not-json` | The text is not one valid JSON document |
 | | `duplicate-key` | An object in the document repeats a key |
 | | `not-an-object` | The root value is not an object |
+| | `unexpected-argument` | The tool was started with an argument |
 | `invalid-field` | `required` | A required field is missing |
 | | `wrong-type` | The value has the wrong JSON type (including `null`) |
 | | `unknown-field` | The field is not defined by the requested version |
@@ -617,12 +618,14 @@ Any other request that passes the decoder and the two narrow limits returns `not
 - The contract starts at `0.1`. A request names one exact version, and the engine supports a listed set; there is no "latest". An unsupported version is refused with the supported set. [REQ FR5.1, FR5.5]
 - Until the owner declares `1.0`, a new version may break compatibility. From `1.0` a change that breaks callers needs a new major version. The owner declares `1.0` explicitly. [REQ FR5.4]
 - An additive change (a new optional field) raises the minor number. Because unknown request fields are refused, a request may use a new field only under the version that defines it. Callers **ignore unknown fields in results**, so a result can gain fields in a later minor version. Request schemas stay strict and response schemas stay open.
+- A new `rule` name under an existing `code` is an additive vocabulary entry and leaves the version at `0.1`: a caller that meets a rule name it does not know under a code it knows treats it as that code. `unexpected-argument` (added in U3) is returned only by the command line tool, before any request exists, so it never appears in an answer to a request.
 - The same request under the same version gives identical data through the library, the command line tool and the bridge. [REQ FR5.2]
 
 ## C2. Command line process
 
 | Aspect | Agreement |
 |--------|-----------|
+| Arguments | None. The tool takes no arguments and no flags: it is run as `timetravel < request.json`. Any argument at all, including `--help`, an empty argument or one that is not valid UTF-8, is refused with `malformed-request` and the rule `unexpected-argument` (exit `2`): one error line on standard error, nothing on standard output, and standard input is not read. The message shows the invocation and never repeats the argument. |
 | Input | One UTF-8 JSON `GridRequest` read from standard input through end of input. Trailing JSON whitespace is allowed. The 1,048,576-byte limit is enforced while reading, and the input then goes to the shared decoder. |
 | Success | One `GridResult` written as one newline-terminated line on standard output. **Standard error is empty.** Exit code `0`. |
 | Failure | One `ContractError` written as one newline-terminated line on standard error. **Standard output is empty.** Any text on standard error therefore means a failure. The one exception is an input or output failure while writing a result: the result is built before anything is written, but if the write to standard output fails after part of it was written, that output cannot be taken back; the tool then exits `1` and writes one `internal-failure` to standard error if it is still writable. (NFR Design decision, U1.) |

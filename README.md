@@ -33,7 +33,7 @@ Runs, in order, and stops at the first failure naming the step: 0 environment, 1
 
 ## Run the command line tool
 
-The tool reads one request from standard input and writes one result line to standard output (exit 0), or one error line to standard error (exit 2 for a refused request, 1 for an internal failure).
+The tool reads one request from standard input and writes one result line to standard output (exit 0), or one error line to standard error (exit 2 for a refused request, 1 for an internal failure). The tool takes no arguments and no flags: any argument at all, including `--help`, is refused before standard input is read, with exit 2, nothing on standard output and one `malformed-request` line (rule `unexpected-argument`) on standard error whose message is "The tool takes no arguments. Send the request on standard input: timetravel < request.json". The message never repeats the argument.
 
 ```bash
 printf '%s' '{"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[5,6]}' | cargo run -q -p timetravel-cli --bin timetravel
@@ -76,6 +76,8 @@ node measure/page-report.mjs --cases a,b,c,d,e,f,g                      # throug
 
 The same figures with memory and Firefox are in `docs/checkpoints/b2-u2-engine-and-contract.md` and in the contract summary.
 
+**The command line tool as a person runs it** (measured 2026-12-01 on the same Apple M1 Pro, macOS 26.7.3, Rust 1.93.1 release build, by `cli_measure`: `cargo build --release -p timetravel-cli`, then `cargo run --release -p timetravel-measure --bin cli_measure`; a fresh process per run, so about 5 ms of process start-up is inside every figure; baselines, not limits, and with no target or verdict because the 50 ms target belongs to the library and the bridge). The typical request takes 5.2 ms at p50 and 13.1 ms at p95 (200 runs, response 25,306 bytes, peak memory 2.0 MiB). The heavy cases at p50 and p95 (30 runs each) are 241.4 and 257.6 ms for case c (54,458,096 bytes, peak 255 MiB), 217.6 and 225.8 ms for case e (55,403,599 bytes, peak 281 MiB) and 233.7 and 240.0 ms for case f (59,819,085 bytes, peak 272 MiB); the refused request of case g takes 8.7 and 17.9 ms (100 runs, a 253-byte error, peak 10.5 MiB). The tool builds the whole result before it writes, so a result near the limits needs about 255 to 281 MiB of memory.
+
 ## Compatibility with U1
 
 Every request that U1 answered gets the same answer from U2. `fixtures/compat/` holds what the unchanged U1 build answered (recorded once on `17bf5b0` by `cargo run -p timetravel-measure --bin compat_observe`) and the digests of the four success fixtures; the test `crates/timetravel-engine/tests/compat.rs`, part of `scripts/check.sh`, regenerates the variants and compares. The three U1 raw cases whose answer U2 changed (`not-yet-supported-tempo-121`, `not-yet-supported-frame-rounding-floor` and `large-integer-sample-rate`) were replaced on purpose: tempo 121 is now an ordinary grid result (the raw case became `invalid-tempo-text-abc`, which stays invalid), `frame-rounding-floor` returns `invalid-field` (rule `allowed-value`) and `large-integer-sample-rate` returns `limit-exceeded` (`sample-rate`); the two limit regressions and the nesting-depth fixtures are unchanged.
@@ -89,7 +91,7 @@ Every request that U1 answered gets the same answer from U2. `fixtures/compat/` 
 | `crates/timetravel-cli` | The command line runner and the `timetravel` program |
 | `crates/timetravel-bridge` | The WebAssembly text entry (its own module) |
 | `crates/timetravel-viewer-core`, `crates/timetravel-viewer` | The viewer's logic (plain Rust, tested natively) and its Leptos interface on Canvas 2D; `bridge-loader.js` and `bridge-loader-core.js` load the bridge module; `src/guard_check.rs` is a test-only example target (never shipped) |
-| `crates/timetravel-measure` | The native timing program (cases a to g) and `compat_observe`, the program that recorded U1's answers |
+| `crates/timetravel-measure` | The native timing program (cases a to g), `cli_measure` (the real `timetravel` executable, end to end) and `compat_observe`, the program that recorded U1's answers |
 | `fixtures/` | Grid fixtures and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix) |
 | `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts |
 | `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the frame-rate script and the browser checks |

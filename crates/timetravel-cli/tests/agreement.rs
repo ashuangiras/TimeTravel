@@ -29,8 +29,8 @@ use std::sync::OnceLock;
 use timetravel_bridge::handle_request;
 use timetravel_contract::fixtures::{parse_grid_fixture, parse_raw_input_case};
 use timetravel_contract::{
-    ContractError, ErrorCode, Outcome, decode_outcome, encode_error, encode_outcome, encode_result,
-    limits,
+    ContractError, ErrorCode, GridResult, Outcome, decode_outcome, encode_error, encode_outcome,
+    encode_result, limits,
 };
 use timetravel_engine::api::answer_encoded;
 
@@ -113,10 +113,66 @@ fn oversized_case() -> Case {
     }
 }
 
+const ONE_BAR: &str = "grid/one-bar-divisions-5-6";
+
+/// The one-bar request with its tempo changed to 121 (S10). U1 refused it as
+/// `not-yet-supported`; it is a result now. There is no committed fixture, so
+/// the expected text is the library's (the comparison point, BR4.1), and
+/// `agreement_tempo_121_...` anchors it to an independently worked value.
+fn tempo_121_case() -> Case {
+    let one_bar = String::from_utf8(find(&grid_cases(), ONE_BAR).bytes).expect("text");
+    let request = one_bar.replacen(r#""value":"120""#, r#""value":"121""#, 1);
+    assert_ne!(request, one_bar, "the tempo was not changed");
+    let bytes = request.into_bytes();
+    let expected = encode_outcome(&answer_encoded(&bytes));
+    Case {
+        name: "generated/tempo-121".to_owned(),
+        bytes,
+        expected,
+    }
+}
+
+/// A valid request padded with spaces to exactly the cap (S7): it is decoded
+/// like any other, so its result is the one-bar fixture's.
+fn exact_cap_case() -> Case {
+    let one_bar = find(&grid_cases(), ONE_BAR);
+    let mut bytes = one_bar.bytes;
+    bytes.resize(limits::REQUEST_BYTES, b' ');
+    Case {
+        name: "generated/request-of-exactly-the-cap".to_owned(),
+        bytes,
+        expected: one_bar.expected,
+    }
+}
+
+/// A request one byte over the cap by UTF-8 length whose character count is far
+/// under it (S9): a four-byte character is one character and four bytes, so the
+/// cap counts bytes, not characters. Valid UTF-8 text, so the bridge takes it.
+fn multibyte_over_cap_case() -> Case {
+    let (prefix, suffix, wide) = (r#"{"version":"0.1","note":""#, r#""}"#, '\u{1F600}');
+    assert_eq!(wide.len_utf8(), 4);
+    let room = limits::REQUEST_BYTES + 1 - prefix.len() - suffix.len();
+    let text = format!(
+        "{prefix}{}{}{suffix}",
+        wide.to_string().repeat(room / 4),
+        " ".repeat(room % 4)
+    );
+    assert_eq!(text.len(), limits::REQUEST_BYTES + 1);
+    assert!(text.chars().count() < limits::REQUEST_BYTES);
+    Case {
+        name: "generated/multibyte-request-over-the-cap".to_owned(),
+        bytes: text.into_bytes(),
+        expected: encode_error(&ContractError::request_bytes()),
+    }
+}
+
 fn all_cases() -> Vec<Case> {
     let mut cases = grid_cases();
     cases.extend(raw_cases());
     cases.push(oversized_case());
+    cases.push(tempo_121_case());
+    cases.push(exact_cap_case());
+    cases.push(multibyte_over_cap_case());
     cases
 }
 
@@ -445,6 +501,123 @@ fn agreement_the_generated_oversized_input_is_refused_identically() {
     assert_agreement(&case);
 }
 
+/// The grid result inside an outcome text, or a failure naming the surface.
+fn result_of(text: &str, surface: &str) -> GridResult {
+    match decode_outcome(text) {
+        Ok(Outcome::GridResult(result)) => result,
+        other => panic!("{surface}: expected a result, got {other:?}"),
+    }
+}
+
+/// The error inside an outcome text, or a failure naming the surface.
+fn error_of(text: &str, surface: &str) -> ContractError {
+    match decode_outcome(text) {
+        Ok(Outcome::Error(error)) => error,
+        other => panic!("{surface}: expected an error, got {other:?}"),
+    }
+}
+
+/// The text of the case on each surface that can take it, with its name.
+fn surface_texts(case: &Case) -> Vec<(&'static str, String)> {
+    let mut texts = vec![
+        ("library", library(case)),
+        ("timetravel program", command_line(case)),
+    ];
+    if let Some(text) = bridge_text_entry(case) {
+        texts.push(("bridge text entry", text));
+        texts.push((
+            "compiled bridge in Node",
+            node().outputs[&case.name].clone(),
+        ));
+    }
+    texts
+}
+
+#[test]
+fn agreement_tempo_121_is_a_result_on_every_surface() {
+    let case = tempo_121_case();
+    assert_agreement(&case);
+
+    // A result on all four surfaces, not merely the same text everywhere.
+    let texts = surface_texts(&case);
+    assert_eq!(texts.len(), 4);
+    for (surface, text) in &texts {
+        let result = result_of(text, surface);
+        // One bar is 4 beats of 60/121 s at 48 kHz: 11,520,000 / 121 =
+        // 95,206 + 74/121 frames, worked by hand and independent of the engine.
+        let bar = &result.bars[0];
+        assert_eq!(bar.end.frame, "95206", "{surface}");
+        assert_eq!(bar.end.remainder.numerator, "74", "{surface}");
+        assert_eq!(bar.end.remainder.denominator, "121", "{surface}");
+        assert_eq!(result.range.end_frame_exclusive, "95207", "{surface}");
+        assert_eq!(result.range.frame_count, "95207", "{surface}");
+    }
+}
+
+#[test]
+fn agreement_a_request_of_exactly_the_cap_is_decoded_on_every_surface() {
+    let case = exact_cap_case();
+    assert_eq!(case.bytes.len(), limits::REQUEST_BYTES);
+    assert_agreement(&case);
+
+    // Decoded normally: the one-bar result, on all four surfaces.
+    let texts = surface_texts(&case);
+    assert_eq!(texts.len(), 4);
+    for (surface, text) in &texts {
+        assert_eq!(
+            result_of(text, surface).range.frame_count,
+            "96000",
+            "{surface}"
+        );
+    }
+}
+
+#[test]
+fn agreement_the_cap_counts_bytes_not_characters_on_every_surface() {
+    let case = multibyte_over_cap_case();
+    let text = case.text().expect("valid UTF-8 text");
+    assert_eq!(text.len(), limits::REQUEST_BYTES + 1);
+    assert!(text.chars().count() < limits::REQUEST_BYTES);
+    assert_agreement(&case);
+
+    let texts = surface_texts(&case);
+    assert_eq!(texts.len(), 4);
+    for (surface, text) in &texts {
+        let error = error_of(text, surface);
+        assert_eq!(error.code, ErrorCode::LimitExceeded, "{surface}");
+        let limit = error.limit.as_ref().expect("a named limit");
+        assert_eq!(limit.name, "request-bytes", "{surface}");
+        assert_eq!(limit.value, limits::REQUEST_BYTES.to_string(), "{surface}");
+    }
+}
+
+#[test]
+fn agreement_the_only_cases_the_bridge_cannot_take_are_those_that_are_not_text() {
+    let cases = all_cases();
+    let inapplicable: Vec<&Case> = cases.iter().filter(|case| case.text().is_none()).collect();
+    let names: Vec<&str> = inapplicable.iter().map(|case| case.name.as_str()).collect();
+
+    // Named: the invalid UTF-8 case (BR3.1: a text string cannot hold it).
+    assert_eq!(names, ["raw/invalid-utf-8"]);
+    for case in inapplicable {
+        assert!(bridge_text_entry(case).is_none(), "{}", case.name);
+        assert!(!node().outputs.contains_key(&case.name), "{}", case.name);
+        // It is still verified, through the library's byte decoder and the real
+        // tool, and it is the contract's `not-utf-8` refusal.
+        assert_agreement(case);
+        let error = error_of(&command_line(case), &case.name);
+        assert_eq!(error.code, ErrorCode::MalformedRequest, "{}", case.name);
+        assert_eq!(error.rule.as_deref(), Some("not-utf-8"), "{}", case.name);
+    }
+
+    // Every other case reached the bridge, in Rust and compiled, and nothing
+    // else was skipped.
+    for case in cases.iter().filter(|case| case.text().is_some()) {
+        assert!(bridge_text_entry(case).is_some(), "{}", case.name);
+        assert!(node().outputs.contains_key(&case.name), "{}", case.name);
+    }
+}
+
 #[test]
 fn agreement_limit_regressions_floor_and_tempo_text_give_the_same_codes_everywhere() {
     let cases = all_cases();
@@ -479,6 +652,14 @@ fn agreement_the_compiled_bridge_really_ran_in_node() {
         .count();
     // Node answered every text case, from a real WebAssembly module.
     assert_eq!(run.answered, text_cases);
+    // The generated cases added in U3 are among them.
+    for case in [
+        tempo_121_case(),
+        exact_cap_case(),
+        multibyte_over_cap_case(),
+    ] {
+        assert!(run.outputs.contains_key(&case.name), "{}", case.name);
+    }
     assert!(
         run.wasm_bytes > 10_000,
         "the module is {} bytes",

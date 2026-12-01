@@ -6,6 +6,7 @@
 //! empty on every failure but one: a write to standard output that fails after
 //! part of the result went out cannot be taken back.
 
+use std::ffi::OsString;
 use std::io::{Read, Write};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
 use std::sync::{Mutex, PoisonError};
@@ -146,21 +147,54 @@ where
     }
 }
 
+/// Runs the tool once, given the program's arguments (without its name).
+///
+/// The tool takes no arguments (BR1.1). If `arguments` yields anything, even
+/// an empty or non-UTF-8 argument, the run is refused with one
+/// `malformed-request` / `unexpected-argument` line on `stderr` and exit code
+/// 2, `stdout` stays empty and `input` is **never read**. The arguments stay
+/// `OsString`s: they are never decoded, opened, interpreted or repeated, so no
+/// argument value can reach the output (SC1, SC2). If `stderr` cannot be
+/// written the code is 1 and nothing else happens (RD1). With no arguments the
+/// call is exactly [`run`].
+pub fn run_with_args<A, R, O, E, F>(
+    arguments: A,
+    input: R,
+    stdout: &mut O,
+    stderr: &mut E,
+    engine: F,
+) -> i32
+where
+    A: IntoIterator<Item = OsString>,
+    R: Read,
+    O: Write,
+    E: Write,
+    F: FnOnce(&[u8]) -> Result<GridResult, ContractError>,
+{
+    if arguments.into_iter().next().is_some() {
+        return report(stderr, &ContractError::unexpected_argument());
+    }
+    run(input, stdout, stderr, engine)
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
+    use std::ffi::OsString;
     use std::fs;
     use std::io::{self, Read, Write};
+    use std::os::unix::ffi::OsStringExt;
     use std::path::Path;
     use std::rc::Rc;
 
     use timetravel_contract::fixtures::{parse_grid_fixture, parse_raw_input_case};
     use timetravel_contract::{
-        ContractError, ErrorCode, GridResult, Outcome, encode_error, encode_result, limits,
+        ContractError, ErrorCode, GridResult, Outcome, decode_outcome, encode_error, encode_result,
+        limits,
     };
     use timetravel_engine::api::answer_encoded;
 
-    use super::{EXIT_INTERNAL_FAILURE, EXIT_OK, EXIT_REQUEST_FAILURE, run};
+    use super::{EXIT_INTERNAL_FAILURE, EXIT_OK, EXIT_REQUEST_FAILURE, run, run_with_args};
 
     // ---- injected streams -------------------------------------------------
 
@@ -532,5 +566,195 @@ mod tests {
         assert_eq!(code, EXIT_INTERNAL_FAILURE);
         assert_eq!(stdout.written.len(), 10);
         assert!(stderr.written.is_empty());
+    }
+
+    // ---- arguments are refused before anything is read (BR1.1, BR1.2) ----------
+
+    /// A reader that serves no bytes and counts how often it was asked.
+    struct CountingReader {
+        reads: Rc<Cell<usize>>,
+    }
+
+    impl Read for CountingReader {
+        fn read(&mut self, _buffer: &mut [u8]) -> io::Result<usize> {
+            self.reads.set(self.reads.get() + 1);
+            Ok(0)
+        }
+    }
+
+    /// Everything one run with arguments left behind.
+    struct Refusal {
+        code: i32,
+        stdout: Vec<u8>,
+        stderr: Vec<u8>,
+        reads: usize,
+        engine_calls: usize,
+    }
+
+    fn run_with(arguments: Vec<OsString>) -> Refusal {
+        let reads = Rc::new(Cell::new(0));
+        let engine_calls = Cell::new(0);
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let reader = CountingReader {
+            reads: Rc::clone(&reads),
+        };
+
+        let code = run_with_args(arguments, reader, &mut stdout, &mut stderr, |_| {
+            engine_calls.set(engine_calls.get() + 1);
+            Err(ContractError::engine_failure())
+        });
+
+        Refusal {
+            code,
+            stdout,
+            stderr,
+            reads: reads.get(),
+            engine_calls: engine_calls.get(),
+        }
+    }
+
+    fn os(text: &str) -> OsString {
+        OsString::from(text)
+    }
+
+    /// The one error line of a refusal, decoded; the line is also checked to be
+    /// exactly one newline-terminated line.
+    fn refusal_error(stderr: &[u8]) -> ContractError {
+        let text = std::str::from_utf8(stderr).expect("text on standard error");
+        let line = text
+            .strip_suffix('\n')
+            .unwrap_or_else(|| panic!("not newline-terminated: {text:?}"));
+        assert!(!line.contains('\n'), "more than one line: {text:?}");
+        let Ok(Outcome::Error(error)) = decode_outcome(line) else {
+            panic!("not an error document: {line}");
+        };
+        error
+    }
+
+    /// The shared expectations of every refusal: exit 2, nothing on standard
+    /// output, one `unexpected-argument` line that shows the invocation, and
+    /// the input never read nor the engine called.
+    fn assert_refused(refusal: &Refusal, label: &str) {
+        assert_eq!(refusal.code, EXIT_REQUEST_FAILURE, "{label}: exit code");
+        assert!(refusal.stdout.is_empty(), "{label}: standard output");
+        let error = refusal_error(&refusal.stderr);
+        assert_eq!(error.code, ErrorCode::MalformedRequest, "{label}");
+        assert_eq!(
+            error.rule.as_deref(),
+            Some("unexpected-argument"),
+            "{label}"
+        );
+        assert_eq!(error.field, None, "{label}");
+        assert!(
+            error.message.contains("timetravel < request.json"),
+            "{label}: {}",
+            error.message
+        );
+        assert_eq!(refusal.reads, 0, "{label}: the input was read");
+        assert_eq!(refusal.engine_calls, 0, "{label}: the engine was called");
+    }
+
+    #[test]
+    fn runner_an_ordinary_argument_is_refused_without_reading_the_input() {
+        let refusal = run_with(vec![os("request.json")]);
+
+        assert_refused(&refusal, "request.json");
+    }
+
+    #[test]
+    fn runner_help_is_an_argument_like_any_other() {
+        let refusal = run_with(vec![os("--help")]);
+
+        assert_refused(&refusal, "--help");
+    }
+
+    #[test]
+    fn runner_an_empty_argument_is_still_an_argument() {
+        let refusal = run_with(vec![os("")]);
+
+        assert_refused(&refusal, "empty argument");
+    }
+
+    #[test]
+    fn runner_an_argument_that_is_not_valid_utf_8_is_refused_without_a_panic() {
+        let bytes = b"\xff\xfe-secret-\x80".to_vec();
+        assert!(std::str::from_utf8(&bytes).is_err());
+
+        let refusal = run_with(vec![OsString::from_vec(bytes)]);
+
+        assert_refused(&refusal, "non-UTF-8 argument");
+        let text = String::from_utf8(refusal.stderr).expect("text on standard error");
+        assert!(!text.contains("secret"), "{text}");
+        assert!(!text.contains('\u{fffd}'), "{text}");
+    }
+
+    #[test]
+    fn runner_several_arguments_give_the_same_one_refusal() {
+        let refusal = run_with(vec![os("-"), os("request.json"), os("--help")]);
+
+        assert_refused(&refusal, "several arguments");
+        assert_eq!(refusal.stderr, run_with(vec![os("--help")]).stderr);
+    }
+
+    #[test]
+    fn runner_the_refusal_is_one_constant_line_that_never_echoes_an_argument() {
+        let secrets = ["token-7f3a91", "/home/someone/private.json", "-x=hunter2"];
+        let reference = run_with(vec![os("--help")]).stderr;
+
+        for secret in secrets {
+            let refusal = run_with(vec![os(secret)]);
+            assert_refused(&refusal, secret);
+            let text = String::from_utf8(refusal.stderr.clone()).expect("text");
+            assert!(!text.contains(secret), "{secret} was echoed: {text}");
+            // The same bytes whatever the argument was.
+            assert_eq!(refusal.stderr, reference, "{secret}");
+        }
+    }
+
+    #[test]
+    fn runner_no_arguments_runs_the_tool_as_before() {
+        let (request, result) = one_bar();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+        let code = run_with_args(
+            Vec::<OsString>::new(),
+            request.as_bytes(),
+            &mut stdout,
+            &mut stderr,
+            answer_encoded,
+        );
+
+        assert_eq!(code, EXIT_OK);
+        let mut expected = encode_result(&result).into_bytes();
+        expected.push(b'\n');
+        assert_eq!(stdout, expected);
+        assert!(stderr.is_empty());
+    }
+
+    #[test]
+    fn runner_a_refusal_with_a_failing_stderr_writer_exits_1_and_writes_nothing_else() {
+        // RD1: the refusal is reported like every other request failure.
+        let reads = Rc::new(Cell::new(0));
+        let reader = CountingReader {
+            reads: Rc::clone(&reads),
+        };
+        let mut stdout = Vec::new();
+        let mut stderr = RoomFor {
+            room: 0,
+            written: Vec::new(),
+        };
+
+        let code = run_with_args(
+            vec![os("--help")],
+            reader,
+            &mut stdout,
+            &mut stderr,
+            answer_encoded,
+        );
+
+        assert_eq!(code, EXIT_INTERNAL_FAILURE);
+        assert!(stdout.is_empty());
+        assert!(stderr.written.is_empty());
+        assert_eq!(reads.get(), 0, "the input was read");
     }
 }
