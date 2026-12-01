@@ -4,11 +4,11 @@
 # Runs, in order: 0 environment, 1 format, 2 lint, 2b lint with the engine's
 # force-wide feature, 3 build (with the shipped-build marker checks), 3b
 # dependency confinement, 3c test-data size and presence, 4 tests, 4b the engine
-# suite with force-wide, 5 coverage. It stops at the first failure, prints the
-# name of the failed step and exits non-zero. Each step's wall-clock time is
-# printed when it ends, and a table of the times and the total at the end (or at
-# the failure), so a slow step can be named (the aim is about five minutes; a
-# slow step is reported, never dropped).
+# suite with force-wide, 4c the cross-surface matrix, 5 coverage. It stops at the
+# first failure, prints the name of the failed step and exits non-zero. Each
+# step's wall-clock time is printed when it ends, and a table of the times and the
+# total at the end (or at the failure), so a slow step can be named (the aim is
+# about five minutes; a slow step is reported, never dropped).
 #
 # From U2: the engine's `force-wide` feature (a test-and-measurement harness that
 # tries the wide arithmetic path first) is linted and tested as separate steps,
@@ -31,6 +31,17 @@
 # also checks that the shipped command line build holds only the `timetravel`
 # program (the stderr helper is a test target) and that the viewer crate has no
 # default feature.
+#
+# From U4, step 4c runs the cross-surface matrix on demand-only tests (marked
+# #[ignore], so steps 4 and 5 never run them): the 821-request matrix on the
+# library, the real program and the compiled bridge, the command line half of the
+# 24,000/24,001 check, and the engine crate's half (the library against the
+# independent reference model). Two named cargo commands, never `--ignored` for the
+# whole workspace (that would also run the fixture-writing tests). Each command's
+# output is captured and printed, and must hold exactly one `test result:` line
+# reading `ok. <declared count> passed; 0 failed`; a declared count of zero, a
+# renamed test or a filter that matches nothing fails the step. Step 4c has its
+# own timer. The same two commands are in the README for on-demand runs.
 #
 # Usage: scripts/check.sh
 set -u
@@ -617,6 +628,62 @@ if [ "$ENABLE_TESTS" -eq 1 ]; then
     cargo test -p timetravel-engine --features force-wide --locked
   }
   run_step 4b "tests (engine, force-wide)" test_force_wide
+
+  # Step 4c: the cross-surface matrix (NFR3.4, NFR3.6, NFR10.10). The tests are
+  # marked #[ignore] so that step 4 and the coverage run never run them; this
+  # step runs them by name, one test target at a time, never `--ignored` for the
+  # whole workspace (which would also run the fixture-writing tests).
+  #
+  # The number of tests each command must pass is declared here, beside the
+  # command. Cargo prints `ok. 0 passed ... filtered out` and exits 0 when a
+  # filter matches nothing, so the count is what makes a renamed test, a wrong
+  # filter or an empty run fail the step.
+  MATRIX_TEST_COUNT=7          # the tests in crates/timetravel-cli/tests/matrix.rs
+  MODEL_HALF_TEST="model_agrees_on_divisions_24000_and_24001"
+  MODEL_HALF_TEST_COUNT=1      # that one test, selected with --exact
+
+  # run_counted <label> <declared count> <cargo test arguments...>
+  # Runs cargo test, prints its whole output, and requires cargo's success, exactly
+  # one `test result:` line, and that line to read `ok. <count> passed; 0 failed`.
+  run_counted() {
+    counted_label="$1"; counted_declared="$2"; shift 2
+    case "$counted_declared" in
+      ''|*[!0-9]*|0*)
+        echo "check: $counted_label: the declared test count '$counted_declared' must be a positive whole number (a count of zero would let an empty run pass)." >&2
+        return 1 ;;
+    esac
+    counted_started=$SECONDS
+    echo "  $counted_label: cargo test $* (declared count $counted_declared)"
+    counted_output="$(cargo test "$@" 2>&1)"
+    counted_status=$?
+    printf '%s\n' "$counted_output"
+    if [ "$counted_status" -ne 0 ]; then
+      echo "check: $counted_label failed: cargo test $* exited with status $counted_status." >&2
+      return 1
+    fi
+    result_lines="$(printf '%s\n' "$counted_output" | grep '^test result:' || true)"
+    result_count="$(printf '%s' "$result_lines" | grep -c . || true)"
+    if [ "$result_count" -ne 1 ]; then
+      echo "check: $counted_label: expected exactly one 'test result:' line from cargo test $*, found $result_count." >&2
+      return 1
+    fi
+    case "$result_lines" in
+      "test result: ok. $counted_declared passed; 0 failed;"*) ;;
+      *)
+        echo "check: $counted_label: expected 'test result: ok. $counted_declared passed; 0 failed' from cargo test $*, got:" >&2
+        echo "  $result_lines" >&2
+        return 1 ;;
+    esac
+    echo "  [$counted_label: $counted_declared passed, took $(format_time $((SECONDS - counted_started)))]"
+  }
+
+  cross_surface_matrix() {
+    run_counted "matrix (library, program, bridge; CLI half of 24,000/24,001)" "$MATRIX_TEST_COUNT" \
+      -p timetravel-cli --test matrix --locked -- --ignored || return 1
+    run_counted "model half of 24,000/24,001" "$MODEL_HALF_TEST_COUNT" \
+      -p timetravel-engine --test reference_model --locked -- --ignored --exact "$MODEL_HALF_TEST" || return 1
+  }
+  run_step 4c "cross-surface matrix" cross_surface_matrix
 else
   skip_step 4 "tests" "switched on at B1 checkpoint 2, when the first engine tests exist"
 fi

@@ -21,9 +21,7 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::Write;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::PathBuf;
 use std::sync::OnceLock;
 
 use timetravel_bridge::handle_request;
@@ -33,6 +31,11 @@ use timetravel_contract::{
     encode_result, limits,
 };
 use timetravel_engine::api::answer_encoded;
+
+// The process runner with its bounded wait, the Node runner and the difference
+// reporter are shared with `process.rs` and `matrix.rs`.
+mod support;
+use support::workspace_root;
 
 // ---- the cases ------------------------------------------------------------
 
@@ -49,10 +52,6 @@ impl Case {
     fn text(&self) -> Option<&str> {
         std::str::from_utf8(&self.bytes).ok()
     }
-}
-
-fn workspace_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
 fn json_files(folder: &str) -> Vec<PathBuf> {
@@ -187,46 +186,19 @@ fn find(cases: &[Case], name: &str) -> Case {
 // ---- the surfaces ---------------------------------------------------------
 
 fn library(case: &Case) -> String {
-    encode_outcome(&answer_encoded(&case.bytes))
+    support::library_text(&case.bytes)
 }
 
-/// The real `timetravel` program. Returns the one outcome line with its stream
-/// choice and exit code checked and then normalised away.
+/// The real `timetravel` program, a fresh process within the shared bound.
+/// Returns the one outcome line with its stream choice and exit code checked
+/// (a result is exit 0 on standard output; every error here is a request
+/// failure, exit 2, on standard error; BR5.2) and then normalised away.
 fn command_line(case: &Case) -> String {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_timetravel"))
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .expect("the timetravel program starts");
-    let mut stdin = child.stdin.take().expect("a piped standard input");
-    let bytes = case.bytes.clone();
-    let feeder = std::thread::spawn(move || {
-        // The tool may stop reading at the cap and close its end: not an error.
-        let _ = stdin.write_all(&bytes);
-    });
-    let output = child.wait_with_output().expect("the program finishes");
-    feeder.join().expect("the feeder thread");
-
-    let stdout = String::from_utf8(output.stdout).expect("text on standard output");
-    let stderr = String::from_utf8(output.stderr).expect("text on standard error");
-    let code = output.status.code();
     let name = &case.name;
-    let (line, stream_was_stdout) = match (stdout.is_empty(), stderr.is_empty()) {
-        (false, true) => (stdout, true),
-        (true, false) => (stderr, false),
-        _ => panic!(
-            "{name}: exactly one stream must hold the outcome (stdout {stdout:?}, stderr {stderr:?})"
-        ),
-    };
-    // A result is exit 0 on standard output; every error here is a request
-    // failure, exit 2, on standard error (BR5.2).
-    assert_eq!(code, Some(if stream_was_stdout { 0 } else { 2 }), "{name}");
-    let text = line
-        .strip_suffix('\n')
-        .unwrap_or_else(|| panic!("{name}: the line is not newline-terminated"));
-    assert!(!text.contains('\n'), "{name}: more than one line");
-    text.to_owned()
+    support::run_program(&case.bytes)
+        .and_then(|run| run.outcome_line())
+        .unwrap_or_else(|message| panic!("{name}: {message}"))
+        .text
 }
 
 fn bridge_text_entry(case: &Case) -> Option<String> {
@@ -247,184 +219,24 @@ struct NodeRun {
 
 static NODE_RUN: OnceLock<Result<NodeRun, String>> = OnceLock::new();
 
-/// The version `scripts/tool-versions.env` records, the one source of truth.
-fn recorded(key: &str) -> String {
-    let text = fs::read_to_string(workspace_root().join("scripts/tool-versions.env"))
-        .expect("scripts/tool-versions.env");
-    text.lines()
-        .find_map(|line| line.strip_prefix(&format!("{key}=")))
-        .map(|value| value.trim().trim_matches('"').to_owned())
-        .unwrap_or_else(|| panic!("{key} is not recorded in scripts/tool-versions.env"))
-}
-
-/// A command run from the workspace root with the coverage and build flags of
-/// an outer `cargo llvm-cov` or `cargo test` removed, so the WebAssembly build
-/// is a plain one.
-fn clean_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
-    let mut command = Command::new(program);
-    command.current_dir(workspace_root());
-    for (key, _) in std::env::vars() {
-        let drop = key.starts_with("CARGO_LLVM_COV")
-            || matches!(
-                key.as_str(),
-                "RUSTFLAGS"
-                    | "CARGO_ENCODED_RUSTFLAGS"
-                    | "RUSTDOCFLAGS"
-                    | "RUSTC_WRAPPER"
-                    | "RUSTC_WORKSPACE_WRAPPER"
-                    | "CARGO_TARGET_DIR"
-                    | "CARGO_BUILD_TARGET"
-                    | "CARGO_BUILD_TARGET_DIR"
-                    | "CARGO_BUILD_RUSTFLAGS"
-                    | "CARGO_INCREMENTAL"
-                    | "LLVM_PROFILE_FILE"
-            );
-        if drop {
-            command.env_remove(key);
-        }
-    }
-    command
-}
-
-/// [`clean_command`] with arguments.
-fn clean_command_with(program: &str, args: &[&str]) -> Command {
-    let mut command = clean_command(program);
-    command.args(args);
-    command
-}
-
-/// Runs a tool and returns its standard output, or the failure with `fix`.
-fn tool_output(mut command: Command, what: &str, fix: &str) -> Result<String, String> {
-    let output = command
-        .output()
-        .map_err(|error| format!("{what} could not be started ({error}). {fix}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let tail: String = stderr
-            .lines()
-            .rev()
-            .take(25)
-            .collect::<Vec<_>>()
-            .into_iter()
-            .rev()
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(format!("{what} failed ({}). {fix}\n{tail}", output.status));
-    }
-    Ok(String::from_utf8_lossy(&output.stdout).into_owned())
-}
-
+/// Runs every text case through the compiled bridge in one Node batch (the
+/// shared runner builds the bridge once and bounds the run).
 fn node_run() -> Result<NodeRun, String> {
-    let setup = "Run scripts/setup-tools.sh --through 3 (needs the network).";
-
-    // The tools are required, never skipped.
-    tool_output(
-        clean_command_with("node", &["--version"]),
-        "Node",
-        "Node is the required local WebAssembly test runner; install it (nodejs.org).",
-    )?;
-    let wasm_bindgen = tool_output(
-        clean_command_with("wasm-bindgen", &["--version"]),
-        "wasm-bindgen",
-        setup,
-    )?;
-    let wanted = format!("wasm-bindgen {}", recorded("WASM_BINDGEN_VERSION"));
-    if wasm_bindgen.trim() != wanted {
-        return Err(format!(
-            "wasm-bindgen is '{}', expected '{wanted}'. {setup}",
-            wasm_bindgen.trim()
-        ));
-    }
-
-    let work = workspace_root().join("target/agreement");
-    let target_dir = work.join("wasm-target");
-    let package_dir = work.join("node-package");
-    let cases_dir = work.join("node-cases");
-    for dir in [&package_dir, &cases_dir] {
-        fs::create_dir_all(dir).map_err(|error| format!("{}: {error}", dir.display()))?;
-    }
-
-    // 1. Build the bridge for WebAssembly, in a folder of its own.
-    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
-    let mut build = clean_command(cargo);
-    build
-        .args([
-            "build",
-            "-p",
-            "timetravel-bridge",
-            "--target",
-            "wasm32-unknown-unknown",
-            "--locked",
-        ])
-        .arg("--target-dir")
-        .arg(&target_dir);
-    tool_output(build, "The WebAssembly build of timetravel-bridge", setup)?;
-    let module = target_dir.join("wasm32-unknown-unknown/debug/timetravel_bridge.wasm");
-
-    // 2. Generate the Node package from it.
-    let mut bindgen = clean_command("wasm-bindgen");
-    bindgen
-        .args([
-            "--target",
-            "nodejs",
-            "--out-name",
-            "timetravel_bridge",
-            "--out-dir",
-        ])
-        .arg(&package_dir)
-        .arg(&module);
-    tool_output(bindgen, "wasm-bindgen", setup)?;
-
-    // 3. Write every text case to a file and let Node answer each one.
     let cases: Vec<Case> = all_cases()
         .into_iter()
         .filter(|case| case.text().is_some())
         .collect();
-    for (index, case) in cases.iter().enumerate() {
-        let file = cases_dir.join(format!("{index}.txt"));
-        fs::write(&file, &case.bytes).map_err(|error| format!("{}: {error}", file.display()))?;
-    }
-    let mut run = clean_command("node");
-    run.arg(workspace_root().join("scripts/wasm-agreement.mjs"))
-        .arg(&package_dir)
-        .arg(&cases_dir)
-        .arg(cases.len().to_string());
-    let report = tool_output(
-        run,
-        "The Node run of the compiled bridge",
-        "See scripts/wasm-agreement.mjs.",
-    )?;
-
-    let mut lines = report.lines();
-    let header = lines.next().ok_or("Node printed nothing")?;
-    let fields: Vec<&str> = header.split('\t').collect();
-    let [tag, size, kind] = fields[..] else {
-        return Err(format!("unexpected header from Node: {header}"));
-    };
-    if tag != "module" || kind != "function" {
-        return Err(format!("unexpected header from Node: {header}"));
-    }
-    let wasm_bytes: usize = size
-        .parse()
-        .map_err(|_| format!("bad module size in {header}"))?;
+    let inputs: Vec<Vec<u8>> = cases.iter().map(|case| case.bytes.clone()).collect();
+    let batch = support::run_node("node-cases", &inputs, false)?;
 
     let mut outputs = HashMap::new();
-    for line in lines {
-        let (index, document) = line
-            .split_once('\t')
-            .ok_or_else(|| format!("bad line from Node: {line}"))?;
-        let index: usize = index
-            .parse()
-            .map_err(|_| format!("bad case number in: {line}"))?;
-        let case = cases
-            .get(index)
-            .ok_or_else(|| format!("Node answered unknown case {index}"))?;
-        outputs.insert(case.name.clone(), document.to_owned());
+    for (index, case) in cases.iter().enumerate() {
+        outputs.insert(case.name.clone(), batch.answer(index)?);
     }
     Ok(NodeRun {
         answered: outputs.len(),
         outputs,
-        wasm_bytes,
+        wasm_bytes: batch.wasm_bytes,
     })
 }
 
@@ -470,25 +282,140 @@ fn agreement_one_bar_request_is_identical_on_every_surface() {
     assert_eq!(command_line(&case), command_line(&case));
 }
 
+/// The four examples U1 recorded, by case name. They stay pinned by name here
+/// and by digest in the engine's `compat.rs`.
+const U1_GRID_CASES: [&str; 4] = [
+    "grid/one-bar-divisions-5-6",
+    "grid/one-bar-divisions-5-6-nearest",
+    "grid/two-bar-divisions-2-6",
+    "grid/two-bar-divisions-2-6-nearest",
+];
+
+/// The twelve recorded examples U4 adds beside them (BR1.2), by case name.
+const RECORDED_GRID_CASES: [&str; 12] = [
+    "grid/adjacent-128-bpm-bar-1",
+    "grid/adjacent-128-bpm-bar-1-nearest",
+    "grid/adjacent-128-bpm-bar-2",
+    "grid/adjacent-128-bpm-bar-2-nearest",
+    "grid/bar-5-alone",
+    "grid/bars-5-to-8",
+    "grid/fractional-tempo-133-3",
+    "grid/meter-3-4-divisions-2-3",
+    "grid/meter-7-8-2-2-3-divisions-2-3",
+    "grid/one-bar-no-divisions",
+    "grid/one-seventh-of-a-beat-and-nearest",
+    "grid/six-eight-3-3-dotted-quarter",
+];
+
 #[test]
 fn agreement_two_bar_and_nearest_fixtures_are_identical_on_every_surface() {
+    // The four U1 files, by name; the recorded set has its own test below.
     let cases = grid_cases();
-    assert_eq!(cases.len(), 4);
-    for case in &cases {
+    for name in U1_GRID_CASES {
+        assert_agreement(&find(&cases, name));
+    }
+}
+
+#[test]
+fn agreement_every_recorded_example_is_identical_on_every_surface_and_equals_its_record() {
+    let others: Vec<Case> = grid_cases()
+        .into_iter()
+        .filter(|case| !U1_GRID_CASES.contains(&case.name.as_str()))
+        .collect();
+    let mut names: Vec<&str> = others.iter().map(|case| case.name.as_str()).collect();
+    names.sort_unstable();
+    assert_eq!(
+        names, RECORDED_GRID_CASES,
+        "fixtures/grid/ beside the four U1 files"
+    );
+    // `assert_agreement` requires the library's answer to equal the record's
+    // `expected` (a grid case's expected text is the record's), and the real
+    // program, the bridge's text entry and the compiled bridge to equal it too.
+    for case in &others {
         assert_agreement(case);
+    }
+}
+
+/// The two-step proof of one raw-input case (rule BR4.2). Step one: the
+/// library's answer to the input is exactly the case's committed `expected`
+/// error, as a value and as text, so a case cannot drift into another error
+/// unnoticed. Step two: every other surface that can take the input gives that
+/// same text: the real program (a request failure is exit 2 with the one line
+/// on standard error and nothing on standard output) and, for text, the bridge's
+/// text entry and the compiled bridge in Node.
+fn prove_raw_case(case: &Case, committed: &ContractError) {
+    let name = &case.name;
+    let committed_text = encode_error(committed);
+    assert_eq!(case.expected, committed_text, "{name}: the case's text");
+
+    // Step one.
+    let answer = answer_encoded(&case.bytes);
+    match &answer {
+        Err(error) => assert_eq!(
+            error, committed,
+            "{name}: the library's error is not the committed expected error"
+        ),
+        Ok(_) => panic!("{name}: the library answered a result; the case expects an error"),
+    }
+    assert_eq!(
+        encode_outcome(&answer),
+        committed_text,
+        "{name}: the library's text is not the committed expected error"
+    );
+
+    // Step two: the real program.
+    let run =
+        support::run_program(&case.bytes).unwrap_or_else(|message| panic!("{name}: {message}"));
+    assert_eq!(run.code, Some(2), "{name}: exit code ({})", run.describe());
+    assert!(
+        run.stdout.is_empty(),
+        "{name}: standard output must be empty ({})",
+        run.describe()
+    );
+    let outcome = run
+        .outcome_line()
+        .unwrap_or_else(|message| panic!("{name}: {message}"));
+    assert!(
+        !outcome.on_stdout,
+        "{name}: an error goes to standard error"
+    );
+    assert_eq!(outcome.text, committed_text, "{name}: timetravel program");
+
+    // Step two: the bridge, which takes text only.
+    if let Some(text) = bridge_text_entry(case) {
+        assert_eq!(text, committed_text, "{name}: bridge text entry");
+        assert_eq!(
+            node().outputs.get(name),
+            Some(&committed_text),
+            "{name}: compiled bridge in Node"
+        );
     }
 }
 
 #[test]
 fn agreement_every_raw_input_case_is_identical_on_every_surface_that_takes_it() {
-    let cases = raw_cases();
-    assert!(cases.len() >= 16, "{} raw cases", cases.len());
+    let paths = json_files("raw");
+    // The 19 raw cases of U1 to U3 and the ten U4 adds for the rules and limits
+    // none of them reached (BR4.1; the completeness test names the pairs).
+    assert!(paths.len() >= 29, "{} raw cases", paths.len());
     let mut bytes_only = 0;
-    for case in &cases {
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let raw = parse_raw_input_case(&text).expect("a raw-input case");
+        let case = Case {
+            name: format!("raw/{}", raw.name),
+            bytes: raw.input.to_bytes(),
+            expected: encode_error(&raw.expected),
+        };
+        assert_eq!(
+            path.file_stem().and_then(|stem| stem.to_str()),
+            Some(raw.name.as_str()),
+            "the file is named after its case"
+        );
         if case.text().is_none() {
             bytes_only += 1;
         }
-        assert_agreement(case);
+        prove_raw_case(&case, &raw.expected);
     }
     // Exactly one case (invalid UTF-8) cannot reach the text-only bridge.
     assert_eq!(bytes_only, 1);

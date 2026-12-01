@@ -1,0 +1,7 @@
+{
+  "name": "meter-numerator-33",
+  "description": "A meter numerator outside 1 to 32: 33 (invalid-field, rule allowed-range). The beat grouping is left at 1+1+1+1; the numerator is checked before the grouping sum.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":33,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "meter.numerator", "rule": "allowed-range",
+                "message": "Meter numerator must be from 1 to 32." }
+}

@@ -27,7 +27,20 @@ Installs the pinned Rust toolchain (1.93.1, with `rustfmt`, `clippy`, `llvm-tool
 scripts/check.sh
 ```
 
-Runs, in order, and stops at the first failure naming the step: 0 environment, 1 format, 2 lint (clippy warnings are errors), 2b the same lint for the engine with its `force-wide` test feature, 3 build (including the viewer; it also checks that the shipped viewer has no draw-count attribute and no test-only module, that the shipped command line build holds only the `timetravel` program, and that no shipped build contains the `force-wide` marker while a control build does), 3b dependency confinement (the big-integer crate is named only in the engine's exact-arithmetic file), 3c committed test-data size (at most 2,000,000 bytes) and presence, 4 tests (including the library, command line and WebAssembly agreement check, and `scripts/wasm-guard-check.sh`, which runs the viewer's bridge guard in Node against a real WebAssembly trap and real failed starts), 4b the engine tests with `force-wide`, and 5 line coverage (at least 80% on the engine, `EngineApi`, the shared contract and the decoder). It prints each step's time and the total. It needs no network once the tools and crates are installed.
+Runs, in order, and stops at the first failure naming the step: 0 environment, 1 format, 2 lint (clippy warnings are errors), 2b the same lint for the engine with its `force-wide` test feature, 3 build (including the viewer; it also checks that the shipped viewer has no draw-count attribute and no test-only module, that the shipped command line build holds only the `timetravel` program, and that no shipped build contains the `force-wide` marker while a control build does), 3b dependency confinement (the big-integer crate is named only in the engine's exact-arithmetic file), 3c committed test-data size (at most 2,000,000 bytes) and presence, 4 tests (including the library, command line and WebAssembly agreement check, and `scripts/wasm-guard-check.sh`, which runs the viewer's bridge guard in Node against a real WebAssembly trap and real failed starts), 4b the engine tests with `force-wide`, 4c the cross-surface matrix (the 821-request matrix on the library, the real `timetravel` program and the compiled bridge, and the 24,000/24,001 check against the independent reference model; its time is printed separately), and 5 line coverage (at least 80% on the engine, `EngineApi`, the shared contract and the decoder). It prints each step's time and the total. It needs no network once the tools and crates are installed.
+
+Step 4c runs two on-demand commands, which can also be run on their own (they are `#[ignore]`d, so `cargo test --workspace` does not run them; never add `--ignored` for the whole workspace, which would also run the fixture-writing tests):
+
+```bash
+cargo test -p timetravel-cli --test matrix --locked -- --ignored
+cargo test -p timetravel-engine --test reference_model --locked -- --ignored --exact model_agrees_on_divisions_24000_and_24001
+```
+
+The recorded examples in `fixtures/grid/` (the four from U1 and twelve added in U4, each at most 60,000 bytes, with the request and its expected result) are written by the independent reference model, and an ordinary test fails if a committed file differs from what the model writes. To regenerate the added files on purpose (the four U1 files are never rewritten):
+
+```bash
+cargo test -p timetravel-engine --test reference_model -- --ignored --exact regenerate_recorded_examples
+```
 
 > `scripts/check.sh` is not yet the registered verification command: that happens only when the project owner approves it at the end of Bolt 1.
 
@@ -92,7 +105,7 @@ Every request that U1 answered gets the same answer from U2. `fixtures/compat/` 
 | `crates/timetravel-bridge` | The WebAssembly text entry (its own module) |
 | `crates/timetravel-viewer-core`, `crates/timetravel-viewer` | The viewer's logic (plain Rust, tested natively) and its Leptos interface on Canvas 2D; `bridge-loader.js` and `bridge-loader-core.js` load the bridge module; `src/guard_check.rs` is a test-only example target (never shipped) |
 | `crates/timetravel-measure` | The native timing program (cases a to g), `cli_measure` (the real `timetravel` executable, end to end) and `compat_observe`, the program that recorded U1's answers |
-| `fixtures/` | Grid fixtures and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix) |
+| `fixtures/` | Grid fixtures (the recorded examples) and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix, and the request of the 24,000/24,001 check) |
 | `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts |
 | `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the frame-rate script and the browser checks |
 | `docs/checkpoints/` | The short evidence summary of each Bolt |

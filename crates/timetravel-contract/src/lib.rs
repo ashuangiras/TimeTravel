@@ -25,6 +25,7 @@ mod encode;
 mod error;
 mod messages;
 mod number;
+mod recorded;
 mod request;
 mod result;
 mod scan;
@@ -39,6 +40,7 @@ pub use encode::{
 };
 pub use error::{ContractError, ErrorBody, ErrorCode, Limit};
 pub use number::WholeNumber;
+pub use recorded::{RecordedExample, RecordedSet, RecordedSetError, RecordedSetErrorKind};
 pub use request::{GridRequest, Meter, Tempo};
 pub use result::{
     Bar, BeatSpan, BoundaryPoint, Fraction, FramePosition, GridResult, MusicalCoordinate, Outcome,

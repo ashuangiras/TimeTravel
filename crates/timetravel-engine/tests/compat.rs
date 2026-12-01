@@ -32,7 +32,10 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use timetravel_contract::{ContractError, ErrorCode, GridResult, encode_outcome};
+use timetravel_contract::fixtures::parse_grid_fixture;
+use timetravel_contract::{
+    ContractError, ErrorCode, GridResult, Outcome, decode_request, encode_outcome,
+};
 use timetravel_engine::api::answer_encoded;
 
 use compat_sha256::sha256_hex;
@@ -389,23 +392,47 @@ fn compat_the_four_success_fixtures_are_frozen_by_their_digests() {
             .unwrap_or_else(|| panic!("no group for {path}"));
         assert_eq!(group.fixture_sha256, digest, "{path}");
     }
-    // Nothing else sits in the success folder.
-    let mut on_disk: Vec<String> = fs::read_dir(root().join("fixtures/grid"))
-        .expect("the folder")
-        .map(|e| {
-            e.expect("an entry")
-                .file_name()
-                .to_string_lossy()
-                .into_owned()
-        })
-        .collect();
-    on_disk.sort();
-    let mut listed: Vec<String> = lines
+    // The folder holds the four frozen files and nothing but recorded examples
+    // beside them (BR1.1): every other file is a C4 grid fixture whose name is
+    // its file name, whose request decodes and whose expectation is a result.
+    // The recorded set itself is pinned by the model's regeneration check in
+    // `reference_model.rs`; here only the four are frozen by digest.
+    let listed: Vec<String> = lines
         .iter()
         .map(|l| l.rsplit('/').next().expect("a path").to_owned())
         .collect();
-    listed.sort();
-    assert_eq!(on_disk, listed);
+    assert_eq!(listed.len(), 4, "{listed:?}");
+    let mut names_seen: Vec<String> = Vec::new();
+    for entry in fs::read_dir(root().join("fixtures/grid")).expect("the folder") {
+        let file_name = entry
+            .expect("an entry")
+            .file_name()
+            .to_string_lossy()
+            .into_owned();
+        if listed.contains(&file_name) {
+            continue;
+        }
+        let stem = file_name.strip_suffix(".json").unwrap_or_else(|| {
+            panic!("{file_name}: only recorded examples (.json) may sit beside the four")
+        });
+        let fixture = parse_grid_fixture(&read(&format!("fixtures/grid/{file_name}")))
+            .unwrap_or_else(|e| panic!("{file_name} is not a recorded example: {e:?}"));
+        assert_eq!(
+            fixture.name, stem,
+            "{file_name}: the file name is the example name"
+        );
+        decode_request(fixture.request.as_bytes())
+            .unwrap_or_else(|e| panic!("{file_name}: the request does not decode: {e:?}"));
+        assert!(
+            matches!(fixture.expected, Outcome::GridResult(_)),
+            "{file_name}: a recorded example expects a result"
+        );
+        assert!(
+            !names_seen.contains(&fixture.name),
+            "{file_name}: a duplicate example name"
+        );
+        names_seen.push(fixture.name);
+    }
 }
 
 #[test]

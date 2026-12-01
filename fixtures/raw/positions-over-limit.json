@@ -1,0 +1,9 @@
+{
+  "name": "positions-over-limit",
+  "description": "A small request whose result would hold 240,000 positions: 10,000 bars of 4/4 at 48 kHz with division 6 (4 spans x 6 positions x 10,000 bars), above the limit of 200,000 (limit-exceeded, positions, with a suggestion and no field). The same request with division 5 gives exactly 200,000 and is accepted.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":10000,\"divisions\":[6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "limit-exceeded",
+                "limit": { "name": "positions", "value": "200000" },
+                "message": "This request would produce more than 200000 positions.",
+                "suggestion": "Use a narrower range, fewer subdivision rows or a coarser division." }
+}

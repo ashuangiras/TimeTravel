@@ -1,7 +1,8 @@
 // Runs the COMPILED WebAssembly bridge in Node for the cross-surface agreement
-// check (BR5.4). Started by crates/timetravel-cli/tests/agreement.rs:
+// check (BR5.4). Started by crates/timetravel-cli/tests/agreement.rs and, for
+// the matrix, tests/matrix.rs (through tests/support/mod.rs):
 //
-//   node scripts/wasm-agreement.mjs <package-dir> <cases-dir> <case-count>
+//   node scripts/wasm-agreement.mjs <package-dir> <cases-dir> <case-count> [<answers-dir>]
 //
 // <package-dir> holds the Node package that `wasm-bindgen --target nodejs`
 // generated from timetravel_bridge.wasm. <cases-dir> holds one request text per
@@ -14,9 +15,18 @@
 // Outcome documents are compact JSON and never hold a raw newline or tab, so
 // the lines are unambiguous. Any problem exits non-zero with a message on
 // standard error; nothing is skipped quietly.
+//
+// With the optional fourth argument, <answers-dir>, each outcome document is
+// written to <answers-dir>/<case number>.txt instead and the line for a case is
+//
+//   <case number> <TAB> <byte length of the document in UTF-8>
+//
+// so a very large answer (the matrix's answers are about 160 MB, one of them
+// about 25 MB) never crosses standard output and the caller reads one file at a
+// time. Without the argument the script is unchanged.
 
 import { createRequire } from "node:module";
-import { readFileSync, statSync } from "node:fs";
+import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 
 function fail(message) {
@@ -24,13 +34,21 @@ function fail(message) {
   process.exit(1);
 }
 
-const [packageDir, casesDir, countText] = process.argv.slice(2);
+const [packageDir, casesDir, countText, answersDir] = process.argv.slice(2);
 if (!packageDir || !casesDir || !countText) {
-  fail("usage: node scripts/wasm-agreement.mjs <package-dir> <cases-dir> <case-count>");
+  fail(
+    "usage: node scripts/wasm-agreement.mjs <package-dir> <cases-dir> <case-count> [<answers-dir>]",
+  );
 }
 const count = Number.parseInt(countText, 10);
 if (!Number.isInteger(count) || count < 1) {
   fail(`the case count must be a positive whole number, not ${countText}`);
+}
+if (answersDir !== undefined) {
+  if (answersDir === "") {
+    fail("the answers directory must not be empty");
+  }
+  mkdirSync(answersDir, { recursive: true });
 }
 
 // The generated glue is CommonJS and instantiates the module on load.
@@ -50,7 +68,12 @@ for (let index = 0; index < count; index += 1) {
   if (typeof document !== "string" || /[\n\t]/.test(document)) {
     fail(`case ${index}: the outcome is not one compact line of text`);
   }
-  lines.push(`${index}\t${document}`);
+  if (answersDir === undefined) {
+    lines.push(`${index}\t${document}`);
+  } else {
+    writeFileSync(join(answersDir, `${index}.txt`), document, "utf8");
+    lines.push(`${index}\t${Buffer.byteLength(document, "utf8")}`);
+  }
 }
 
 process.stdout.write(`${lines.join("\n")}\n`);

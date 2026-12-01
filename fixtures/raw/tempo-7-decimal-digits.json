@@ -1,0 +1,8 @@
+{
+  "name": "tempo-7-decimal-digits",
+  "description": "A tempo with 7 digits after the decimal point, one beyond the limit of 6 (limit-exceeded, tempo-decimal-digits). The value is not zero, so no other rule applies first.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120.1234567\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "limit-exceeded", "field": "tempo.value",
+                "limit": { "name": "tempo-decimal-digits", "value": "6" },
+                "message": "Tempo has more than 6 digits after the decimal point." }
+}

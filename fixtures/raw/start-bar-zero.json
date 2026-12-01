@@ -1,0 +1,7 @@
+{
+  "name": "start-bar-zero",
+  "description": "A whole number below 1 where 1 or more is required: startBar 0 (invalid-field, rule positive-whole-number). Below a field's minimum is invalid-field; only a value above a limit is limit-exceeded.",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":0,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "startBar", "rule": "positive-whole-number",
+                "message": "Start bar must be a whole number of 1 or more." }
+}

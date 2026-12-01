@@ -1,0 +1,40 @@
+{
+  "name": "bar-5-alone",
+  "description": "Bar 5 alone at 120 quarter-note BPM, 4/4 grouped 1+1+1+1 and 48 kHz with divisions 2 and 3: the same bar as inside bars 5 to 8, starting at frame 384,000.",
+  "request": {"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":5,"barCount":1,"divisions":[2,3]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.1",
+    "range": {"startBar":5,"barCount":1,"firstFrame":"384000","endFrameExclusive":"480000","frameCount":"96000"},
+    "bars": [
+      {"bar":5,
+       "start":{"frame":"384000","remainder":{"numerator":"0","denominator":"1"}},
+       "end":{"frame":"480000","remainder":{"numerator":"0","denominator":"1"}},
+       "beatSpans":[
+         {"span":1,"start":{"frame":"384000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"408000","remainder":{"numerator":"0","denominator":"1"}}},
+         {"span":2,"start":{"frame":"408000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"432000","remainder":{"numerator":"0","denominator":"1"}}},
+         {"span":3,"start":{"frame":"432000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"456000","remainder":{"numerator":"0","denominator":"1"}}},
+         {"span":4,"start":{"frame":"456000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"480000","remainder":{"numerator":"0","denominator":"1"}}}
+       ]}
+    ],
+    "positions": [
+      {"coordinate":{"bar":5,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"384000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"8","denominator":"1"},"frames":["384000"],"divisions":[2,3]},
+      {"coordinate":{"bar":5,"span":1,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"392000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"49","denominator":"6"},"frames":["392000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"396000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"33","denominator":"4"},"frames":["396000"],"divisions":[2]},
+      {"coordinate":{"bar":5,"span":1,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"400000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"25","denominator":"3"},"frames":["400000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"408000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"17","denominator":"2"},"frames":["408000"],"divisions":[2,3]},
+      {"coordinate":{"bar":5,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"416000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"26","denominator":"3"},"frames":["416000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"420000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"35","denominator":"4"},"frames":["420000"],"divisions":[2]},
+      {"coordinate":{"bar":5,"span":2,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"424000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"53","denominator":"6"},"frames":["424000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"432000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"1"},"frames":["432000"],"divisions":[2,3]},
+      {"coordinate":{"bar":5,"span":3,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"440000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"55","denominator":"6"},"frames":["440000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"444000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"37","denominator":"4"},"frames":["444000"],"divisions":[2]},
+      {"coordinate":{"bar":5,"span":3,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"448000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"28","denominator":"3"},"frames":["448000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"456000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"19","denominator":"2"},"frames":["456000"],"divisions":[2,3]},
+      {"coordinate":{"bar":5,"span":4,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"464000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"29","denominator":"3"},"frames":["464000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":4,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"468000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"39","denominator":"4"},"frames":["468000"],"divisions":[2]},
+      {"coordinate":{"bar":5,"span":4,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"472000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"59","denominator":"6"},"frames":["472000"],"divisions":[3]}
+    ],
+    "unavailableSpans": []
+  }
+}

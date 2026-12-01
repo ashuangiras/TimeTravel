@@ -1,0 +1,7 @@
+{
+  "name": "missing-bar-count",
+  "description": "A required field is missing: the request has no barCount (invalid-field, rule required, naming the field).",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "barCount", "rule": "required",
+                "message": "The request has no barCount." }
+}

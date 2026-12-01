@@ -1,0 +1,7 @@
+{
+  "name": "grouping-sum-3-in-4-4",
+  "description": "A beat grouping whose parts are each 1 or more but add up to 3 in a 4/4 meter (invalid-field, rule grouping-sum, naming beatGrouping).",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "beatGrouping", "rule": "grouping-sum",
+                "message": "Beat grouping must add up to the meter numerator, 4, with every part 1 or more." }
+}

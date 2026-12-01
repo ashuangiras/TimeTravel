@@ -20,40 +20,24 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use timetravel_contract::fixtures::parse_grid_fixture;
 use timetravel_contract::{
     ContractError, ErrorCode, Outcome, decode_outcome, encode_outcome, limits,
 };
 use timetravel_engine::api::answer_encoded;
 
+// The bounded wait, the process runner, the Node runner and the difference
+// reporter are shared with the cross-surface tests.
+mod support;
+use support::{
+    ProcessRun, describe_difference, kill_and_reap, library_text, line_label, run_bounded,
+    wait_bounded,
+};
+
 /// How long a test waits for the program to end.
 const WAIT_BOUND: Duration = Duration::from_secs(10);
-/// How often the wait looks at the child.
-const POLL: Duration = Duration::from_millis(10);
 
 // ---- the bounded wait ---------------------------------------------------------
-
-/// Waits for `child` to end for at most `bound`. On timeout the child is killed
-/// and reaped, and `None` is returned.
-fn wait_bounded(child: &mut Child, bound: Duration) -> Option<ExitStatus> {
-    let deadline = Instant::now() + bound;
-    loop {
-        if let Some(status) = child.try_wait().expect("polling the child") {
-            return Some(status);
-        }
-        if Instant::now() >= deadline {
-            kill_and_reap(child);
-            return None;
-        }
-        thread::sleep(POLL);
-    }
-}
-
-/// Kills the child (it may have just ended, which is fine) and waits for it, so
-/// no process is left behind.
-fn kill_and_reap(child: &mut Child) {
-    let _ = child.kill();
-    child.wait().expect("reaping the child");
-}
 
 /// The program's exit status, or a failure after the child was killed.
 fn finish(child: &mut Child, what: &str) -> ExitStatus {
@@ -243,4 +227,201 @@ fn process_the_bounded_wait_returns_the_status_of_a_child_that_ends() {
     let status = wait_bounded(&mut child, WAIT_BOUND).expect("the child ends");
 
     assert_eq!(status.code(), Some(0));
+}
+
+// ---- the shared helper's own tests (tests/support/mod.rs) ---------------------------------
+
+/// The one-bar request of the U1 fixture, as the bytes a surface receives.
+fn one_bar_request() -> Vec<u8> {
+    let path = format!(
+        "{}/../../fixtures/grid/one-bar-divisions-5-6.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    let text = std::fs::read_to_string(path).expect("the one-bar fixture");
+    parse_grid_fixture(&text)
+        .expect("a grid fixture")
+        .request
+        .into_bytes()
+}
+
+#[test]
+fn support_run_bounded_kills_and_reaps_a_child_that_never_ends() {
+    let mut command = Command::new("sleep");
+    command.arg("30");
+    let started = Instant::now();
+
+    let outcome = run_bounded(command, None, Duration::from_millis(200));
+
+    let message = outcome.expect_err("the child never ends");
+    assert!(message.contains("did not end within"), "{message}");
+    assert!(message.contains("killed"), "{message}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "the run took {:?}",
+        started.elapsed()
+    );
+}
+
+#[test]
+fn support_run_bounded_drains_a_child_that_fills_both_output_pipes() {
+    // Three megabytes on each stream is far more than a pipe holds (about
+    // 64 KiB): a runner that read one stream after the other would hang here.
+    let mut command = Command::new("sh");
+    command.args([
+        "-c",
+        "head -c 3000000 /dev/zero; head -c 3000000 /dev/zero >&2; exit 3",
+    ]);
+
+    let run = run_bounded(command, None, Duration::from_secs(30)).expect("the child ends");
+
+    assert_eq!(run.code, Some(3));
+    assert_eq!(run.stdout.len(), 3_000_000);
+    assert_eq!(run.stderr.len(), 3_000_000);
+}
+
+#[test]
+fn support_run_bounded_feeds_standard_input_while_the_output_is_drained() {
+    // `cat` copies three megabytes back while they are still being written: it
+    // only ends if input and output move at the same time.
+    let input: Vec<u8> = (0..3_000_000_u32).map(|n| b'a' + (n % 26) as u8).collect();
+
+    let run = run_bounded(
+        Command::new("cat"),
+        Some(input.clone()),
+        Duration::from_secs(30),
+    )
+    .expect("the child ends");
+
+    assert_eq!(run.code, Some(0));
+    assert_eq!(run.stdout, input);
+    assert!(run.stderr.is_empty());
+}
+
+#[test]
+fn support_a_program_outcome_is_classified_by_code_stream_and_line() {
+    let run = |code: Option<i32>, stdout: &str, stderr: &str| ProcessRun {
+        code,
+        stdout: stdout.as_bytes().to_vec(),
+        stderr: stderr.as_bytes().to_vec(),
+    };
+
+    let result = run(Some(0), "{\"a\":1}\n", "")
+        .outcome_line()
+        .expect("a result");
+    assert_eq!(
+        (result.text.as_str(), result.on_stdout),
+        ("{\"a\":1}", true)
+    );
+    let error = run(Some(2), "", "{\"b\":2}\n")
+        .outcome_line()
+        .expect("an error");
+    assert_eq!((error.text.as_str(), error.on_stdout), ("{\"b\":2}", false));
+
+    for (label, bad) in [
+        ("a result with exit code 2", run(Some(2), "{}\n", "")),
+        ("an error with exit code 0", run(Some(0), "", "{}\n")),
+        ("an error with exit code 1", run(Some(1), "", "{}\n")),
+        ("a signal", run(None, "{}\n", "")),
+        ("both streams", run(Some(0), "{}\n", "{}\n")),
+        ("no output", run(Some(0), "", "")),
+        ("no newline", run(Some(0), "{}", "")),
+        ("two lines", run(Some(0), "{}\n{}\n", "")),
+        (
+            "an empty line after the outcome",
+            run(Some(0), "{}\n\n", ""),
+        ),
+    ] {
+        let message = bad.outcome_line().expect_err(label);
+        assert!(
+            message.contains("exit code") || message.contains("newline"),
+            "{label}: {message}"
+        );
+    }
+    // The message says what each stream held, without printing it.
+    let message = run(Some(0), "abc\n", "x").outcome_line().expect_err("both");
+    assert!(message.contains("4 bytes"), "{message}");
+    assert!(message.contains("1 bytes"), "{message}");
+}
+
+#[test]
+fn support_the_reporter_names_the_line_the_section_the_surface_and_the_offset() {
+    let library = library_text(&one_bar_request());
+    assert!(library.len() > 6_000, "{} bytes", library.len());
+
+    // Identical texts are no difference.
+    assert_eq!(
+        describe_difference(
+            &line_label(12, "nfr2-matrix"),
+            "compiled bridge",
+            &library,
+            &library
+        ),
+        None
+    );
+
+    // One byte altered deep inside a result of more than 10,000 bytes.
+    let offset = 5_000;
+    let mut altered = library.clone().into_bytes();
+    altered[offset] = if altered[offset] == b'7' { b'8' } else { b'7' };
+    let altered = String::from_utf8(altered).expect("ASCII");
+    let message = describe_difference(
+        &line_label(12, "nfr2-matrix"),
+        "compiled bridge",
+        &library,
+        &altered,
+    )
+    .expect("a difference");
+    assert!(message.contains("line 12 (nfr2-matrix)"), "{message}");
+    assert!(message.contains("compiled bridge"), "{message}");
+    assert!(
+        message.contains(&format!("byte offset {offset}")),
+        "{message}"
+    );
+    // A short window of both texts, never the whole result.
+    assert!(message.len() < 700, "{} bytes of message", message.len());
+
+    // A text that stops short differs where it stops.
+    let shorter = &library[..300];
+    let message =
+        describe_difference("case", "timetravel program", &library, shorter).expect("a difference");
+    assert!(message.contains("byte offset 300"), "{message}");
+}
+
+#[test]
+fn support_node_without_an_answers_directory_prints_every_answer() {
+    // The three-argument mode of scripts/wasm-agreement.mjs, as agreement.rs
+    // uses it: the answers come back on standard output.
+    let cases = vec![one_bar_request(), b"not json".to_vec()];
+
+    let batch = support::run_node("support-node-inline", &cases, false).expect("Node ran");
+
+    assert_eq!(batch.len(), 2);
+    for (index, case) in cases.iter().enumerate() {
+        assert_eq!(batch.answer(index), Ok(library_text(case)), "case {index}");
+    }
+    assert!(batch.stdout_bytes > 10_000, "{} bytes", batch.stdout_bytes);
+    assert!(batch.wasm_bytes > 10_000);
+    support::remove_node_scratch("support-node-inline");
+}
+
+#[test]
+fn support_node_with_an_answers_directory_writes_files_and_prints_only_lengths() {
+    let cases = vec![one_bar_request(), b"not json".to_vec()];
+
+    let batch = support::run_node("support-node-files", &cases, true).expect("Node ran");
+
+    assert_eq!(batch.len(), 2);
+    // Standard output carried only the module line and one length per case.
+    assert!(batch.stdout_bytes < 200, "{} bytes", batch.stdout_bytes);
+    let (_, answers) = support::node_folders("support-node-files");
+    for (index, case) in cases.iter().enumerate() {
+        let expected = library_text(case);
+        assert_eq!(batch.answer(index), Ok(expected.clone()), "case {index}");
+        let on_disk =
+            std::fs::read_to_string(answers.join(format!("{index}.txt"))).expect("the answer file");
+        assert_eq!(on_disk, expected);
+    }
+    // The scratch is cleared on the next run and can be removed by the caller.
+    support::remove_node_scratch("support-node-files");
+    assert!(!answers.exists());
 }

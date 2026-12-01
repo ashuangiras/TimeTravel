@@ -68,8 +68,10 @@ fn stem(path: &Path) -> String {
 
 #[test]
 fn fixtures_grid_the_four_success_fixtures_are_recorded() {
+    // The four U1 examples are pinned by name here (and by digest in compat.rs);
+    // the twelve U4 adds beside them have their own checks in reference_model.rs.
     let names: BTreeSet<String> = grid_fixtures().into_iter().map(|(_, f)| f.name).collect();
-    let expected: BTreeSet<String> = [
+    let u1: BTreeSet<String> = [
         "one-bar-divisions-5-6",
         "one-bar-divisions-5-6-nearest",
         "two-bar-divisions-2-6",
@@ -78,9 +80,11 @@ fn fixtures_grid_the_four_success_fixtures_are_recorded() {
     .into_iter()
     .map(str::to_owned)
     .collect();
-    assert_eq!(names, expected);
-    // The file name is the stable example name.
-    for (path, fixture) in grid_fixtures() {
+    assert!(u1.is_subset(&names), "missing: {:?}", u1.difference(&names));
+    // The file name is the stable example name, and every name is unique.
+    let all = grid_fixtures();
+    assert_eq!(names.len(), all.len(), "a duplicate example name");
+    for (path, fixture) in all {
         assert_eq!(stem(&path), fixture.name);
         assert!(!fixture.description.is_empty());
     }

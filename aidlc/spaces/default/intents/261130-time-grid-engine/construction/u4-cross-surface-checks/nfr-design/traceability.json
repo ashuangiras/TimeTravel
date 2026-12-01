@@ -1,0 +1,278 @@
+{
+  "stage": "nfr-design",
+  "unit": "u4-cross-surface-checks",
+  "upstream_ids": [
+    "NFR3.1",
+    "NFR3.2",
+    "NFR3.3",
+    "NFR3.4",
+    "NFR3.5",
+    "NFR3.6",
+    "NFR3.7",
+    "NFR3.8",
+    "NFR4.1",
+    "NFR5.1",
+    "NFR6.1",
+    "NFR10.1",
+    "NFR10.2",
+    "NFR10.3",
+    "NFR10.4",
+    "NFR10.5",
+    "NFR10.6",
+    "NFR9.1",
+    "NFR2.1",
+    "NFR2.2",
+    "NFR2.3",
+    "NFR2.4",
+    "NFR2.5",
+    "NFR10.7",
+    "NFR10.8",
+    "NFR10.9",
+    "NFR10.10",
+    "NFR7.2",
+    "NFR10.11",
+    "NFR10.12",
+    "NFR10.13",
+    "NFR1.1",
+    "NFR7.1",
+    "NFR8.2",
+    "NFR8.3",
+    "NFR8.4",
+    "NFR8.5",
+    "NFR8.6",
+    "NFR8.7",
+    "NFR8.8",
+    "NFR8.9",
+    "NFR8.10",
+    "NFR9.2",
+    "NFR9.3",
+    "NFR10.14"
+  ],
+  "coverage": [
+    {
+      "id": "NFR3.1",
+      "status": "OK",
+      "target": "PD9: no engine, decoder, bridge or program path changes; U2 figures stand and are not re-measured"
+    },
+    {
+      "id": "NFR3.2",
+      "status": "OK",
+      "target": "PD9: heavy-case targets and CLI baselines unchanged and not re-measured"
+    },
+    {
+      "id": "NFR3.3",
+      "status": "OK",
+      "target": "PD1, PD2, PD9: hash-map read behind one key derivation, ascending numeric key sort without conversion, timing test read once at the checkpoint"
+    },
+    {
+      "id": "NFR3.4",
+      "status": "OK",
+      "target": "PD3, PD4, PD5, PD6, PD7: two named cargo commands, one process per request, one Node batch, one reused bridge build, step 4c timer"
+    },
+    {
+      "id": "NFR3.5",
+      "status": "OK",
+      "target": "PD5, PD7: first-run measurement of step 4c and the total; slow steps named with proposals, matrix kept whole"
+    },
+    {
+      "id": "NFR3.6",
+      "status": "OK",
+      "target": "PD3 (with the recorded deviation from the own-file wording), PD8, RD4: exact-name ignored test, named test file, small checks stay in steps 4 and 5, per-command counts"
+    },
+    {
+      "id": "NFR3.7",
+      "status": "OK",
+      "target": "SE6, PD4: 60 s and 300 s bounds, concurrent drains, shared helper, bridge answers read one file at a time"
+    },
+    {
+      "id": "NFR3.8",
+      "status": "N/A",
+      "target": "Handoff to every later Bolt: re-measure against the U2 and U3 baselines and the step times"
+    },
+    {
+      "id": "NFR4.1",
+      "status": "N/A",
+      "target": "Handoff to U5, U6 and U8: viewer frame rate; N and the request budget are set in B5"
+    },
+    {
+      "id": "NFR5.1",
+      "status": "N/A",
+      "target": "Handoff to U5, U6 and U8: browser records; Safari, VoiceOver, the three Firefox checks, a real trap in a non-Node engine and normal windows stay unverified"
+    },
+    {
+      "id": "NFR6.1",
+      "status": "N/A",
+      "target": "Handoff to U5 and U6: accessibility checks"
+    },
+    {
+      "id": "NFR10.1",
+      "status": "OK",
+      "target": "SE1, SE2: strict typed reader, no I/O, no panic, tested with damaged and seeded inputs"
+    },
+    {
+      "id": "NFR10.2",
+      "status": "OK",
+      "target": "SE1, SE2: deterministic read-only lookup, no file, environment or clock"
+    },
+    {
+      "id": "NFR10.3",
+      "status": "OK",
+      "target": "SE3: no key for more than 64 supplied division entries, checked before sort and deduplication"
+    },
+    {
+      "id": "NFR10.4",
+      "status": "OK",
+      "target": "RD8: expected document proved equal to the library's answer before surfaces are compared"
+    },
+    {
+      "id": "NFR10.5",
+      "status": "OK",
+      "target": "SE5: fixed arguments, no shell, request text only on standard input or in a test-made file"
+    },
+    {
+      "id": "NFR10.6",
+      "status": "OK",
+      "target": "SE7: no unsafe code introduced; lints and check.sh unchanged"
+    },
+    {
+      "id": "NFR9.1",
+      "status": "OK",
+      "target": "SE7: no new dependency; Cargo.lock and the confinement steps unchanged"
+    },
+    {
+      "id": "NFR2.1",
+      "status": "OK",
+      "target": "SC2: tested-range coverage check over the matrix file"
+    },
+    {
+      "id": "NFR2.2",
+      "status": "OK",
+      "target": "SC3, PD7: linear cost; the matrix is never trimmed to fit the time"
+    },
+    {
+      "id": "NFR2.3",
+      "status": "OK",
+      "target": "SC4: 60 KB per file test, 2 MB step 3c, regenerate refusal over the limit"
+    },
+    {
+      "id": "NFR2.4",
+      "status": "OK",
+      "target": "SC1, PD1: no capacity limit, cost independent of the number of examples"
+    },
+    {
+      "id": "NFR2.5",
+      "status": "OK",
+      "target": "SC5, PD4, PD6: largest result never committed; library and model results never written; only the bridge answer passes a scratch file removed afterwards"
+    },
+    {
+      "id": "NFR10.7",
+      "status": "OK",
+      "target": "RD1, SE4: four error kinds, nothing partial, duplicate names and keys refused"
+    },
+    {
+      "id": "NFR10.8",
+      "status": "OK",
+      "target": "RD2, OD2: regeneration, engine-versus-record and surface equality with named differences"
+    },
+    {
+      "id": "NFR10.9",
+      "status": "OK",
+      "target": "RD2, RD3: U1 files and limit regressions pinned by digest; three pinning tests changed in place"
+    },
+    {
+      "id": "NFR10.10",
+      "status": "OK",
+      "target": "RD4, RD5: per-command expected counts, missing tools fail with the fix named"
+    },
+    {
+      "id": "NFR7.2",
+      "status": "OK",
+      "target": "LC22, PD5: Node stays the only runner; one shared support module and one bridge build"
+    },
+    {
+      "id": "NFR10.11",
+      "status": "OK",
+      "target": "RD6: one committed request file asserted by both halves"
+    },
+    {
+      "id": "NFR10.12",
+      "status": "OK",
+      "target": "RD7, SE6: classified process outcomes, bounded waits, helper tests"
+    },
+    {
+      "id": "NFR10.13",
+      "status": "OK",
+      "target": "RD8: two-step proof and both-direction completeness test in the contract crate's tests"
+    },
+    {
+      "id": "NFR1.1",
+      "status": "OK",
+      "target": "RD9: hand-worked values asserted from the committed files without the model or the engine"
+    },
+    {
+      "id": "NFR7.1",
+      "status": "OK",
+      "target": "OD6: platform and tool versions stated at the checkpoint; no other platform run"
+    },
+    {
+      "id": "NFR8.2",
+      "status": "OK",
+      "target": "OD7, PD3: new checks in steps 4, 4c and 5; coverage scope, Clippy and formatting unchanged"
+    },
+    {
+      "id": "NFR8.3",
+      "status": "OK",
+      "target": "OD7: C4 text checked at review; key rule pinned by the lookup tests; version stays 0.1"
+    },
+    {
+      "id": "NFR8.4",
+      "status": "OK",
+      "target": "OD1: step 4c own timer and per-command line; first run records its time and the total"
+    },
+    {
+      "id": "NFR8.5",
+      "status": "OK",
+      "target": "OD2, OD3: matrix differences name line, section, surface and offset; a test checks the message"
+    },
+    {
+      "id": "NFR8.6",
+      "status": "OK",
+      "target": "OD2, RD8: error-case and completeness differences name the case or the pair"
+    },
+    {
+      "id": "NFR8.7",
+      "status": "OK",
+      "target": "OD2, RD2: recorded-example differences name the example and field"
+    },
+    {
+      "id": "NFR8.8",
+      "status": "OK",
+      "target": "OD4: fixed checkpoint report shape"
+    },
+    {
+      "id": "NFR8.9",
+      "status": "OK",
+      "target": "OD8, LC20: one JSON file per example in a fixed reproducible layout; JSON Lines matrix"
+    },
+    {
+      "id": "NFR8.10",
+      "status": "OK",
+      "target": "RD10: failing tests committed against a stub before RecordedSet; checks written first against the current surfaces"
+    },
+    {
+      "id": "NFR9.2",
+      "status": "OK",
+      "target": "SE7, OD7: no new dependency; confinement steps unchanged"
+    },
+    {
+      "id": "NFR9.3",
+      "status": "OK",
+      "target": "RD6, PD6, SE7: split 24,000/24,001 check joined by one committed request; model not shared with the CLI crate"
+    },
+    {
+      "id": "NFR10.14",
+      "status": "OK",
+      "target": "OD5: product writes no log; lookup prints nothing"
+    }
+  ]
+}

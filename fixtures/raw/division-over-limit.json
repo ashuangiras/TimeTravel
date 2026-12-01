@@ -1,0 +1,8 @@
+{
+  "name": "division-over-limit",
+  "description": "A division of 1,000,001 as the second entry, the first value beyond the limit of 1,000,000 (limit-exceeded, division, naming divisions[1]).",
+  "input": { "text": "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,1000001]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "limit-exceeded", "field": "divisions[1]",
+                "limit": { "name": "division", "value": "1000000" },
+                "message": "Divisions[1] is above the limit of 1000000." }
+}

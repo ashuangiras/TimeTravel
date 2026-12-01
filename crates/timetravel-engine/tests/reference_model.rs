@@ -22,7 +22,8 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use timetravel_contract::{ContractError, ErrorCode, GridResult};
+use timetravel_contract::fixtures::parse_grid_fixture;
+use timetravel_contract::{ContractError, ErrorCode, GridResult, Outcome};
 use timetravel_engine::api::{
     TypedGridRequest, TypedMeter, TypedTempo, answer_encoded, answer_typed,
 };
@@ -527,7 +528,7 @@ mod cases {
     }
 
     /// 120 quarter-note BPM, 4/4 grouped 1+1+1+1, 48 kHz, bar 1 alone, no divisions.
-    fn base() -> RefRequest {
+    pub fn base() -> RefRequest {
         RefRequest {
             tempo_text: "120".to_owned(),
             note: "quarter".to_owned(),
@@ -1043,6 +1044,301 @@ mod cases {
     /// Whether the model estimates this request under the position limit.
     pub fn within_limit(request: &RefRequest) -> bool {
         model::estimate(request) <= model::POSITION_LIMIT
+    }
+}
+
+// ===========================================================================
+// The recorded examples: the small grid fixtures U4 adds to fixtures/grid/
+// ===========================================================================
+
+mod recorded {
+    //! The twelve small recorded examples of rule BR1.2 and how they are written
+    //! (BR1.3): the `expected` result of each is computed by the independent
+    //! model above, never by the engine under test.
+    //!
+    //! The four U1 examples are not in this list: they are frozen by digest and
+    //! never rewritten. Divisions 24,000 and 24,001 are not recorded either: the
+    //! eligible result is about 25 MB (BR3.4), so they are compared with the model
+    //! at run time instead.
+
+    use timetravel_contract::fixtures::parse_grid_fixture;
+    use timetravel_contract::{
+        Bar, BeatSpan, BoundaryPoint, Fraction, Outcome, Position, Range, UnavailableSpan,
+    };
+
+    use super::cases;
+    use super::model::{RefRequest, solve};
+
+    /// The command that writes the recorded files into `fixtures/grid/`.
+    pub const COMMAND: &str = "cargo test -p timetravel-engine --test reference_model -- --ignored --exact regenerate_recorded_examples";
+
+    /// The largest an added file may be, in bytes (BR1.2).
+    pub const SIZE_LIMIT: usize = 60_000;
+
+    /// One recorded example to write: its name (also its file name), what it
+    /// shows, and the request.
+    pub struct Example {
+        pub name: &'static str,
+        pub description: &'static str,
+        pub request: RefRequest,
+    }
+
+    /// The same request without frame rounding.
+    fn plain(request: RefRequest) -> RefRequest {
+        RefRequest {
+            nearest: false,
+            ..request
+        }
+    }
+
+    /// The twelve examples. Each request is the same-named worked example of the
+    /// matrix where one exists, so the matrix and the records name the same
+    /// requests; the 128 BPM pair is written with and without `nearest`.
+    pub fn examples() -> Vec<Example> {
+        let worked = super::example;
+        vec![
+            Example {
+                name: "bars-5-to-8",
+                description: "Bars 5 to 8 at 120 quarter-note BPM, 4/4 grouped 1+1+1+1 and 48 kHz with divisions 2 and 3. The range is frames 384,000 to 767,999: firstFrame 384,000 and endFrameExclusive 768,000.",
+                request: worked("bars-5-to-8"),
+            },
+            Example {
+                name: "bar-5-alone",
+                description: "Bar 5 alone at 120 quarter-note BPM, 4/4 grouped 1+1+1+1 and 48 kHz with divisions 2 and 3: the same bar as inside bars 5 to 8, starting at frame 384,000.",
+                request: worked("bar-5-alone"),
+            },
+            Example {
+                name: "adjacent-128-bpm-bar-1",
+                description: "Bar 1 at 128 quarter-note BPM, 4/4 and 44.1 kHz with divisions 5 and 7, without frame rounding. A bar is 82,687.5 frames, so the bar ends at frame 82,687 with remainder 1/2 and its range ends (exclusive) at frame 82,688, where bar 2 begins.",
+                request: plain(worked("adjacent-128-bpm-bar-1")),
+            },
+            Example {
+                name: "adjacent-128-bpm-bar-1-nearest",
+                description: "The same request as adjacent-128-bpm-bar-1 with frameRounding nearest: the bar boundary at 82,687.5 frames has nearestFrame 82,688 (an exact half rounds up).",
+                request: worked("adjacent-128-bpm-bar-1"),
+            },
+            Example {
+                name: "adjacent-128-bpm-bar-2",
+                description: "Bar 2 at 128 quarter-note BPM, 4/4 and 44.1 kHz with divisions 5 and 7, without frame rounding. Its range starts at frame 82,688, exactly where bar 1's range ends, and its first point is frame 82,687 with remainder 1/2 (the half frame).",
+                request: plain(worked("adjacent-128-bpm-bar-2")),
+            },
+            Example {
+                name: "adjacent-128-bpm-bar-2-nearest",
+                description: "The same request as adjacent-128-bpm-bar-2 with frameRounding nearest: its first point has nearestFrame 82,688, the same frame as the end of bar 1, so the two bars meet with no gap and no overlap.",
+                request: worked("adjacent-128-bpm-bar-2"),
+            },
+            Example {
+                name: "one-seventh-of-a-beat-and-nearest",
+                description: "One bar at 120 quarter-note BPM, 4/4 and 48 kHz with division 7 and frameRounding nearest. One seventh of a beat is 24,000/7 frames: frame 3,428 with remainder 4/7, and nearestFrame 3,429.",
+                request: worked("one-seventh-of-a-beat-and-nearest"),
+            },
+            Example {
+                name: "six-eight-3-3-dotted-quarter",
+                description: "One bar of 6/8 grouped 3+3 at 120 dotted-quarter BPM and 48 kHz with divisions 2, 3 and 4: two beat spans of 24,000 frames each.",
+                request: worked("six-eight-3-3-dotted-quarter"),
+            },
+            Example {
+                name: "meter-3-4-divisions-2-3",
+                description: "Two bars of 3/4 grouped 1+1+1 at 120 quarter-note BPM and 48 kHz with divisions 2 and 3: three beat spans of 24,000 frames in each bar.",
+                request: RefRequest {
+                    numerator: 3,
+                    denominator: 4,
+                    grouping: vec![1, 1, 1],
+                    bar_count: 2,
+                    divisions: vec![2, 3],
+                    ..cases::base()
+                },
+            },
+            Example {
+                name: "meter-7-8-2-2-3-divisions-2-3",
+                description: "One bar of 7/8 grouped 2+2+3 at 120 quarter-note BPM and 48 kHz with divisions 2 and 3: beat spans of 24,000, 24,000 and 36,000 frames.",
+                request: RefRequest {
+                    numerator: 7,
+                    denominator: 8,
+                    grouping: vec![2, 2, 3],
+                    divisions: vec![2, 3],
+                    ..cases::base()
+                },
+            },
+            Example {
+                name: "fractional-tempo-133-3",
+                description: "Two bars at 133.3 quarter-note BPM, 4/4 and 48 kHz with divisions 3 and 5: a fractional tempo, so most frame positions carry an exact remainder.",
+                request: worked("fractional-tempo-133-3"),
+            },
+            Example {
+                name: "one-bar-no-divisions",
+                description: "One bar at 120 quarter-note BPM, 4/4 and 48 kHz with an empty list of divisions: the ruler of bars and beat spans only.",
+                request: cases::base(),
+            },
+        ]
+    }
+
+    // -- the writer (BR1.3) ---------------------------------------------------
+    //
+    // Written by hand, one small function per part of the contract's result, in
+    // the contract's field order, so that the layout is fixed by this file and
+    // nothing here asks the engine (or the contract's own writer) for a byte.
+    // The layout is the one of the four U1 files: the four C4 properties on a
+    // line each, the request compact, and the result with one bar, beat span,
+    // position and unavailable span to a line.
+
+    /// A JSON string literal. The names and descriptions are plain printable
+    /// text, so only the quote and the backslash are escaped; anything else is a
+    /// mistake in the example and stops the writer.
+    fn json_string(text: &str) -> String {
+        let mut written = String::with_capacity(text.len() + 2);
+        written.push('"');
+        for character in text.chars() {
+            assert!(
+                character == ' ' || character.is_ascii_graphic(),
+                "not plain printable text: {text:?}"
+            );
+            if character == '"' || character == '\\' {
+                written.push('\\');
+            }
+            written.push(character);
+        }
+        written.push('"');
+        written
+    }
+
+    fn fraction(value: &Fraction) -> String {
+        format!(
+            "{{\"numerator\":\"{}\",\"denominator\":\"{}\"}}",
+            value.numerator, value.denominator
+        )
+    }
+
+    /// `,"nearestFrame":"..."` when the frame was asked for, else nothing.
+    fn nearest(frame: Option<&String>) -> String {
+        frame.map_or_else(String::new, |frame| {
+            format!(",\"nearestFrame\":\"{frame}\"")
+        })
+    }
+
+    fn boundary(point: &BoundaryPoint) -> String {
+        format!(
+            "{{\"frame\":\"{}\",\"remainder\":{}{}}}",
+            point.frame,
+            fraction(&point.remainder),
+            nearest(point.nearest_frame.as_ref())
+        )
+    }
+
+    fn range(range: &Range) -> String {
+        format!(
+            "{{\"startBar\":{},\"barCount\":{},\"firstFrame\":\"{}\",\"endFrameExclusive\":\"{}\",\"frameCount\":\"{}\"}}",
+            range.start_bar,
+            range.bar_count,
+            range.first_frame,
+            range.end_frame_exclusive,
+            range.frame_count
+        )
+    }
+
+    fn beat_span(span: &BeatSpan) -> String {
+        format!(
+            "{{\"span\":{},\"start\":{},\"end\":{}}}",
+            span.span,
+            boundary(&span.start),
+            boundary(&span.end)
+        )
+    }
+
+    /// One bar over several lines, as the U1 files lay it out.
+    fn bar(bar: &Bar) -> String {
+        let spans: Vec<String> = bar
+            .beat_spans
+            .iter()
+            .map(|span| format!("         {}", beat_span(span)))
+            .collect();
+        format!(
+            "      {{\"bar\":{},\n       \"start\":{},\n       \"end\":{},\n       \"beatSpans\":[\n{}\n       ]}}",
+            bar.bar,
+            boundary(&bar.start),
+            boundary(&bar.end),
+            spans.join(",\n")
+        )
+    }
+
+    fn position(position: &Position) -> String {
+        let coordinate = &position.coordinate;
+        let frames: Vec<String> = position
+            .frames
+            .iter()
+            .map(|frame| format!("\"{frame}\""))
+            .collect();
+        let divisions: Vec<String> = position.divisions.iter().map(u64::to_string).collect();
+        format!(
+            "      {{\"coordinate\":{{\"bar\":{},\"span\":{},\"fraction\":{}}},\"time\":{{\"frame\":\"{}\",\"remainder\":{}}},\"elapsedSeconds\":{},\"frames\":[{}]{},\"divisions\":[{}]}}",
+            coordinate.bar,
+            coordinate.span,
+            fraction(&coordinate.fraction),
+            position.time.frame,
+            fraction(&position.time.remainder),
+            fraction(&position.elapsed_seconds),
+            frames.join(","),
+            nearest(position.nearest_frame.as_ref()),
+            divisions.join(",")
+        )
+    }
+
+    fn unavailable(span: &UnavailableSpan) -> String {
+        format!(
+            "      {{\"division\":{},\"span\":{},\"reason\":{},\"framesPerStep\":{}}}",
+            span.division,
+            span.span,
+            json_string(&span.reason),
+            fraction(&span.frames_per_step)
+        )
+    }
+
+    /// `"key": [` with the lines between, `]` closing; `[]` when there are none.
+    fn list(key: &str, lines: &[String], last: bool) -> String {
+        let comma = if last { "" } else { "," };
+        if lines.is_empty() {
+            return format!("    \"{key}\": []{comma}\n");
+        }
+        format!("    \"{key}\": [\n{}\n    ]{comma}\n", lines.join(",\n"))
+    }
+
+    /// The text of one recorded file: the contract's C4 shape, written the same
+    /// way every time (a fixed layout, a trailing newline, no timestamp). The
+    /// result is the independent model's answer to the example's request.
+    pub fn render(example: &Example) -> String {
+        let result = solve(&example.request).unwrap_or_else(|refusal| {
+            panic!("{}: the model refused it: {refusal:?}", example.name)
+        });
+        let bars: Vec<String> = result.bars.iter().map(bar).collect();
+        let positions: Vec<String> = result.positions.iter().map(position).collect();
+        let spans: Vec<String> = result.unavailable_spans.iter().map(unavailable).collect();
+        let text = format!(
+            "{{\n  \"name\": {},\n  \"description\": {},\n  \"request\": {},\n  \"expected\": {{\n    \"kind\": \"grid-result\",\n    \"version\": {},\n    \"range\": {},\n{}{}{}  }}\n}}\n",
+            json_string(example.name),
+            json_string(example.description),
+            example.request.to_json(),
+            json_string(&result.version),
+            range(&result.range),
+            list("bars", &bars, false),
+            list("positions", &positions, false),
+            list("unavailableSpans", &spans, true),
+        );
+        // The hand-written layout must say exactly what the model computed, and
+        // the file must be a fixture of the contract's C4 shape.
+        let read = parse_grid_fixture(&text).unwrap_or_else(|error| {
+            panic!(
+                "{}: the writer's text is not a fixture: {error:?}",
+                example.name
+            )
+        });
+        assert_eq!(read.name, example.name);
+        assert_eq!(read.request, example.request.to_json());
+        assert!(
+            read.expected == Outcome::GridResult(result),
+            "{}: the writer's text does not hold the model's result",
+            example.name
+        );
+        text
     }
 }
 
@@ -1652,4 +1948,418 @@ fn regenerate_matrix_files() {
     fs::create_dir_all(&directory).expect("create fixtures/matrix");
     fs::write(directory.join("requests.jsonl"), cases::requests_jsonl()).expect("write requests");
     fs::write(directory.join("manifest.json"), cases::manifest_json()).expect("write manifest");
+}
+
+// ===========================================================================
+// The recorded examples in fixtures/grid/ (rules BR1.1 to BR1.4)
+// ===========================================================================
+
+/// The four examples U1 recorded: frozen by digest (`compat.rs`), never
+/// rewritten, and not in the list the model writes.
+const U1_RECORDS: [&str; 4] = [
+    "one-bar-divisions-5-6",
+    "one-bar-divisions-5-6-nearest",
+    "two-bar-divisions-2-6",
+    "two-bar-divisions-2-6-nearest",
+];
+
+fn grid_directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures/grid")
+}
+
+/// The committed text of one recorded file.
+fn read_record(name: &str) -> String {
+    let path = grid_directory().join(format!("{name}.json"));
+    fs::read_to_string(&path).unwrap_or_else(|error| {
+        panic!(
+            "{}: {error} (write the recorded files with: {})",
+            path.display(),
+            recorded::COMMAND
+        )
+    })
+}
+
+/// The grid fixture of one committed file.
+fn fixture_of(name: &str) -> timetravel_contract::fixtures::GridFixture {
+    parse_grid_fixture(&read_record(name)).unwrap_or_else(|error| panic!("{name}: {error:?}"))
+}
+
+/// The recorded result of one committed file, read by field and nothing else.
+fn record(name: &str) -> GridResult {
+    let Outcome::GridResult(result) = fixture_of(name).expected else {
+        panic!("{name}: a recorded example expects a result");
+    };
+    result
+}
+
+fn added_names() -> Vec<&'static str> {
+    recorded::examples()
+        .iter()
+        .map(|example| example.name)
+        .collect()
+}
+
+/// Where two texts first differ, briefly (a recorded file is tens of kilobytes).
+fn text_difference(committed: &str, written: &str) -> String {
+    let offset = committed
+        .bytes()
+        .zip(written.bytes())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let window = |text: &str| {
+        let from = offset.saturating_sub(16);
+        text.get(from..text.len().min(from + 80))
+            .unwrap_or("")
+            .to_owned()
+    };
+    format!(
+        "first difference at byte {offset} (committed {} bytes, written {} bytes): committed ...{:?} written ...{:?}",
+        committed.len(),
+        written.len(),
+        window(committed),
+        window(written),
+    )
+}
+
+#[test]
+fn recorded_the_set_is_twelve_distinct_small_requests_that_are_not_the_u1_ones() {
+    let examples = recorded::examples();
+    assert_eq!(examples.len(), 12);
+    let mut names: Vec<&str> = examples.iter().map(|example| example.name).collect();
+    names.sort_unstable();
+    names.dedup();
+    assert_eq!(names.len(), 12, "names are unique");
+    for example in &examples {
+        assert!(!U1_RECORDS.contains(&example.name), "{}", example.name);
+        assert!(!example.description.is_empty(), "{}", example.name);
+        assert!(
+            example
+                .name
+                .bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'),
+            "{}: a file-safe name",
+            example.name
+        );
+        // A valid request the model answers within the position limit, written the
+        // way a surface receives it; and not the 24,000-division request (BR3.4).
+        let json = example.request.to_json();
+        assert_eq!(
+            RefRequest::from_json(&json),
+            example.request,
+            "{}",
+            example.name
+        );
+        assert!(cases::within_limit(&example.request), "{}", example.name);
+        assert!(
+            example.request.divisions.iter().all(|d| *d < 24_000),
+            "{}: 24,000 and 24,001 are checked at run time, not recorded",
+            example.name
+        );
+    }
+    // No two examples are the same request for the lookup (divisions sorted and
+    // deduplicated, rounding kept apart): the viewer's set must build.
+    let keys: std::collections::BTreeSet<String> = examples
+        .iter()
+        .map(|example| {
+            let mut divisions = example.request.divisions.clone();
+            divisions.sort_unstable();
+            divisions.dedup();
+            format!(
+                "{:?}",
+                RefRequest {
+                    divisions,
+                    ..example.request.clone()
+                }
+            )
+        })
+        .collect();
+    assert_eq!(keys.len(), examples.len(), "two examples share one request");
+}
+
+#[test]
+fn recorded_the_folder_holds_the_four_u1_files_and_exactly_the_twelve_added_examples() {
+    let mut on_disk: Vec<String> = fs::read_dir(grid_directory())
+        .expect("the folder")
+        .map(|entry| entry.expect("an entry").path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|extension| extension == "json")
+        })
+        .map(|path| {
+            path.file_stem()
+                .and_then(|stem| stem.to_str())
+                .expect("a name")
+                .to_owned()
+        })
+        .collect();
+    on_disk.sort();
+    let mut expected: Vec<String> = U1_RECORDS
+        .iter()
+        .chain(&added_names())
+        .map(|name| (*name).to_owned())
+        .collect();
+    expected.sort();
+    assert_eq!(
+        on_disk,
+        expected,
+        "fixtures/grid/ (write the recorded files with: {})",
+        recorded::COMMAND
+    );
+}
+
+#[test]
+fn recorded_each_committed_file_equals_what_the_model_writes() {
+    for example in recorded::examples() {
+        let committed = read_record(example.name);
+        let written = recorded::render(&example);
+        assert!(
+            committed == written,
+            "{}: the committed file differs from what the model writes: {} (regenerate with: {})",
+            example.name,
+            text_difference(&committed, &written),
+            recorded::COMMAND
+        );
+    }
+}
+
+#[test]
+fn recorded_the_engine_answers_each_record_on_the_decoded_and_the_typed_path() {
+    // The twelve added files must exist; the four U1 files are held to the same.
+    let names: Vec<&str> = U1_RECORDS.iter().copied().chain(added_names()).collect();
+    for name in names {
+        let fixture = fixture_of(name);
+        assert_eq!(fixture.name, name, "the file name is the example name");
+        let Outcome::GridResult(expected) = &fixture.expected else {
+            panic!("{name}: a recorded example expects a result");
+        };
+        let request = RefRequest::from_json(&fixture.request);
+        for (path, answer) in [
+            ("decoded", answer_encoded(fixture.request.as_bytes())),
+            ("typed", answer_typed(&typed(&request))),
+        ] {
+            let engine = answer
+                .unwrap_or_else(|error| panic!("{name}: the {path} path refused it: {error:?}"));
+            if let Some(difference) = first_difference(&engine, expected) {
+                panic!("{name}: the {path} path differs from the record at {difference}");
+            }
+        }
+    }
+}
+
+#[test]
+fn recorded_the_model_answer_for_each_u1_example_equals_what_u1_recorded() {
+    for name in U1_RECORDS {
+        let fixture = fixture_of(name);
+        let Outcome::GridResult(recorded_by_u1) = &fixture.expected else {
+            panic!("{name}: a recorded example expects a result");
+        };
+        let model = solve(&RefRequest::from_json(&fixture.request))
+            .unwrap_or_else(|refusal| panic!("{name}: the model refused it: {refusal:?}"));
+        if let Some(difference) = first_difference(recorded_by_u1, &model) {
+            panic!("{name}: the model differs from the U1 record at {difference}");
+        }
+    }
+}
+
+#[test]
+fn recorded_each_added_file_is_at_most_60000_bytes() {
+    for name in added_names() {
+        let size = read_record(name).len();
+        assert!(size > 0, "{name} is empty");
+        assert!(
+            size <= recorded::SIZE_LIMIT,
+            "{name} is {size} bytes, over the {} byte limit",
+            recorded::SIZE_LIMIT
+        );
+    }
+}
+
+#[test]
+fn recorded_hand_worked_numbers_of_the_u1_examples() {
+    // Worked by hand and read from the committed records by field, independently
+    // of the model and of the engine (BR1.4).
+    // One bar at 120 BPM and 48 kHz: a beat is 24,000 frames, so 1/6 of a beat is
+    // 4,000 frames and 1/5 of a beat is 4,800 frames.
+    let one_bar = record("one-bar-divisions-5-6");
+    assert_eq!(find_position(&one_bar, 1, 1, ("1", "6")).time.frame, "4000");
+    assert_eq!(find_position(&one_bar, 1, 1, ("1", "5")).time.frame, "4800");
+
+    // The half beat is 12,000 frames, and 1/2, 2/4 and 3/6 are one position
+    // reached by divisions 2, 4 and 6; it appears once in the two bars.
+    let two_bar = record("two-bar-divisions-2-6");
+    let half = find_position(&two_bar, 1, 1, ("1", "2"));
+    assert_eq!(half.time.frame, "12000");
+    assert_eq!(half.divisions, [2, 4, 6]);
+    let at_12000 = two_bar
+        .positions
+        .iter()
+        .filter(|position| position.time.frame == "12000")
+        .count();
+    assert_eq!(at_12000, 1);
+}
+
+#[test]
+fn recorded_hand_worked_numbers_of_the_added_examples() {
+    // Bars 5 to 8 at 120 BPM, 4/4, 48 kHz: a bar is 96,000 frames, so bar 5
+    // starts at 4 x 96,000 = 384,000 and bar 8 ends at 8 x 96,000 = 768,000: the
+    // last whole frame is 767,999.
+    let bars = record("bars-5-to-8");
+    assert_eq!(bars.range.start_bar, 5);
+    assert_eq!(bars.range.bar_count, 4);
+    assert_eq!(bars.range.first_frame, "384000");
+    assert_eq!(bars.range.end_frame_exclusive, "768000");
+    assert_eq!(bars.range.frame_count, "384000");
+    assert_eq!(bars.bars.first().map(|bar| bar.bar), Some(5));
+    assert_eq!(bars.bars.last().map(|bar| bar.bar), Some(8));
+    assert_eq!(bars.bars[3].end.frame, "768000");
+    let end: u64 = bars.range.end_frame_exclusive.parse().expect("a number");
+    assert_eq!(end - 1, 767_999);
+    let alone = record("bar-5-alone");
+    assert_eq!(alone.range.first_frame, "384000");
+    assert_eq!(alone.range.end_frame_exclusive, "480000");
+
+    // One seventh of a beat is 24,000 / 7 = 3,428 and 4/7 frames: nearest 3,429.
+    let seventh = record("one-seventh-of-a-beat-and-nearest");
+    let tick = find_position(&seventh, 1, 1, ("1", "7"));
+    assert_eq!(tick.time.frame, "3428");
+    assert_eq!(
+        (
+            tick.time.remainder.numerator.as_str(),
+            tick.time.remainder.denominator.as_str()
+        ),
+        ("4", "7")
+    );
+    assert_eq!(tick.nearest_frame.as_deref(), Some("3429"));
+
+    // 128 BPM at 44.1 kHz: a bar is 4 x 60/128 x 44,100 = 82,687.5 frames. Without
+    // rounding the bars meet at frame 82,688 (bar 1 ends and bar 2 begins), and
+    // the boundary itself is frame 82,687 with remainder 1/2.
+    let first = record("adjacent-128-bpm-bar-1");
+    let second = record("adjacent-128-bpm-bar-2");
+    assert_eq!(first.range.end_frame_exclusive, "82688");
+    assert_eq!(second.range.first_frame, "82688");
+    assert_eq!(first.range.end_frame_exclusive, second.range.first_frame);
+    assert_eq!(first.bars[0].end.frame, "82687");
+    assert_eq!(first.bars[0].end.remainder.numerator, "1");
+    assert_eq!(first.bars[0].end.remainder.denominator, "2");
+    assert_eq!(first.bars[0].end.nearest_frame, None);
+    let boundary = find_position(&second, 2, 1, ("0", "1"));
+    assert_eq!(boundary.time.frame, "82687");
+    assert_eq!(boundary.time.remainder.numerator, "1");
+    assert_eq!(boundary.time.remainder.denominator, "2");
+    assert_eq!(boundary.nearest_frame, None);
+
+    // With nearest the half rounds up: both sides of the boundary say 82,688.
+    let first = record("adjacent-128-bpm-bar-1-nearest");
+    let second = record("adjacent-128-bpm-bar-2-nearest");
+    assert_eq!(first.bars[0].end.nearest_frame.as_deref(), Some("82688"));
+    assert_eq!(second.bars[0].start.nearest_frame.as_deref(), Some("82688"));
+    let boundary = find_position(&second, 2, 1, ("0", "1"));
+    assert_eq!(boundary.nearest_frame.as_deref(), Some("82688"));
+    assert_eq!(first.range.end_frame_exclusive, second.range.first_frame);
+}
+
+// ===========================================================================
+// Divisions 24,000 and 24,001: the model half of the split check (BR3.4)
+// ===========================================================================
+
+/// The committed request file, exactly. `crates/timetravel-cli/tests/matrix.rs`
+/// asserts the same content for the program and the bridge, so one half cannot
+/// drift to another request (NFR10.11).
+const REQUEST_24000: &str = "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[24000,24001]}\n";
+
+/// Divisions 24,000 (a step of exactly one frame, eligible) and 24,001 (a step
+/// shorter than one frame, unavailable with `framesPerStep` 24000/24001) at 120
+/// BPM, 4/4 and 48 kHz: the library's full typed result equals the independent
+/// model's, computed here at run time. The result is about 25 MB, far too large
+/// to record, so nothing of it is written anywhere. Run by step 4c with
+/// `--ignored --exact`, never workspace-wide (that would also run the writers).
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-engine --test reference_model --locked -- --ignored --exact model_agrees_on_divisions_24000_and_24001`"]
+fn model_agrees_on_divisions_24000_and_24001() {
+    let text = fs::read_to_string(matrix_directory().join("divisions-24000-24001.json"))
+        .expect("fixtures/matrix/divisions-24000-24001.json");
+    assert_eq!(text, REQUEST_24000, "the request file changed");
+    let request = RefRequest::from_json(&text);
+    assert_eq!(
+        request,
+        RefRequest {
+            divisions: vec![24_000, 24_001],
+            ..cases::base()
+        }
+    );
+
+    let model = solve(&request).expect("96,000 positions are within the limit");
+    let engine = answer_encoded(text.as_bytes()).expect("the engine answers");
+    if let Some(difference) = first_difference(&engine, &model) {
+        panic!("divisions 24,000 and 24,001: the engine and the model differ at {difference}");
+    }
+    let typed_answer = answer_typed(&typed(&request)).expect("the typed path answers");
+    assert!(
+        typed_answer == engine,
+        "the typed path differs from the decoded path"
+    );
+
+    // What the model says, worked by hand: four spans of 24,000 frames, each with
+    // 24,000 one-frame steps, and the finer division unavailable in every span.
+    assert_eq!(model.positions.len(), 96_000);
+    let unavailable: Vec<(u64, u64, &str, &str)> = model
+        .unavailable_spans
+        .iter()
+        .map(|span| {
+            (
+                span.division,
+                span.span,
+                span.frames_per_step.numerator.as_str(),
+                span.frames_per_step.denominator.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        unavailable,
+        [
+            (24_001, 1, "24000", "24001"),
+            (24_001, 2, "24000", "24001"),
+            (24_001, 3, "24000", "24001"),
+            (24_001, 4, "24000", "24001"),
+        ]
+    );
+}
+
+/// Writes the twelve recorded files into `fixtures/grid/`, each the model's
+/// answer to its request (BR1.3). The four U1 files are never written: the
+/// command only checks that the model's answer for each equals what U1 recorded.
+/// A file over the size limit is refused before anything is written.
+#[test]
+#[ignore = "writes fixtures/grid/; run on purpose with --ignored --exact regenerate_recorded_examples"]
+fn regenerate_recorded_examples() {
+    for name in U1_RECORDS {
+        let fixture = fixture_of(name);
+        let Outcome::GridResult(recorded_by_u1) = &fixture.expected else {
+            panic!("{name}: a recorded example expects a result");
+        };
+        let model = solve(&RefRequest::from_json(&fixture.request))
+            .unwrap_or_else(|refusal| panic!("{name}: the model refused it: {refusal:?}"));
+        if let Some(difference) = first_difference(recorded_by_u1, &model) {
+            panic!("{name}: the model differs from the U1 record at {difference}");
+        }
+    }
+
+    let written: Vec<(&'static str, String)> = recorded::examples()
+        .iter()
+        .map(|example| (example.name, recorded::render(example)))
+        .collect();
+    for (name, text) in &written {
+        assert!(
+            text.len() <= recorded::SIZE_LIMIT,
+            "{name} would be {} bytes, over the {} byte limit",
+            text.len(),
+            recorded::SIZE_LIMIT
+        );
+    }
+    for (name, text) in written {
+        assert!(!U1_RECORDS.contains(&name), "{name} is a frozen U1 file");
+        let path = grid_directory().join(format!("{name}.json"));
+        fs::write(&path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    }
 }

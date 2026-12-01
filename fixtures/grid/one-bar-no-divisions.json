@@ -1,0 +1,23 @@
+{
+  "name": "one-bar-no-divisions",
+  "description": "One bar at 120 quarter-note BPM, 4/4 and 48 kHz with an empty list of divisions: the ruler of bars and beat spans only.",
+  "request": {"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.1",
+    "range": {"startBar":1,"barCount":1,"firstFrame":"0","endFrameExclusive":"96000","frameCount":"96000"},
+    "bars": [
+      {"bar":1,
+       "start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},
+       "end":{"frame":"96000","remainder":{"numerator":"0","denominator":"1"}},
+       "beatSpans":[
+         {"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}}},
+         {"span":2,"start":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}}},
+         {"span":3,"start":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"72000","remainder":{"numerator":"0","denominator":"1"}}},
+         {"span":4,"start":{"frame":"72000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"96000","remainder":{"numerator":"0","denominator":"1"}}}
+       ]}
+    ],
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

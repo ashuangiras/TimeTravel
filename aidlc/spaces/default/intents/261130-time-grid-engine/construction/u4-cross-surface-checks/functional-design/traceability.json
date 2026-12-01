@@ -1,0 +1,24 @@
+{
+  "stage": "functional-design",
+  "unit": "u4-cross-surface-checks",
+  "upstream_ids": ["AC6.2.1", "AC6.2.2", "AC6.2.3", "AC6.3.1", "AC6.3.2"],
+  "coverage": [
+    { "id": "AC6.2.1", "status": "OK", "target": "BR3.1" },
+    { "id": "AC6.2.2", "status": "OK", "target": "BR1.1, BR1.2, BR1.3, BR1.4, BR3.1, BR3.4 (departure by owner decision Q2: divisions 24,000 and 24,001 are checked against the reference model at run time under BR3.4, not recorded as files; stated in BR1.2 and in the functional spec, amended in contract C4 in Code Generation)" },
+    { "id": "AC6.2.3", "status": "OK", "target": "BR3.1, BR3.2" },
+    { "id": "AC6.3.1", "status": "N/A", "target": "u7-viewer-recorded-mode (the records and the lookup of this unit are its input)" },
+    { "id": "AC6.3.2", "status": "N/A", "target": "u7-viewer-recorded-mode (the records and the lookup of this unit are its input)" }
+  ],
+  "reverse": [
+    { "id": "BR2.1", "status": "N/A", "target": "the lookup call and its home in the contract crate (contract C4 and H7, owner decision Q3)" },
+    { "id": "BR2.2", "status": "N/A", "target": "a set that could answer a request twice is refused (owner decision Q3, contract C4 unique names)" },
+    { "id": "BR2.3", "status": "N/A", "target": "what makes two requests the same for the lookup (contract C4, owner decision Q4)" },
+    { "id": "BR2.4", "status": "N/A", "target": "a miss is a plain value (contract C4 and H7)" },
+    { "id": "BR2.5", "status": "N/A", "target": "the two U1 limit regressions stay raw-input cases (contract C4)" },
+    { "id": "BR3.3", "status": "N/A", "target": "step 4c of the pre-merge command (owner decision Q5)" },
+    { "id": "BR3.5", "status": "N/A", "target": "a fresh bounded process per request (U3 rules BR1.1 and the bounded wait)" },
+    { "id": "BR4.1", "status": "N/A", "target": "the error matrix and its completeness check (owner decision Q6, contract limits table)" },
+    { "id": "BR4.2", "status": "N/A", "target": "each error case states and proves its intended failure (owner decision Q6)" },
+    { "id": "BR4.3", "status": "N/A", "target": "argument and input-output failures stay in the command line tests (owner decision Q6, U3)" }
+  ]
+}

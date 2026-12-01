@@ -1,0 +1,615 @@
+//! Step 4c: the success matrix on every surface (rules BR3.1 to BR3.5; NFR2.1,
+//! NFR2.2, NFR3.4, NFR8.5, NFR10.5, NFR10.10 to NFR10.12; scenarios S7, S15, S16).
+//!
+//! All 821 requests of `fixtures/matrix/requests.jsonl` run through the library,
+//! a fresh real `timetravel` process per request, and the compiled bridge (one
+//! Node batch), and the three outputs must be the same text. A difference names
+//! the line, its section and the surface, with the first differing offset and a
+//! short window. The three `deliberately-refused` lines must be `limit-exceeded`
+//! on `positions` everywhere, and every other line a grid result. The CLI half
+//! of the split 24,000/24,001 check also lives here: the program's and the
+//! bridge's answers to that request equal the library's (the library's equals the
+//! independent reference model's in `reference_model.rs`).
+//!
+//! Every test is `#[ignore]`d: `cargo test --workspace` and the coverage run do
+//! not run them. `scripts/check.sh` runs them as step 4c with
+//!
+//! ```text
+//! cargo test -p timetravel-cli --test matrix --locked -- --ignored
+//! ```
+//!
+//! on this file only, never workspace-wide. The bridge's answers (about 185 MB)
+//! go through scratch files under `target/agreement/matrix/`, cleared at the start
+//! of each run and removed at its end; they are read one at a time.
+
+use std::fs;
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use timetravel_contract::{ErrorCode, GridRequest, Outcome, decode_outcome, decode_request};
+
+mod support;
+use support::{
+    describe_difference, library_text, line_label, remove_node_scratch, run_node, run_program,
+    workspace_root,
+};
+
+// ---- the matrix files ------------------------------------------------------------
+
+fn matrix_folder() -> PathBuf {
+    workspace_root().join("fixtures/matrix")
+}
+
+/// One section of `manifest.json`.
+struct Section {
+    name: String,
+    first_line: usize,
+    lines: usize,
+    expect: String,
+}
+
+/// The text of `"key": "value"` in one manifest line.
+fn text_field(line: &str, key: &str) -> String {
+    let marker = format!("\"{key}\": \"");
+    let start = line
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{key} in {line}"))
+        + marker.len();
+    let rest = &line[start..];
+    rest[..rest.find('"').expect("a closing quote")].to_owned()
+}
+
+/// The number of `"key": 123` in one manifest line.
+fn number_field(line: &str, key: &str) -> usize {
+    let marker = format!("\"{key}\": ");
+    let start = line
+        .find(&marker)
+        .unwrap_or_else(|| panic!("{key} in {line}"))
+        + marker.len();
+    let digits: String = line[start..]
+        .chars()
+        .take_while(char::is_ascii_digit)
+        .collect();
+    digits.parse().unwrap_or_else(|_| panic!("{key} in {line}"))
+}
+
+/// The sections of `manifest.json`, one entry per line of the file.
+fn sections() -> Vec<Section> {
+    let text = fs::read_to_string(matrix_folder().join("manifest.json")).expect("the manifest");
+    text.lines()
+        .filter(|line| line.contains("\"firstLine\":"))
+        .map(|line| Section {
+            name: text_field(line, "name"),
+            first_line: number_field(line, "firstLine"),
+            lines: number_field(line, "lines"),
+            expect: text_field(line, "expect"),
+        })
+        .collect()
+}
+
+/// One request line of the matrix, with where it came from.
+struct MatrixLine {
+    /// 1 to 821, named in every failure message.
+    number: usize,
+    section: String,
+    text: String,
+    /// Whether the section expects a grid result (otherwise `limit-exceeded`
+    /// on `positions`).
+    expects_result: bool,
+}
+
+impl MatrixLine {
+    fn label(&self) -> String {
+        line_label(self.number, &self.section)
+    }
+}
+
+fn request_lines() -> Vec<String> {
+    let text =
+        fs::read_to_string(matrix_folder().join("requests.jsonl")).expect("the requests file");
+    assert!(text.ends_with('\n'), "requests.jsonl ends with a newline");
+    text.lines().map(str::to_owned).collect()
+}
+
+fn matrix_lines() -> Vec<MatrixLine> {
+    let requests = request_lines();
+    let mut lines = Vec::new();
+    for section in sections() {
+        let expects_result = match section.expect.as_str() {
+            "grid-result" => true,
+            "error:limit-exceeded limit=positions" => false,
+            other => panic!(
+                "{}: an expectation this check does not know: {other}",
+                section.name
+            ),
+        };
+        for number in section.first_line..section.first_line + section.lines {
+            let text = requests
+                .get(number - 1)
+                .unwrap_or_else(|| panic!("{}: line {number} is not in the file", section.name));
+            lines.push(MatrixLine {
+                number,
+                section: section.name.clone(),
+                text: text.clone(),
+                expects_result,
+            });
+        }
+    }
+    assert_eq!(
+        lines.len(),
+        requests.len(),
+        "every line belongs to a section"
+    );
+    lines
+}
+
+// ---- the comparison --------------------------------------------------------------------
+
+/// Compares the three texts of one line: the library's is the comparison point.
+/// Returns one message for each surface that differs.
+fn compare_line(label: &str, library: &str, program: &str, bridge: &str) -> Vec<String> {
+    [("timetravel program", program), ("compiled bridge", bridge)]
+        .into_iter()
+        .filter_map(|(surface, text)| describe_difference(label, surface, library, text))
+        .collect()
+}
+
+/// A line is what its section says: a grid result, or the refusal for size.
+fn check_kind(line: &MatrixLine, library: &str) -> Result<(), String> {
+    let label = line.label();
+    match (line.expects_result, decode_prefix(library)) {
+        (true, Kind::GridResult) | (false, Kind::Error) => {}
+        (expected, found) => {
+            return Err(format!(
+                "{label}: expected {}, the library gave {found:?}",
+                if expected {
+                    "a grid result"
+                } else {
+                    "an error"
+                }
+            ));
+        }
+    }
+    if line.expects_result {
+        return Ok(());
+    }
+    match decode_outcome(library) {
+        Ok(Outcome::Error(error))
+            if error.code == ErrorCode::LimitExceeded
+                && error.limit.as_ref().map(|limit| limit.name.as_str()) == Some("positions") =>
+        {
+            Ok(())
+        }
+        other => Err(format!(
+            "{label}: expected limit-exceeded on positions, the library gave {other:?}"
+        )),
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Kind {
+    GridResult,
+    Error,
+    Other,
+}
+
+/// Tells a result from an error without decoding a result of megabytes.
+fn decode_prefix(text: &str) -> Kind {
+    if text.starts_with(r#"{"kind":"grid-result""#) {
+        Kind::GridResult
+    } else if text.starts_with(r#"{"kind":"error""#) {
+        Kind::Error
+    } else {
+        Kind::Other
+    }
+}
+
+fn seconds(duration: Duration) -> String {
+    format!("{:.1} s", duration.as_secs_f64())
+}
+
+fn fail_with(problems: &[String], what: &str) -> ! {
+    let shown: Vec<&str> = problems.iter().take(8).map(String::as_str).collect();
+    panic!(
+        "{what}: {} problem(s); the first {}:\n{}",
+        problems.len(),
+        shown.len(),
+        shown.join("\n")
+    );
+}
+
+// ---- the manifest and the tested range ------------------------------------------------------
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_manifest_sections_cover_every_line_of_the_file() {
+    let sections = sections();
+    let shape: Vec<(&str, usize, usize)> = sections
+        .iter()
+        .map(|section| (section.name.as_str(), section.first_line, section.lines))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            ("worked-examples", 1, 18),
+            ("nfr2-matrix", 19, 400),
+            ("seeded", 419, 400),
+            ("deliberately-refused", 819, 3),
+        ]
+    );
+    for section in &sections[..3] {
+        assert_eq!(section.expect, "grid-result", "{}", section.name);
+    }
+    assert_eq!(sections[3].expect, "error:limit-exceeded limit=positions");
+    assert_eq!(request_lines().len(), 821);
+    assert_eq!(matrix_lines().len(), 821);
+}
+
+fn decoded_section(name: &str) -> Vec<GridRequest> {
+    matrix_lines()
+        .into_iter()
+        .filter(|line| line.section == name)
+        .map(|line| {
+            decode_request(line.text.as_bytes())
+                .unwrap_or_else(|error| panic!("{}: {error:?}", line.label()))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_file_still_covers_the_tested_range() {
+    // The range of AC6.2.3 (BR3.2), read from the file itself, so a regenerated
+    // file that lost part of it fails here and not silently. This is test
+    // coverage, not a limit on accepted values.
+    let matrix = decoded_section("nfr2-matrix");
+    assert_eq!(matrix.len(), 400);
+
+    // Sample rates 44.1, 48, 88.2, 96 and 192 kHz.
+    let mut rates: Vec<u64> = matrix
+        .iter()
+        .map(|request| request.sample_rate.to_u64().expect("a small rate"))
+        .collect();
+    rates.sort_unstable();
+    rates.dedup();
+    assert_eq!(rates, [44_100, 48_000, 88_200, 96_000, 192_000]);
+
+    // Tempos from 20 to 400 BPM, fractional ones included.
+    let tempos: Vec<&str> = matrix
+        .iter()
+        .map(|request| request.tempo.value.as_str())
+        .collect();
+    let values: Vec<f64> = tempos
+        .iter()
+        .map(|text| text.parse().expect("a decimal tempo"))
+        .collect();
+    let (lowest, highest) = values
+        .iter()
+        .fold((f64::MAX, f64::MIN), |(low, high), value| {
+            (low.min(*value), high.max(*value))
+        });
+    assert!(
+        lowest <= 20.0 && highest >= 400.0 - 0.01,
+        "{lowest} to {highest}"
+    );
+    assert!(tempos.contains(&"20") && tempos.contains(&"400"));
+    let mut fractional: Vec<&str> = tempos.iter().copied().filter(|t| t.contains('.')).collect();
+    fractional.sort_unstable();
+    fractional.dedup();
+    assert!(fractional.len() >= 3, "fractional tempos: {fractional:?}");
+
+    // Positions near the origin and hundreds of bars in.
+    let starts: Vec<u64> = matrix
+        .iter()
+        .map(|request| request.start_bar.to_u64().expect("a small bar"))
+        .collect();
+    assert!(starts.iter().any(|bar| *bar <= 2), "no near-origin start");
+    assert!(
+        starts.iter().any(|bar| *bar >= 300),
+        "no start hundreds of bars in"
+    );
+
+    // Each of the four agreed meters: 4/4, 3/4, 6/8 grouped 3+3 with a
+    // dotted-quarter tempo, and 7/8 grouped 2+2+3.
+    let has_meter = |numerator: u64, denominator: u64, grouping: &[u64], dotted: bool| {
+        matrix.iter().any(|request| {
+            request.meter.numerator.to_u64() == Some(numerator)
+                && request.meter.denominator.to_u64() == Some(denominator)
+                && request
+                    .beat_grouping
+                    .iter()
+                    .map(|part| part.to_u64())
+                    .eq(grouping.iter().map(|part| Some(*part)))
+                && request.tempo.dotted == dotted
+                && (!dotted || request.tempo.note == "quarter")
+        })
+    };
+    assert!(has_meter(4, 4, &[1, 1, 1, 1], false), "4/4");
+    assert!(has_meter(3, 4, &[1, 1, 1], false), "3/4");
+    assert!(
+        has_meter(6, 8, &[3, 3], true),
+        "6/8 grouped 3+3, dotted quarter"
+    );
+    assert!(has_meter(7, 8, &[2, 2, 3], false), "7/8 grouped 2+2+3");
+
+    // Several groups of divisions, with and without frame rounding.
+    let mut groups: Vec<Vec<u64>> = matrix
+        .iter()
+        .map(|request| {
+            let mut group: Vec<u64> = request
+                .divisions
+                .iter()
+                .map(|d| d.to_u64().expect("small"))
+                .collect();
+            group.sort_unstable();
+            group.dedup();
+            group
+        })
+        .collect();
+    groups.sort();
+    groups.dedup();
+    assert!(groups.len() >= 5, "division groups: {groups:?}");
+    assert!(
+        matrix
+            .iter()
+            .any(|request| request.frame_rounding.is_none())
+    );
+    assert!(
+        matrix
+            .iter()
+            .any(|request| request.frame_rounding.as_deref() == Some("nearest"))
+    );
+
+    // The worked examples and the seeded set are all there (BR3.2).
+    assert_eq!(decoded_section("worked-examples").len(), 18);
+    assert_eq!(decoded_section("seeded").len(), 400);
+}
+
+// ---- the three surfaces, line by line -------------------------------------------------------------
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_agrees_on_the_library_the_program_and_the_bridge() {
+    let started = Instant::now();
+    let lines = matrix_lines();
+    assert_eq!(lines.len(), 821);
+
+    // The bridge answers every line in one batch; its answers are files, read
+    // one at a time below.
+    let inputs: Vec<Vec<u8>> = lines
+        .iter()
+        .map(|line| line.text.clone().into_bytes())
+        .collect();
+    let node_started = Instant::now();
+    let batch = run_node("matrix/lines", &inputs, true)
+        .unwrap_or_else(|message| panic!("the compiled-bridge step could not run: {message}"));
+    let node_time = node_started.elapsed();
+    assert_eq!(batch.len(), 821);
+
+    let mut problems: Vec<String> = Vec::new();
+    let (mut library_time, mut program_time) = (Duration::ZERO, Duration::ZERO);
+    let mut results = 0_usize;
+    for (index, line) in lines.iter().enumerate() {
+        let label = line.label();
+
+        let at = Instant::now();
+        let library = library_text(line.text.as_bytes());
+        library_time += at.elapsed();
+        if let Err(message) = check_kind(line, &library) {
+            problems.push(message);
+            continue;
+        }
+        results += usize::from(line.expects_result);
+
+        let at = Instant::now();
+        let program = run_program(line.text.as_bytes()).and_then(|run| run.outcome_line());
+        program_time += at.elapsed();
+        let program = match program {
+            Ok(outcome) if outcome.on_stdout == line.expects_result => outcome.text,
+            Ok(outcome) => {
+                problems.push(format!(
+                    "{label}: timetravel program: the outcome arrived on standard {}",
+                    if outcome.on_stdout { "output" } else { "error" }
+                ));
+                continue;
+            }
+            Err(message) => {
+                problems.push(format!("{label}: timetravel program: {message}"));
+                continue;
+            }
+        };
+
+        let bridge = match batch.answer(index) {
+            Ok(text) => text,
+            Err(message) => {
+                problems.push(format!("{label}: compiled bridge: {message}"));
+                continue;
+            }
+        };
+        problems.extend(compare_line(&label, &library, &program, &bridge));
+    }
+    remove_node_scratch("matrix/lines");
+
+    println!(
+        "matrix: {} lines ({results} grid results, {} refused) on three surfaces in {}: \
+         Node batch {}, library {}, real program {} (one process per request)",
+        lines.len(),
+        lines.len() - results,
+        seconds(started.elapsed()),
+        seconds(node_time),
+        seconds(library_time),
+        seconds(program_time),
+    );
+    if !problems.is_empty() {
+        fail_with(&problems, "the matrix");
+    }
+    assert_eq!(
+        results, 818,
+        "every line but the three refused is a grid result"
+    );
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_deliberately_refused_lines_are_limit_exceeded_on_positions_on_every_surface() {
+    let refused: Vec<MatrixLine> = matrix_lines()
+        .into_iter()
+        .filter(|line| line.section == "deliberately-refused")
+        .collect();
+    assert_eq!(refused.len(), 3);
+
+    let inputs: Vec<Vec<u8>> = refused
+        .iter()
+        .map(|line| line.text.clone().into_bytes())
+        .collect();
+    let batch = run_node("matrix/refused", &inputs, false)
+        .unwrap_or_else(|message| panic!("the compiled-bridge step could not run: {message}"));
+    for (index, line) in refused.iter().enumerate() {
+        let label = line.label();
+        for (surface, text) in [
+            ("library", library_text(line.text.as_bytes())),
+            (
+                "timetravel program",
+                run_program(line.text.as_bytes())
+                    .and_then(|run| run.outcome_line())
+                    .map(|outcome| {
+                        assert!(
+                            !outcome.on_stdout,
+                            "{label}: an error arrives on standard error"
+                        );
+                        outcome.text
+                    })
+                    .unwrap_or_else(|message| panic!("{label}: {message}")),
+            ),
+            (
+                "compiled bridge",
+                batch
+                    .answer(index)
+                    .unwrap_or_else(|message| panic!("{label}: {message}")),
+            ),
+        ] {
+            let Ok(Outcome::Error(error)) = decode_outcome(&text) else {
+                panic!("{label}: the {surface} did not give an error: {text}");
+            };
+            assert_eq!(error.code, ErrorCode::LimitExceeded, "{label}: {surface}");
+            let limit = error.limit.as_ref().expect("a named limit");
+            assert_eq!(limit.name, "positions", "{label}: {surface}");
+            assert_eq!(limit.value, "200000", "{label}: {surface}");
+        }
+    }
+    remove_node_scratch("matrix/refused");
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_a_difference_is_reported_with_its_line_its_section_and_the_surface() {
+    // Line 4 is bar 5 alone, in the worked examples. A surface that differs is
+    // named, the one that agrees is not.
+    let lines = matrix_lines();
+    let line = &lines[3];
+    assert_eq!(line.section, "worked-examples");
+    let library = library_text(line.text.as_bytes());
+
+    let mut bridge = library.clone().into_bytes();
+    let offset = bridge.len() / 2;
+    bridge[offset] = if bridge[offset] == b'7' { b'8' } else { b'7' };
+    let bridge = String::from_utf8(bridge).expect("ASCII");
+
+    let messages = compare_line(&line.label(), &library, &library, &bridge);
+    assert_eq!(messages.len(), 1, "{messages:?}");
+    let message = &messages[0];
+    assert!(message.contains("line 4 (worked-examples)"), "{message}");
+    assert!(message.contains("compiled bridge"), "{message}");
+    assert!(
+        message.contains(&format!("byte offset {offset}")),
+        "{message}"
+    );
+    assert!(!message.contains("timetravel program"), "{message}");
+
+    // Both differ: both are named. Neither differs: nothing is reported.
+    let both = compare_line(&line.label(), &library, &bridge, &bridge);
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(compare_line(&line.label(), &library, &library, &library).is_empty());
+}
+
+// ---- divisions 24,000 and 24,001 (the CLI half of the split check) ----------------------------------
+
+/// The committed request file, exactly: 120 quarter-note BPM, 4/4, 48 kHz, one
+/// bar from bar 1, divisions 24,000 and 24,001. The engine half
+/// (`model_agrees_on_divisions_24000_and_24001`) asserts the same content, so one
+/// half cannot drift to another request (NFR10.11).
+const REQUEST_24000: &str = "{\"version\":\"0.1\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[24000,24001]}\n";
+
+fn request_24000() -> String {
+    fs::read_to_string(matrix_folder().join("divisions-24000-24001.json"))
+        .expect("fixtures/matrix/divisions-24000-24001.json")
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_24000_request_file_holds_the_agreed_request() {
+    let text = request_24000();
+    assert_eq!(text, REQUEST_24000);
+    let request = decode_request(text.as_bytes()).expect("a request");
+    assert_eq!(request.tempo.value, "120");
+    assert_eq!(request.tempo.note, "quarter");
+    assert!(!request.tempo.dotted);
+    assert_eq!(request.meter.numerator.to_u64(), Some(4));
+    assert_eq!(request.meter.denominator.to_u64(), Some(4));
+    assert_eq!(request.sample_rate.to_u64(), Some(48_000));
+    assert_eq!(request.start_bar.to_u64(), Some(1));
+    assert_eq!(request.bar_count.to_u64(), Some(1));
+    let divisions: Vec<Option<u64>> = request.divisions.iter().map(|d| d.to_u64()).collect();
+    assert_eq!(divisions, [Some(24_000), Some(24_001)]);
+    assert_eq!(request.frame_rounding, None);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_divisions_24000_and_24001_agree_between_the_library_the_program_and_the_bridge() {
+    let started = Instant::now();
+    let text = request_24000();
+    assert_eq!(text, REQUEST_24000, "the request file changed");
+    let label = "divisions 24,000 and 24,001";
+
+    let library = library_text(text.as_bytes());
+    let program = run_program(text.as_bytes())
+        .and_then(|run| run.outcome_line())
+        .unwrap_or_else(|message| panic!("{label}: timetravel program: {message}"));
+    assert!(
+        program.on_stdout,
+        "{label}: a result arrives on standard output"
+    );
+    let batch = run_node("matrix/divisions", &[text.clone().into_bytes()], true)
+        .unwrap_or_else(|message| panic!("the compiled-bridge step could not run: {message}"));
+    let bridge = batch
+        .answer(0)
+        .unwrap_or_else(|message| panic!("{label}: compiled bridge: {message}"));
+
+    let problems = compare_line(label, &library, &program.text, &bridge);
+    remove_node_scratch("matrix/divisions");
+    if !problems.is_empty() {
+        fail_with(&problems, label);
+    }
+
+    // The result is the one the owner described: division 24,000 is eligible (a
+    // step of exactly one frame), division 24,001 is a step shorter than one
+    // frame, so it is unavailable in each of the four spans.
+    let Ok(Outcome::GridResult(result)) = decode_outcome(&library) else {
+        panic!("{label}: the library did not give a grid result");
+    };
+    assert_eq!(result.positions.len(), 96_000, "4 spans x 24,000 steps");
+    assert_eq!(result.unavailable_spans.len(), 4);
+    for (index, span) in result.unavailable_spans.iter().enumerate() {
+        assert_eq!(span.division, 24_001, "span entry {index}");
+        assert_eq!(span.span, u64::try_from(index + 1).expect("small"));
+        assert_eq!(span.reason, "step-shorter-than-one-frame");
+        assert_eq!(span.frames_per_step.numerator, "24000");
+        assert_eq!(span.frames_per_step.denominator, "24001");
+    }
+    println!(
+        "divisions 24,000 and 24,001: {} bytes agree on three surfaces in {}",
+        library.len(),
+        seconds(started.elapsed())
+    );
+}

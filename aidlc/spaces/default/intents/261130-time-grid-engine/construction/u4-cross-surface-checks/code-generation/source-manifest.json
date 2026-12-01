@@ -1,0 +1,12 @@
+{
+  "stage": "code-generation",
+  "unit": "u4-cross-surface-checks",
+  "version": 1,
+  "writes": [
+    { "path": "README.md" },
+    { "path": "crates/" },
+    { "path": "fixtures/" },
+    { "path": "scripts/" },
+    { "path": "docs/checkpoints/" }
+  ]
+}
