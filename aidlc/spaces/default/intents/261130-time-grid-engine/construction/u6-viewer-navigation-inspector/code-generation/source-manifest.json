@@ -1,0 +1,13 @@
+{
+  "stage": "code-generation",
+  "unit": "u6-viewer-navigation-inspector",
+  "version": 1,
+  "writes": [
+    { "path": "README.md" },
+    { "path": "crates/timetravel-viewer-core/" },
+    { "path": "crates/timetravel-viewer/" },
+    { "path": "measure/" },
+    { "path": "scripts/check.sh" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

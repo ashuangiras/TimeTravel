@@ -19,10 +19,19 @@
 //!   `bridge-loader-measure.js`;
 //! - the hook `window.__ttMeasure`: `setView(originFrames, spanFrames)`, a
 //!   measurement-only write of the exact view in whole frames; `view()`, a read of
-//!   the view; and `memory()`, an asynchronous read of the viewer module's
+//!   the view; `memory()`, an asynchronous read of the viewer module's
 //!   linear memory, the bridge module's (asked of the worker through
 //!   `__ttBridgeMemoryBytes`), the number of tiles held and whether a tile is
-//!   pinned. A memory read is made between runs, never during a gesture (PD10).
+//!   pinned (a memory read is made between runs, never during a gesture, PD10);
+//!   and `gate()`, a read of the request gate: `{ inFlight, waiting,
+//!   receivedUnapplied }` (U6, LC56);
+//! - the keyboard marks (U6, LC57, PD "The runtime path of a key press that waits
+//!   for a window"): `tt:key-down` (the key event reached the handler),
+//!   `tt:move-started` (a handled press is finished, or its move is pending),
+//!   `tt:move-completed` (a waiting move landed; detail `retargets`) and
+//!   `tt:focus-frame` (the first draw that shows the state change the measured
+//!   press caused, tied to a token; see `measure_logic::KeyMarks`);
+//! - the test injection `window.__ttInject` (`inject.rs`).
 //!
 //! Nothing here changes what the viewer does: every function reads the state or
 //! writes a mark.
@@ -38,6 +47,7 @@ use wasm_bindgen::closure::Closure;
 use wasm_bindgen_futures::{JsFuture, future_to_promise};
 use web_sys::HtmlCanvasElement;
 
+use crate::measure_logic::KeyMarks;
 use crate::scheduler::Scheduler;
 
 /// What the marks need between one task and the next.
@@ -55,6 +65,7 @@ struct Track {
 
 thread_local! {
     static TRACK: RefCell<Track> = RefCell::new(Track::default());
+    static KEYS: RefCell<KeyMarks> = RefCell::new(KeyMarks::default());
 }
 
 /// The word for a request's kind in a mark's detail.
@@ -105,9 +116,9 @@ fn number(value: usize) -> JsValue {
     JsValue::from_f64(value as f64)
 }
 
-/// A request id as a JavaScript number.
+/// A request id (or any counter) as a JavaScript number.
 #[allow(clippy::cast_precision_loss)]
-fn id_number(id: u64) -> JsValue {
+pub(crate) fn id_number(id: u64) -> JsValue {
     JsValue::from_f64(id as f64)
 }
 
@@ -165,6 +176,8 @@ pub fn discarded(id: u64) {
         track.kinds.remove(&id);
         track.bytes.remove(&id);
     });
+    // A request discarded as superseded holds nothing back any more.
+    crate::inject::discarded(id);
 }
 
 /// The live answer was parsed (`tt:parsed`); `positions` is the count in the
@@ -250,6 +263,123 @@ pub fn draw_end() {
     if TRACK.with_borrow_mut(|track| std::mem::take(&mut track.first_draw_pending)) {
         mark("tt:first-draw", &[]);
     }
+    // The first draw after the token was armed shows the measured press's state
+    // change (PD "What `tt:focus-frame` ends on"): a draw before it was armed
+    // cannot end the measurement.
+    if let Some(drawn) = KEYS.with_borrow_mut(KeyMarks::drawn) {
+        let superseded = js_sys::Array::new();
+        for seq in drawn.superseded {
+            superseded.push(&id_number(seq));
+        }
+        mark(
+            "tt:focus-frame",
+            &[
+                ("seq", id_number(drawn.seq)),
+                ("superseded", superseded.into()),
+            ],
+        );
+    }
+}
+
+/// A key event reached the canvas's handler (`tt:key-down`). Returns the press's
+/// sequence number, which the later marks of the same press carry.
+pub fn key_down() -> u64 {
+    let seq = KEYS.with_borrow_mut(KeyMarks::key_down);
+    mark("tt:key-down", &[("seq", id_number(seq))]);
+    seq
+}
+
+/// What a press can change that the focus-frame measures: the focus line's
+/// landing count, the selected position and the view. Two equal signatures mean
+/// the press changed nothing.
+pub fn press_signature(state: &ViewerState) -> String {
+    let navigation = state.navigation();
+    let view = state.viewport().map_or_else(String::new, |view| {
+        format!("{}/{}", view.origin(), view.visible_span())
+    });
+    format!(
+        "{}|{:?}|{view}",
+        navigation.landings(),
+        navigation.selection().map(|selection| &selection.position)
+    )
+}
+
+/// A handled press is finished (`tt:move-started`): its move is pending (waiting
+/// for a window) or it needed none. `before` is [`press_signature`] taken before
+/// the press. A press that landed at once, or changed the view, arms the
+/// focus-frame token now; one that waits arms it at `tt:move-completed`; one that
+/// changed nothing never arms it.
+pub fn press_finished(seq: u64, before: &str, state: &ViewerState) {
+    let waiting = state.navigation().pending().is_some();
+    let changed = press_signature(state) != before;
+    KEYS.with_borrow_mut(|keys| keys.handled(seq, waiting, changed));
+    mark(
+        "tt:move-started",
+        &[
+            ("seq", id_number(seq)),
+            ("waiting", JsValue::from_bool(waiting)),
+        ],
+    );
+}
+
+/// The pending move was re-targeted to a later bar.
+pub fn move_advanced() {
+    KEYS.with_borrow_mut(KeyMarks::advanced);
+}
+
+/// The move landed (`tt:move-completed`, detail `retargets`); the focus-frame
+/// token is armed for the press that started it.
+pub fn move_completed() {
+    let done = KEYS.with_borrow_mut(KeyMarks::completed);
+    mark(
+        "tt:move-completed",
+        &[
+            ("seq", done.seq.map_or(JsValue::NULL, id_number)),
+            ("retargets", JsValue::from_f64(f64::from(done.retargets))),
+        ],
+    );
+}
+
+/// The request gate as a plain object (`__ttMeasure.gate()`): `inFlight` is the
+/// id of the request in the worker's slot or null; `waiting` whether a request
+/// waits for the slot (it has no id until it is sent); `receivedUnapplied` the
+/// ids of live answers received and not yet applied. `inFlightKind` and
+/// `waitingKind` add the kind of each (`window`, `row`, `membership`, `update`),
+/// so a check can tell which stage a pin or row fetch is in.
+fn gate_snapshot(state: &ViewerState) -> JsValue {
+    let session = state.session();
+    let gate = session.gate();
+    let object = js_sys::Object::new();
+    let set = |key: &str, value: &JsValue| {
+        js_sys::Reflect::set(&object, &JsValue::from_str(key), value).ok();
+    };
+    let running = gate.in_worker();
+    set(
+        "inFlight",
+        &running.map_or(JsValue::NULL, |running| id_number(running.id)),
+    );
+    set(
+        "inFlightKind",
+        &running.map_or(JsValue::NULL, |running| {
+            JsValue::from_str(kind_name(running.kind))
+        }),
+    );
+    set(
+        "waiting",
+        &JsValue::from_bool(gate.waiting_kind().is_some()),
+    );
+    set(
+        "waitingKind",
+        &gate
+            .waiting_kind()
+            .map_or(JsValue::NULL, |kind| JsValue::from_str(kind_name(kind))),
+    );
+    let received = js_sys::Array::new();
+    for id in session.received_unapplied() {
+        received.push(&id_number(id));
+    }
+    set("receivedUnapplied", &received.into());
+    object.into()
 }
 
 /// The byte length of the viewer module's own linear memory.
@@ -357,6 +487,12 @@ pub fn install_hook(state: RwSignal<ViewerState>, scheduler: Scheduler) {
     });
     js_sys::Reflect::set(&hook, &JsValue::from_str("memory"), read_memory.as_ref()).ok();
     read_memory.forget();
+    // gate() reads the request gate: which stage a request is in.
+    let read_gate =
+        Closure::<dyn Fn() -> JsValue>::new(move || state.with_untracked(gate_snapshot));
+    js_sys::Reflect::set(&hook, &JsValue::from_str("gate"), read_gate.as_ref()).ok();
+    read_gate.forget();
+    crate::inject::install();
     if let Some(window) = web_sys::window() {
         js_sys::Reflect::set(&window, &JsValue::from_str("__ttMeasure"), &hook).ok();
     }

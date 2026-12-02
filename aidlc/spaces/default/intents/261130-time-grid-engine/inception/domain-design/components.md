@@ -556,36 +556,51 @@ components:
         attributes: [exactOrigin, visibleSpan, zoomLevel, rangeEdges]
 
   - name: Navigation
-    summary: Keyboard focus, selection and the shortcut keys.
+    summary: Keyboard focus on ticks, unavailable spans and row statuses, the pending move, the selection with its unverified state, and the shortcut keys.
     behaviour: >
       Owns focus and selection (REQ FR7.5, FR7.7) and the shortcut keys: it turns the keys into actions
       (the arrow keys move focus; + and − zoom, 0 fits the range, Shift+Left, Shift+Right, Home and End
-      pan, all as pan and zoom calls to TimelineView) and applies them only while the timeline has focus.
+      pan, all as pan and zoom calls to TimelineView) and applies them only while the timeline has focus;
+      exactly the listed keys are handled (also = and the keypad +, − and 0), a key with Ctrl, Meta or Alt
+      held or typed while an input method composes is not handled, and the page stops the browser's own
+      action only for a handled key.
       A hit position that TimelineView publishes (a click) reaches Navigation by subscription, and
       Navigation sets focus or selection from it. Focus moves with the arrow keys and never changes the
-      selection; Enter, or a click, selects; the selection stays until another tick is selected or a
+      selection; Enter, or a click on a tick, selects; the selection stays until another tick is selected or a
       successful changed update clears it.
+      A focus is a stop (a tick, an unavailable span, or a row's status when the row shows neither) kept with
+      a snapshot of its row's division, exact position, remembered position and focus-line text, so it
+      survives a load or an eviction with no change and no announcement. Left and Right ask the read model
+      for the neighbouring stop (a stop, the range end, blocked, or beyond the loaded data); beyond the loaded
+      data the focus stays, the view is brought to the edge of the wanted bar and a pending move completes when
+      the data arrives, if nothing newer has happened (a newer key, a click, a blur, a changed update, a removed
+      row, a wheel turn, a drag, the scrollbar, Zoom in, Zoom out and Fit range cancel it). A move that can never
+      load says why once, in U5's words, through a status message Navigation queues and U5's board shows last
+      in the frame, unless a newer window failure that covers the move's target has just raised U5's alert.
       Where focus lands after Up or Down follows the agreed rule (the tick at the same exact position, else
-      the first visible tick, else the row's label or status). When a new grid or row set is committed it
+      the first visible tick, else the first visible span, else the row's status). When a new grid or row set is committed it
       reconciles focus and selection: a successful update with changed settings or a changed range clears
       both; a row change keeps the selection while a remaining row still reaches it, clears it only when
       the engine's own membership says no remaining row reaches it, and otherwise (none known to reach it
       but some rows could not be checked) retains it with an explicit unverified status that names those
       rows, to be decided again when their membership is known; a fetch, an eviction or a failed check
       alone never clears it (REQ FR7.9, DQ5). Reach is decided from the engine's membership lists, not recomputed (DQ6).
+      [amended 2026-12-03, U6 / Bolt 6]
     responsibilities:
       - Focus, selection and their reconciliation
-      - Keyboard shortcuts, where they apply, and turning them into pan and zoom calls
-      - Setting focus or selection from the hit positions TimelineView publishes
+      - The stops of a row, the focus snapshot and the pending move with its one outcome per retry
+      - Keyboard shortcuts, where they apply, and turning them into pan and zoom calls (zoom anchored on the focus)
+      - Setting focus or selection from the hit positions TimelineView publishes, and the hover hit for the preview
+      - Deciding the selection from the engine's evidence, including the unverified state and its announcement
     depends_on:
       - component: GridSession
-        interaction: Reads the committed grid and row set and reconciles focus and selection
+        interaction: Reads the committed grid and row set through the read model (the stops, the row states, the engine's membership lists, whether a load for a bar is outstanding, the window-failure serial) and reconciles focus and selection
         style: event
       - component: TimelineView
-        interaction: Sends pan and zoom actions, asks which ticks are visible, keeps the focused tick in view, hands over the markers, and subscribes to hit positions
+        interaction: Sends pan and zoom actions, asks which ticks are visible, reveals a stop or a bar edge in the view as one exact change, hands over the markers (the focus mark has three shapes), and subscribes to hit positions
         style: sync
       - component: Messages
-        interaction: Supplies a selection-cleared notice, when reconciliation clears the selection, through the input that Messages owns
+        interaction: Supplies a selection notice (cleared, or unverified with its rows) and the blocked-move line through the inputs that Messages owns
         style: event
     dependents:
       - component: Inspector
@@ -594,24 +609,24 @@ components:
     entities:
       - name: Selection
         identifier: the selected position
-        attributes: [position, reachingDivisions]
+        attributes: [position, reachingDivisions, unverified]
         references:
           - entity: GridPosition
             owned_by: GridGenerator
             relationship: a selection names one position of the displayed grid
       - name: FocusPosition
         identifier: the focus stop
-        attributes: [row, stop, position]
+        attributes: [row, stop, position, snapshot]
         references:
           - entity: GridPosition
             owned_by: GridGenerator
-            relationship: a focus stop is a tick, or an unavailable span or label
+            relationship: a focus stop is a tick, or an unavailable span or a row's status
           - entity: UnavailableSpan
             owned_by: GridGenerator
             relationship: an unavailable span can be a focus stop
 
   - name: Inspector
-    summary: The text readout of the selected tick, the keyboard focus and the recorded-response source line.
+    summary: The text readout of the selected tick, the keyboard focus line, the unverified status and the recorded-response source line.
     behaviour: >
       Reads the displayed grid and Navigation's selection and focus and shows them as text without hover:
       bar, beat and fraction of the beat; the exact musical position; the elapsed time (exact, with a
@@ -619,8 +634,17 @@ components:
       rounded frame; the divisions that share the position; the focus line; and the source line when a
       recorded response is shown, which it reads from the displayed grid's source (REQ FR7.8, NFR6). Frames
       4,000 and 4,800 are read independently.
+      The focus line is a pure function of the focus snapshot and of whether the focused tick is the selected
+      one: it describes a tick, an unavailable span or a row's status, or reads "Keyboard focus: none"; it is
+      written, and announced, only when focus lands on a different stop or that selected state changes.
+      While the selection is retained as unverified, the selected tick's lines are followed by the unverified
+      lines, worked out from the engine's evidence each time they are shown: a first line, then one sentence for
+      each reason (not checked yet, too large to ask on its own, the check failed) naming its rows, never
+      promising an answer except for rows really not checked yet. The hover preview for a tick or a span is
+      built here from the same words as the focus line and the inspector. [amended 2026-12-03, U6 / Bolt 6]
     responsibilities:
       - The selected-tick readout and the focus line
+      - The unverified status lines and the hover preview text
     depends_on:
       - component: GridSession
         interaction: Reads the displayed grid and its source
@@ -714,8 +738,8 @@ The dotted arrow is a subscription, not a call: Navigation subscribes to the hit
 | SettingsForm | The settings bar, field parse checks, the Bars to show limit, Update grid | GridSession, Messages | none | SettingsDraft |
 | GridSession | Submissions, displayed grid and its source, rows and Add checks, live or recorded mode, status | BrowserBridge, RecordedResponses, GridContract | SettingsForm, TimelineView, Navigation, Inspector, Messages | Submission, DisplayedGrid, RowSet |
 | TimelineView | Viewport, drawing, controls, row labels, hit testing, exact origin subtraction | GridSession | Navigation | Viewport |
-| Navigation | Focus, selection, shortcut keys as pan and zoom calls, and supplying the selection-cleared notice | GridSession, TimelineView, Messages | Inspector | Selection, FocusPosition |
-| Inspector | The text readout | GridSession, Navigation | none | none |
+| Navigation | Focus (ticks, unavailable spans, row statuses), the pending move, selection with its unverified state, shortcut keys as pan and zoom calls, and supplying the selection notice and the blocked-move line | GridSession, TimelineView, Messages | Inspector | Selection, FocusPosition |
+| Inspector | The text readout, the focus line and the unverified lines | GridSession, Navigation | none | none |
 | Messages | The one message list and announcements, and the input for the selection-cleared notice | GridSession | SettingsForm, Navigation | Message |
 
 ## Entity Ownership
@@ -740,8 +764,8 @@ Each entity has exactly one owning component. The entities are logical model con
 | DisplayedGrid | GridSession | the submission it came from | submission, result, isPreviousResult, source (live, or recorded with the example name) | GridResult (GridContract) |
 | RowSet | GridSession | the divisions listed, in order | divisions, appliedState | Division (GridGenerator) |
 | Viewport | TimelineView | the one timeline viewport | exactOrigin, visibleSpan, zoomLevel, rangeEdges | none |
-| Selection | Navigation | the selected position | position, reachingDivisions | GridPosition (GridGenerator) |
-| FocusPosition | Navigation | the focus stop | row, stop, position | GridPosition, UnavailableSpan (GridGenerator) |
+| Selection | Navigation | the selected position | position, reachingDivisions, unverified | GridPosition (GridGenerator) |
+| FocusPosition | Navigation | the focus stop | row, stop, position, snapshot | GridPosition, UnavailableSpan (GridGenerator) |
 | Message | Messages | the message key | key, text, kind, announcement | none |
 
 `GridGenerator` owns what a `GridPosition` and an `UnavailableSpan` mean; `GridContract` owns how public results express them. This assigns responsibility without prescribing duplicate Rust types. [DQ7]
@@ -794,6 +818,7 @@ Every component is a separate block for at least one of: a distinct concern, a d
 - The wire format must preserve enough information for TimelineView to subtract an exact viewport origin from an exact position before converting to pixels; this is a constraint on the wire format, which stays open. [DQ9]
 - Carried to Functional Design from the refined mockups review: Update grid stays enabled and focused while a request is pending and only the latest submission may update the result or status; one row change is processed at a time and row changes pause while a grid update is pending; in recorded mode a row change needs a matching recorded response and, if none matches, the current grid is kept and the mismatch is reported (GridSession, RecordedResponses and Messages carry this); FR7.9 and AC7.2.2 are clarified together so that removing a row clears the selection only if no remaining row reaches the selected position. These shape GridSession and Navigation but are not decided here. [RMK] [DQ9]
 - Amended 2026-12-02 (U5 Code Generation, with FR7.9 and AC7.2.2): Navigation's reconciliation after a row removal has a third outcome. It clears the selection only when the engine's own membership says no remaining row reaches it, and retains it with an explicit unverified status naming the rows that could not be checked when none is known to reach it but some could not be checked. GridSession (U5) supplies the engine's membership for the selected position; Navigation (U6) decides. [REQ FR7.9] [US AC7.2.2]
+- Amended 2026-12-03 (U6 / Bolt 6 Code Generation): `Navigation` and `Inspector` are described as built. Navigation holds focus as a stop with a snapshot, the pending move, the selection with its unverified flag (the rows and reasons are worked out from the read model each time, never stored), the hover hit and the queued blocked-move line; it reads GridSession only through a read model (a read-only trait: stops, row states, membership lists, whether a load is outstanding for a bar, the window-failure counter) and calls the viewport's reveal and zoom operations; it never draws. The dependency direction is unchanged: U5 never calls U6. Messages gained the unverified notice and the blocked-move line (Navigation supplies them, Messages does not read Navigation). **Differences from the earlier text:** the Navigation entry's "keeps the focused tick in view" became "reveals the destination of a move and anchors keyboard zoom on the focus"; the label focus stop became a row status stop (the row's words, spoken and shown outside the canvas); the `Selection` entity gains an `unverified` attribute and `FocusPosition` a `snapshot`.
 - Confirmed by the owner in DQ9: `SettingsDraft` (owned by SettingsForm), `Message` (owned by Messages), `BeatSpan` (TimelineDefinition), `Division` (GridGenerator) and `ContractVersion` (GridContract) are logical model concepts; their Rust representation is decided later. [DQ9]
 - The 4 CSS pixel density threshold is a proposal confirmed when the viewer is built; the performance measurement setup belongs to NFR Requirements. [REQ NFR3] [REQ NFR4]
 - The cross-surface checks (REQ FR6.5) are automated from the first slice as part of the test suite and use RecordedResponses; the local pre-merge check and the 80% engine coverage floor apply to the engine components. [TP] [REQ NFR8]

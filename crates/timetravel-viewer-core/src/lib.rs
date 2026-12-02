@@ -30,7 +30,7 @@ mod viewport;
 
 pub use board::MessageBoard;
 pub use bridge_gate::{BridgeGate, Completion, InWorker, Offer, RequestKind, Sent};
-pub use drawing_plan::{DrawingInput, DrawingPlan, Shape, drawing_plan};
+pub use drawing_plan::{DrawingInput, DrawingPlan, FocusMark, Shape, drawing_plan};
 pub use estimate::{
     BUDGET, LeftOut, OverBudgetKind, RowFit, bar_base_cost, bar_cost, bar_of, estimate, fit_rows,
     range_extent, row_cost, window_width,
@@ -42,15 +42,17 @@ pub use hit::{
     DRAG_THRESHOLD_PX, Gesture, GestureEnd, HIT_TOLERANCE_PX, Hit, HitInput, WheelStep,
     canvas_hit_test, sanitize_drag, sanitize_press, sanitize_track_width, sanitize_wheel,
 };
-pub use inspector::{Readout, TickReadout, readout};
+pub use inspector::{Readout, TickReadout, hover_text, readout};
 pub use layout::{Layout, RulerMark, RulerMarks, ruler_marks, tile_ruler_marks};
-pub use membership::{Members, MembershipState, state_from_tile};
+pub use membership::{Members, MembershipState, UncheckedReason, UncheckedRow, state_from_tile};
 pub use message::{
     LATCHED_ENGINE_FAILURE, Message, MessageKind, NO_GRID_YET, NOTHING_SELECTED, SelectionNotice,
-    texts,
+    TIMELINE_INSTRUCTIONS, texts,
 };
 pub use navigation::{
-    CLICK_TOLERANCE_PX, Evidence, Key, Navigation, Selection, TickFocus, hit_test,
+    CLICK_TOLERANCE_PX, Direction, Evidence, Focus, FocusSnapshot, FocusSource, Key, KeyPress,
+    Navigation, PendingMove, REVEAL_MARGIN_PX, RetryOutcome, Selection, SelectionChange,
+    handled_key, hit_test,
 };
 pub use planner::{
     Action, FetchKind, Plan, PlanInput, RequestMemory, RowPlan, RowSegment, RowState,
@@ -67,7 +69,8 @@ pub use settings::{
     SettingsDraft, SettingsField, SettingsProblem,
 };
 pub use tiles::{
-    Eviction, MAX_TILES, Neighbour, TickRef, Tile, TileStore, UnavailableGroup, UnavailableSpan,
+    Eviction, MAX_TILES, Neighbour, StopRef, StopSearch, TickRef, Tile, TileStore,
+    UnavailableGroup, UnavailableSpan,
 };
 pub use viewer::{RowLabel, ViewerState};
 pub use viewport::{Scrollbar, Viewport, Zoom};

@@ -114,10 +114,12 @@ pub enum Hit {
         /// The tick.
         tick: TickRef,
     },
-    /// An unavailable span of a row.
+    /// An unavailable span of a row in one bar.
     Span {
         /// The row's division.
         division: u64,
+        /// The bar the span is in (a click on a span names which bar's span).
+        bar: u64,
         /// The beat group.
         group: u64,
     },
@@ -236,6 +238,7 @@ fn span_at(input: &HitInput<'_>, row: &RowPlan, point: &Ratio) -> Option<Hit> {
         .find(|span| span.start <= *point && *point < span.end && ticks_shown(row, span.bar))
         .map(|span| Hit::Span {
             division: row.division,
+            bar: span.bar,
             group: span.group,
         })
 }

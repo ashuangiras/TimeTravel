@@ -1,0 +1,26 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u6-viewer-navigation-inspector",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7", "NFR8", "NFR9", "NFR10"],
+  "coverage": [
+    { "id": "NFR1", "status": "OK", "target": "NFR1.1" },
+    { "id": "NFR2", "status": "OK", "target": "NFR2.1" },
+    { "id": "NFR3", "status": "OK", "target": "NFR3.1, NFR3.2, NFR3.3, NFR3.4, NFR3.5, NFR3.6, NFR3.7" },
+    { "id": "NFR4", "status": "OK", "target": "NFR4.1, NFR4.2, NFR4.3, NFR4.4, NFR4.5" },
+    { "id": "NFR5", "status": "OK", "target": "NFR5.1, NFR5.2" },
+    { "id": "NFR6", "status": "OK", "target": "NFR6.1, NFR6.2, NFR6.3, NFR6.4, NFR6.5, NFR6.6, NFR6.7" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.1, NFR7.2, NFR7.3" },
+    { "id": "NFR8", "status": "OK", "target": "NFR8.1, NFR8.2, NFR8.3, NFR8.4" },
+    { "id": "NFR9", "status": "OK", "target": "NFR9.1, NFR9.2, NFR9.3" },
+    { "id": "NFR10", "status": "OK", "target": "NFR10.1, NFR10.2, NFR10.3, NFR10.4, NFR10.5, NFR10.6, NFR10.7, NFR10.8" }
+  ],
+  "handoffs": [
+    { "id": "NFR3.7", "status": "N/A", "target": "Every later Bolt: re-measure the keyboard figures and U5's re-run figures when the key handling, the read model, the planner, the apply path or the drawing changes, and report any change; U6 itself re-runs U5's window workloads (b) and (c), time to first visible ticks and the four frame-rate workloads on its build (NFR3.1)." },
+    { "id": "NFR3.5", "status": "N/A", "target": "The U6 checkpoint: provisional keyboard targets (a p95 for a press on loaded data and an end-to-end p95 for a press that waits for a window) are proposed from the measured figures for the owner's decision; none is set before." },
+    { "id": "NFR4.4", "status": "N/A", "target": "Code Generation: add the measurement-only names (__ttInject with delayWindows, failNextWindow, clear and count; tt:key-down, tt:move-started, tt:move-completed, tt:focus-frame) under the measure feature and extend check.sh's MEASURE_NAMES to them; give measure/cdp.mjs an autoRepeat key option; prove __ttInject.count() is zero in every performance run." },
+    { "id": "NFR5.2", "status": "N/A", "target": "Every Bolt until run: Safari, VoiceOver and other screen readers, the three Firefox checks (AX-15, AX-27/28, AX-29), Firefox module-worker support, pointer, wheel and keyboard paths in Safari and Firefox, a real trap outside headless Chrome and Node, normal non-headless windows and the 164-frame manual walkthrough stay unverified." },
+    { "id": "NFR6.7", "status": "N/A", "target": "NFR Design: decide the form of delayWindows(ms) and of failNextWindow(), which must be a non-latching engine failure answer (never a trap or start failure); Code Generation: build the real-page checks of scenarios 14, 15, 16, 19, 19a to 19g where the injection reaches them, 20, 44 and 48 to 52 (17, 18 and 19h stay logic tests) and run them at the checkpoint outside check.sh." },
+    { "id": "NFR10.5", "status": "N/A", "target": "Code Generation test plan: the stub read model with a settable load stage, the planner-before-retry order, the handoff from planned to queued to running to received-but-unapplied, and the window-failure suppression cases (owner carry-forward at the Functional Design approval)." },
+    { "id": "NFR10.7", "status": "N/A", "target": "Code Generation test plan: the bound of each piece of new state and each clearing point of the window-failure map (new epoch, row_list_changed, drop_tentative_row)." }
+  ]
+}

@@ -508,9 +508,37 @@ impl Scene<'_> {
                         self.focus_bracket(self.cx(*x), top, selected_too);
                     }
                 }
+                Shape::FocusSpanBracket { division, x0, x1 } => {
+                    if let Some(top) = self.top(*division) {
+                        // Around the hatched area, which the plan clipped to the
+                        // track.
+                        self.dashed_bracket(self.cx(*x0), self.cx(*x1), top);
+                    }
+                }
+                Shape::FocusStatusBracket { division } => {
+                    if let Some(top) = self.top(*division) {
+                        // Around the row's label cell: its words are spoken and
+                        // shown outside the canvas (FD F1, F4).
+                        self.dashed_bracket(1.0, layout.label_width - 1.0, top);
+                    }
+                }
                 _ => {}
             }
         }
+    }
+
+    /// A dashed focus bracket from `left` to `right` (canvas pixels) around a
+    /// row's cell: the span's hatched area or the row's label (FD F4). The dash
+    /// and the focus colour are the cue, so it differs from the hatching and the
+    /// solid borders around it by shape as well as colour.
+    fn dashed_bracket(&self, left: f64, right: f64, row_top: f64) {
+        let (top, bottom) = (row_top + 3.0, row_top + self.layout.row_height - 3.0);
+        self.ctx.set_stroke_style_str(&self.colors.focus);
+        self.ctx.set_line_width(2.0);
+        self.dash(5.0, 3.0);
+        self.ctx
+            .stroke_rect(left, top, (right - left).max(0.0), bottom - top);
+        self.solid();
     }
 
     /// The focus bracket: `[ | ]` around the focused tick, with an X inside

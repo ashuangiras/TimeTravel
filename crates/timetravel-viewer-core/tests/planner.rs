@@ -585,3 +585,47 @@ fn exact_times_are_not_rounded_by_the_planner() {
     let plan = world.plan();
     assert_eq!(plan.visible_bars, Some((500, 501)));
 }
+
+// ---- Bolt 6, Step 2: the window-failure map in the planner's memory (FD N7) -------------
+
+#[test]
+fn u6_a_window_failure_numbers_the_key_and_the_plan_shows_load_failed_for_its_bars_only() {
+    // Bars 119 and 120 in view, 1 to 119 loaded: bar 119 is Ticks, bar 120 is what
+    // the failed window would have covered (RowState is per segment).
+    let mut world = thousand_bars();
+    world.show_bars(119, 2);
+    let (_, request) = fetched(&world.plan());
+    assert_eq!(world.memory.mark_window_failed(request.clone()), 1);
+    assert_eq!(world.memory.failure_serial(), 1);
+    let plan = world.plan();
+    assert_eq!(
+        plan.action,
+        Action::Reuse,
+        "a failed request is never resent"
+    );
+    for division in FIVE {
+        assert_eq!(
+            segments(&plan, division),
+            [
+                (119, 119, RowState::Ticks),
+                (120, 120, RowState::LoadFailed)
+            ]
+        );
+    }
+    // The map says which window covered which bars and rows: by the key, whatever
+    // is loaded.
+    assert_eq!(world.memory.failure_covering(2, 120), Some(1));
+    assert_eq!(world.memory.failure_covering(2, request.first_bar), Some(1));
+    assert_eq!(
+        world.memory.failure_covering(2, request.last_bar()),
+        Some(1)
+    );
+    assert_eq!(
+        world.memory.failure_covering(2, request.first_bar - 1),
+        None
+    );
+    assert_eq!(
+        world.memory.failure_covering(2, request.last_bar() + 1),
+        None
+    );
+}

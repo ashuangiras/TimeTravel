@@ -232,6 +232,7 @@ fn scenario_24_a_click_inside_an_unavailable_span_hits_the_span_with_its_group()
         scene.hit(100.0, 0),
         Hit::Span {
             division: 1_000,
+            bar: 1,
             group: 1
         },
         "frame 600 + 100 x 225 / 1,200 = 618.75"
@@ -240,10 +241,33 @@ fn scenario_24_a_click_inside_an_unavailable_span_hits_the_span_with_its_group()
         scene.hit(900.0, 0),
         Hit::Span {
             division: 1_000,
+            bar: 1,
             group: 2
         }
     );
     // Past group 2's end there is nothing loaded in this view: no hit.
+}
+
+#[test]
+fn bolt_6_a_hit_on_a_span_names_the_bar_whose_span_it_is() {
+    // The same beat group in a later bar is a different span (FD H1): the 7/8
+    // grid over three bars (2,625 frames each), the view on the end of bar 2 and
+    // the start of bar 3.
+    let setup = Setup::seven_eight();
+    let tiles = setup.store(&[window(1, 3, &[1_000])]);
+    let mut view = Viewport::for_range(frames(0), frames(3 * 2_625), 1_200);
+    view.set_view(frames(2_625 + 2_400), frames(450));
+    let scene = Scene::new(view, tiles, &[(1_000, RowState::Ticks)]);
+    // Bar 2 ends at 5,250; bar 3 starts there and its group 1 is a span again.
+    let bar_3 = scene.hit(1_000.0, 0);
+    assert_eq!(
+        bar_3,
+        Hit::Span {
+            division: 1_000,
+            bar: 3,
+            group: 1
+        }
+    );
 }
 
 #[test]
@@ -258,6 +282,7 @@ fn a_tick_beats_a_span_at_the_same_point_and_the_group_3_ticks_are_hit() {
         scene.hit(200.0, 0),
         Hit::Span {
             division: 1_000,
+            bar: 1,
             group: 2
         }
     );

@@ -29,7 +29,21 @@ const KEYS = {
   Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   Tab: { code: "Tab", windowsVirtualKeyCode: 9 },
   Space: { code: "Space", windowsVirtualKeyCode: 32, text: " ", key: " " },
+  Home: { code: "Home", windowsVirtualKeyCode: 36 },
+  End: { code: "End", windowsVirtualKeyCode: 35 },
+  // The view keys of Bolt 6 (FD K1). `+` and `=` are the same physical key; the
+  // keypad keys have the same `key` values as the main keys and a different `code`.
+  "+": { code: "Equal", windowsVirtualKeyCode: 187, text: "+" },
+  "=": { code: "Equal", windowsVirtualKeyCode: 187, text: "=" },
+  "-": { code: "Minus", windowsVirtualKeyCode: 189, text: "-" },
+  0: { code: "Digit0", windowsVirtualKeyCode: 48, text: "0" },
+  NumpadAdd: { code: "NumpadAdd", windowsVirtualKeyCode: 107, text: "+", key: "+" },
+  NumpadSubtract: { code: "NumpadSubtract", windowsVirtualKeyCode: 109, text: "-", key: "-" },
+  Numpad0: { code: "Numpad0", windowsVirtualKeyCode: 96, text: "0", key: "0" },
 };
+
+/** The modifier bits of Input.dispatchKeyEvent. */
+export const MODIFIERS = { alt: 1, ctrl: 2, meta: 4, shift: 8 };
 
 /** One Chrome process and one page in it. */
 export class ChromePage {
@@ -315,6 +329,20 @@ export class ChromePage {
     return null;
   }
 
+  /**
+   * A real mouse move over the canvas with no button down, to a point given in the
+   * canvas's own CSS pixels (this is what raises the hover preview).
+   */
+  async moveCanvasTo(testId, canvasX, canvasY) {
+    const rect = await this.evaluate(`(() => { const box = document.querySelector('[data-testid="${testId}"]').getBoundingClientRect(); return { x: box.left, y: box.top }; })()`);
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x: rect.x + canvasX, y: rect.y + canvasY, buttons: 0 });
+  }
+
+  /** A real mouse move to a point of the page, in CSS pixels from its top left. */
+  async moveMouseTo(x, y) {
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y, buttons: 0 });
+  }
+
   /** One real wheel notch at a point of the canvas (a negative deltaY scrolls up, zooming in). */
   async wheelCanvasAt(testId, canvasX, canvasY, deltaY) {
     const { rect } = await this.centreOf(testId);
@@ -329,6 +357,44 @@ export class ChromePage {
     const down = { type: base.text ? "keyDown" : "rawKeyDown", key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode, modifiers };
     if (base.text) down.text = base.text;
     await this.send("Input.dispatchKeyEvent", down);
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode, modifiers });
+  }
+
+  /**
+   * A held key: one key down, then `repeats` more key downs with `autoRepeat` set (the
+   * events' `repeat` is true, as a held key's are), then one key up. Each repeat is a
+   * new press for the viewer (FD K1).
+   */
+  async hold(name, repeats, modifiers = 0) {
+    const known = KEYS[name];
+    const key = known ? (known.key ?? name) : name;
+    const base = known ?? { code: `Key${name.toUpperCase()}`, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0), text: name };
+    for (let press = 0; press <= repeats; press += 1) {
+      const down = { type: base.text ? "keyDown" : "rawKeyDown", key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode, modifiers, autoRepeat: press > 0 };
+      if (base.text) down.text = base.text;
+      await this.send("Input.dispatchKeyEvent", down);
+    }
+    await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode, modifiers });
+  }
+
+  /**
+   * A held key at a real repeat cadence (Bolt 6 workloads): `presses` key downs in all,
+   * the first with `autoRepeat` false and the rest true, the n-th sent `n x cadenceMs` after
+   * the first (the schedule is absolute, so a slow reply does not stretch the cadence), then
+   * one key up. `hold()` above sends its events back to back; this one paces them.
+   */
+  async holdAtCadence(name, presses, cadenceMs, modifiers = 0) {
+    const known = KEYS[name];
+    const key = known ? (known.key ?? name) : name;
+    const base = known ?? { code: `Key${name.toUpperCase()}`, windowsVirtualKeyCode: name.toUpperCase().charCodeAt(0), text: name };
+    const started = Date.now();
+    for (let press = 0; press < presses; press += 1) {
+      const wait = started + press * cadenceMs - Date.now();
+      if (wait > 0) await sleep(wait);
+      const down = { type: base.text ? "keyDown" : "rawKeyDown", key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode, modifiers, autoRepeat: press > 0 };
+      if (base.text) down.text = base.text;
+      await this.send("Input.dispatchKeyEvent", down);
+    }
     await this.send("Input.dispatchKeyEvent", { type: "keyUp", key, code: base.code, windowsVirtualKeyCode: base.windowsVirtualKeyCode, modifiers });
   }
 

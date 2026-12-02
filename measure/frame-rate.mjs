@@ -3,6 +3,8 @@
 //
 //   node measure/frame-rate.mjs                      the four workloads of NFR4.1, three runs each
 //   node measure/frame-rate.mjs --workloads 1,4b     some of them (1, 2, 3, 4a, 4b)
+//   node measure/frame-rate.mjs --workloads 5,6      Bolt 6's keyboard workloads (held Right across a window
+//                                                    boundary and back; keyboard zoom on the focus), apart from U5's
 //   node measure/frame-rate.mjs --rounds 1 --min-frames 120     a short run, to prove the script works
 //   node measure/frame-rate.mjs --baseline [--rounds N]         U1's three Zoom in presses (NFR4.3)
 //   options: --dist dist/viewer-measure   (the measurement build; built from index-measure.html,
@@ -55,18 +57,23 @@ import { sleep } from "./cdp.mjs";
 import { renderReport } from "./report.js";
 import { repositoryRoot, startServer } from "./serve.mjs";
 import {
+  BAR_FRAMES,
   INIT_SCRIPT,
   LABEL,
   describeRun,
   fixed,
+  gateIdle,
   machineText,
   openViewer,
   pageNow,
   percentile,
+  q,
   readMarks,
+  requireNoInjection,
   setField,
   setRows,
   settle,
+  skipToTimeline,
   updateGrid,
 } from "./viewer-driver.mjs";
 
@@ -94,7 +101,7 @@ function parseArguments(argv) {
   options.rounds ??= options.baseline ? 1 : 3;
   if (!Number.isInteger(options.rounds) || options.rounds < 1) throw new Error("--rounds must be a positive whole number");
   if (!Number.isInteger(options.minFrames) || options.minFrames < 1) throw new Error("--min-frames must be a positive whole number");
-  const known = ["1", "2", "3", "4a", "4b"];
+  const known = ["1", "2", "3", "4a", "4b", "5", "6"];
   const unknown = options.workloads.filter((name) => !known.includes(name));
   if (unknown.length > 0) throw new Error(`unknown workload ${unknown}; the workloads are ${known}`);
   return options;
@@ -135,6 +142,18 @@ class Input {
     await this.nextFrame();
     await this.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: this.rect.x + x, y: this.rect.y + y, deltaX: 0, deltaY });
     await this.idleFrames(IDLE_FRAMES_AFTER_NOTCH);
+  }
+
+  /** One key press (down and up), one event per animation frame like the pointer workloads. */
+  async key(name, modifiers = 0) {
+    await this.nextFrame();
+    await this.page.press(name, modifiers);
+  }
+
+  /** A held key at a real repeat cadence: `presses` key downs `cadenceMs` apart, then the key up. */
+  async holdKey(name, presses, cadenceMs, modifiers = 0) {
+    await this.nextFrame();
+    await this.page.holdAtCadence(name, presses, cadenceMs, modifiers);
   }
 
   /** One drag: the press, a move per frame for each segment ({ count, dx } at y), the release. */
@@ -259,7 +278,7 @@ async function runOnce(page, workload) {
   return { sequences, ...analyse(recorded.frames, recorded.events, marks) };
 }
 
-function analyse(frames, events, marks) {
+function analyse(frames, events, marks, { heldGapMs = null } = {}) {
   const firstEvent = events[0];
   const lastEvent = events.at(-1);
   const at = (time) => {
@@ -279,6 +298,22 @@ function analyse(frames, events, marks) {
     }
   }
   if (open !== null) waits.push({ from: open, to: frames[endK] });
+  // A held key (the keyboard workloads): its key downs form clusters at the repeat cadence. Every
+  // frame from the first key down of a cluster to one cadence after its last is the key being
+  // held, which is active interaction even when no key down falls in that very frame (the
+  // cadence is two frames), so such a frame is never idle wait. Pointer and wheel workloads have
+  // no clusters (heldGapMs is null) and are classified exactly as before.
+  const clusters = [];
+  if (heldGapMs !== null) {
+    for (const time of events) {
+      const last = clusters.at(-1);
+      if (last && time - last.to <= heldGapMs) {
+        last.to = time;
+        last.count += 1;
+      } else clusters.push({ from: time, to: time, count: 1 });
+    }
+  }
+  const held = clusters.map((cluster) => [cluster.from, cluster.to + (heldGapMs ?? 0)]);
   const responseTimes = marks.filter((mark) => RESPONSE_TASK_MARKS.has(mark.name)).map((mark) => mark.at);
   const inside = (time, from, to) => time > from && time <= to;
   const rows = [];
@@ -287,8 +322,10 @@ function analyse(frames, events, marks) {
     const to = frames[k];
     const hasEvent = events.some((time) => inside(time, from, to));
     const hasResponse = responseTimes.some((time) => inside(time, from, to));
-    const idleWait = !hasEvent && !hasResponse && waits.some((wait) => from >= wait.from && to <= wait.to);
-    rows.push({ ms: to - from, hasEvent, hasResponse, idleWait });
+    const whollyInWait = waits.some((wait) => from >= wait.from && to <= wait.to);
+    const keyHeld = held.some(([begin, end]) => from >= begin && to <= end);
+    const idleWait = !hasEvent && !hasResponse && !keyHeld && whollyInWait;
+    rows.push({ ms: to - from, hasEvent, hasResponse, idleWait, heldWait: !hasEvent && !hasResponse && keyHeld && whollyInWait });
   }
   const active = rows.filter((row) => !row.idleWait);
   const draws = [];
@@ -301,6 +338,13 @@ function analyse(frames, events, marks) {
     }
   }
   const slow = active.filter((row) => row.ms > FRAME_MS);
+  // Per cluster: the key downs, the observed repeat gaps and the windows the planner wanted while it was held.
+  const holds = clusters.map((cluster, index) => ({
+    presses: cluster.count,
+    wanted: marks.filter((mark) => mark.name === "tt:request-wanted" && mark.at >= cluster.from && mark.at < (clusters[index + 1]?.from ?? Infinity)).length,
+  }));
+  const gaps = [];
+  for (let index = 1; index < events.length; index += 1) if (events[index] - events[index - 1] <= (heldGapMs ?? 0)) gaps.push(events[index] - events[index - 1]);
   return {
     full: rows.map((row) => row.ms),
     active: active.map((row) => row.ms),
@@ -309,8 +353,11 @@ function analyse(frames, events, marks) {
     slowWithResponse: slow.filter((row) => row.hasResponse).length,
     missedVsync: active.filter((row) => row.ms > MISSED_VSYNC_MS).length,
     idleFrames: rows.length - active.length,
+    heldWaitFrames: rows.filter((row) => row.heldWait).length,
     waits: waits.map((wait) => wait.to - wait.from),
     draws,
+    holds,
+    gaps,
     requests: marks.filter((mark) => mark.name === "tt:request-sent").length,
     bytes: marks.filter((mark) => mark.name === "tt:response-received").reduce((sum, mark) => sum + (mark.detail.bytes ?? 0), 0),
   };
@@ -321,6 +368,242 @@ const p = (values, percent) => fixed(percentile(values, percent), 1);
 function runRow(number, run) {
   const waits = run.waits.length === 0 ? "none" : `${run.waits.length} wait(s), p50 ${p(run.waits, 50)} ms, p95 ${p(run.waits, 95)} ms`;
   return `Run ${number}: ACTIVE INTERACTION (idle window wait excluded) p50 ${p(run.active, 50)} ms, p95 ${p(run.active, 95)} ms, ${run.slow} of ${run.active.length} frames over ${FRAME_MS} ms (${run.slowWithResponse} of the slow ones had a response received, parsed, applied or drawn in them; ${run.missedVsync} were over ${MISSED_VSYNC_MS} ms, a missed vsync); FULL GESTURE INCLUDING IDLE WAIT (${run.full.length} frames, ${run.idleFrames} idle-wait) p50 ${p(run.full, 50)} ms, p95 ${p(run.full, 95)} ms; frames with an event dispatched p50 ${p(run.eventFrames, 50)} ms, p95 ${p(run.eventFrames, 95)} ms (${run.eventFrames.length} frames); draw p50 ${p(run.draws, 50)} ms, p95 ${p(run.draws, 95)} ms (${run.draws.length} draws); idle window wait ${waits}; ${run.requests} request(s), ${run.bytes} response bytes; ${run.sequences} sequence(s)`;
+}
+
+// ---------------------------------------------------------------------------
+// Bolt 6: workloads 5 and 6 (the keyboard; NFR4.1, NFR4.2, NFR4.3). Reported apart from U5's four.
+// ---------------------------------------------------------------------------
+//
+//   (5) held arrow across a window boundary. The default grid with a 1,000-bar range, rows 2 to 6.
+//       The first window is bars 1 to 119 (it ends at frame 11,424,000). The view is set (with the
+//       measurement hook) to two bars from the 1/2 tick with index 931 (frame 11,172,000); the
+//       timeline is entered by the keyboard (skip link, Enter), so the focus is that tick, and the
+//       21st Right press lands on the first tick after the window, index 952 (frame 11,424,000):
+//       the held key crosses the first window boundary on the 21st press. A held Right of 60 key
+//       downs at a 33 ms cadence follows, 20 idle frames, a held Left of 60 key downs (the
+//       return), 20 idle frames. Before every repetition the cache is reset by choosing Update grid
+//       again (a new epoch; the view goes back to the whole range first, as in window-latency.mjs),
+//       and the focus is placed on the start tick by the keyboard. A run is one fresh page and
+//       repeats the sequence until at least --min-frames frames are recorded; each sequence is
+//       analysed on its own (the reset between them is not recorded) and pooled in the run.
+//       Window waits: a frame wholly inside a wait with no key down and no response task in it is
+//       IDLE WAIT, unless the key is held (from the first key down of a hold to one cadence after
+//       its last): a held key is active interaction, so those frames count as active and are
+//       reported as "frames inside a window wait while the key was held". The return is reported:
+//       the windows the planner wanted during each hold (zero in the Left hold means the first
+//       window was still held on the return).
+//
+//   (6) keyboard zoom anchored on the focus. The default two-bar grid (rows 2 to 6; a 1,000-bar
+//       range is all density bands at Fit, so it has no tick to focus), the focus on the 1/6-row
+//       tick at frame 4,000 set by the keyboard (Down four times, Right once) and selected with
+//       Enter, so the selected tick is the anchor. The number of `+` presses from Fit to the
+//       single-frame floor is found by the script and printed. The sequence is: `+` to the floor,
+//       `0` once at the bottom (back to Fit), `+` to the floor again, `-` back up to one step below
+//       Fit, `0` once at the top (to Fit). One key press per animation frame (the script awaits the
+//       next frame before each key, as for the pointer workloads), 20 idle frames after the last.
+//       Zoom changes no data the loaded tile lacks, so no window wait is expected; any is reported.
+
+const HALF_BEAT_FRAMES = 12000;
+const KEY_CADENCE_MS = 33;
+const HELD_PRESSES = 60;
+const W5_START_TICK = 931;
+const W5_START_FRAME_TEXT = "11,172,000";
+
+const focusLineOf = (page) => page.evaluate(`${q("inspector-focus-line")}?.textContent ?? ""`);
+const expectFocusLine = (page, text, label) =>
+  page.waitFor(`${q("inspector-focus-line")}.textContent.includes(${JSON.stringify(text)})`, { label, timeout: 5000 });
+const idleGate = (page) => gateIdle(page);
+
+const WORKLOAD_5 = {
+  title: "(5) held Right across a window boundary, then held Left on the return: 1,000-bar range, rows 2 to 6",
+  details: `from the 1/2 tick at frame ${W5_START_FRAME_TEXT} (the first window, bars 1 to 119, ends at frame 11,424,000): ${HELD_PRESSES} held Right key downs at a ${KEY_CADENCE_MS} ms cadence (the 21st crosses the boundary), 20 idle frames, ${HELD_PRESSES} held Left key downs, 20 idle frames; the page is opened afresh before every repetition after the first (its focus and cache are then new)`,
+  // A hold is every key down of a run with no gap over six cadences (about 200 ms): a slow
+  // reply from the protocol does not split a hold; the 20 idle frames between the Right hold and
+  // the Left hold (about 330 ms and a key up) do.
+  heldGapMs: 6 * KEY_CADENCE_MS,
+  async open(page, url) {
+    const layout = await openViewer(page, url);
+    await setField(page, "settings-bars-input", "1000");
+    await updateGrid(page); // the first window, bars 1 to 119
+    await settle(page);
+    return { layout, floorPresses: null };
+  },
+  async reset(page, first, url) {
+    if (!first) {
+      // The focus of the previous sequence is stored, and keyboard entry would reveal it and move the
+      // view away from the start tick: every repetition after the first begins on a fresh page.
+      await WORKLOAD_5.open(page, url);
+    }
+    await idleGate(page);
+    await page.evaluate(`window.__ttMeasure.setView(${W5_START_TICK * HALF_BEAT_FRAMES}, ${2 * BAR_FRAMES})`);
+    await idleGate(page);
+    await settle(page);
+    await skipToTimeline(page);
+    await expectFocusLine(page, W5_START_FRAME_TEXT, `the focus line to read frame ${W5_START_FRAME_TEXT}`);
+  },
+  async sequence(input) {
+    await input.holdKey("ArrowRight", HELD_PRESSES, KEY_CADENCE_MS);
+    await input.idleFrames(IDLE_FRAMES_AFTER_NOTCH);
+    await input.holdKey("ArrowLeft", HELD_PRESSES, KEY_CADENCE_MS);
+  },
+};
+
+const WORKLOAD_6 = {
+  title: "(6) keyboard zoom anchored on the selected 1/6 tick (frame 4,000): two-bar range, rows 2 to 6",
+  heldGapMs: null,
+  async open(page, url) {
+    const layout = await openViewer(page, url);
+    await updateGrid(page);
+    await settle(page);
+    await idleGate(page);
+    await skipToTimeline(page);
+    for (let down = 0; down < 4; down += 1) {
+      await page.press("ArrowDown");
+      await sleep(80);
+    }
+    await expectFocusLine(page, "1/6", "the focus on the 1/6 row");
+    await page.press("ArrowRight");
+    await expectFocusLine(page, "4,000", "the focus on frame 4,000");
+    await page.press("Enter");
+    await sleep(300);
+    await idleGate(page);
+    // The number of `+` presses from Fit to the single-frame floor.
+    let floorPresses = null;
+    for (let presses = 1; presses <= 60 && floorPresses === null; presses += 1) {
+      await page.press("+");
+      await sleep(120);
+      if (JSON.parse(await page.evaluate("window.__ttMeasure.view()")).atFloor) floorPresses = presses;
+    }
+    if (floorPresses === null) throw new Error("the view did not reach the single-frame floor in 60 `+` presses");
+    await page.press("0");
+    await sleep(200);
+    await idleGate(page);
+    const line = await focusLineOf(page);
+    if (!line.includes("4,000")) throw new Error(`workload 6: the focus left frame 4,000 during the set-up: "${line}"`);
+    return { layout, floorPresses };
+  },
+  async reset() {},
+  details(state) {
+    return `from Fit, ${state.floorPresses} \`+\` presses reach the single-frame floor; the sequence is \`+\` ${state.floorPresses} times, \`0\` at the bottom, \`+\` ${state.floorPresses} times, \`-\` ${state.floorPresses - 1} times, \`0\` at the top; one key press per animation frame, anchored on the selected 1/6 tick (frame 4,000)`;
+  },
+  async sequence(input, state) {
+    const k = state.floorPresses;
+    for (let press = 0; press < k; press += 1) await input.key("+");
+    await input.key("0");
+    for (let press = 0; press < k; press += 1) await input.key("+");
+    for (let press = 0; press < k - 1; press += 1) await input.key("-");
+    await input.key("0");
+  },
+};
+
+/** One sequence, recorded and analysed on its own. */
+async function recordKeyboardSequence(page, workload, state) {
+  const rect = (await page.centreOf("timeline-canvas")).rect;
+  const input = new Input(page, rect);
+  const since = await pageNow(page);
+  await page.evaluate("(() => { const r = window.__ttRecorder; r.frames.length = 0; r.events.length = 0; r.on = true; })()");
+  await workload.sequence(input, state);
+  await input.idleFrames(IDLE_FRAMES_AFTER_NOTCH);
+  const recorded = await page.evaluate("(() => { const r = window.__ttRecorder; r.on = false; return { frames: r.frames.slice(), events: r.events.slice() }; })()");
+  const marks = await readMarks(page, since);
+  if (recorded.events.length === 0) throw new Error("no key event reached the page during the sequence");
+  return analyse(recorded.frames, recorded.events, marks, { heldGapMs: workload.heldGapMs });
+}
+
+/** The sums and lists of several sequences analysed apart, as one run. */
+function pool(list) {
+  const sum = (key) => list.reduce((total, part) => total + part[key], 0);
+  const all = (key) => list.flatMap((part) => part[key]);
+  return {
+    sequences: list.length,
+    full: all("full"),
+    active: all("active"),
+    eventFrames: all("eventFrames"),
+    slow: sum("slow"),
+    slowWithResponse: sum("slowWithResponse"),
+    missedVsync: sum("missedVsync"),
+    idleFrames: sum("idleFrames"),
+    heldWaitFrames: sum("heldWaitFrames"),
+    waits: all("waits"),
+    draws: all("draws"),
+    holds: all("holds"),
+    gaps: all("gaps"),
+    requests: sum("requests"),
+    bytes: sum("bytes"),
+  };
+}
+
+/** One run of workload 5 or 6: a fresh page, the sequence repeated to the frame count. */
+async function keyboardRun(page, url, workload) {
+  const state = await workload.open(page, url); // a new document load: a fresh page
+  const injectionStart = await requireNoInjection(page, "at the start of the run");
+  const parts = [];
+  const endFocus = [];
+  let recorded = 0;
+  while (recorded < options.minFrames) {
+    await workload.reset(page, parts.length === 0, url);
+    const part = await recordKeyboardSequence(page, workload, state);
+    parts.push(part);
+    endFocus.push(await focusLineOf(page));
+    recorded += part.active.length + part.idleFrames;
+    if (parts.length > 50) throw new Error("the sequence did not record enough frames in 50 repeats");
+  }
+  const injectionEnd = await requireNoInjection(page, "at the end of the run");
+  return { ...pool(parts), state, endFocus, injectionStart, injectionEnd };
+}
+
+function keyboardRunRows(name, number, run) {
+  const rows = [runRow(number, run)];
+  if (name === "5") {
+    const cadence = run.gaps.length === 0 ? "n/a" : `p50 ${p(run.gaps, 50)} ms, p95 ${p(run.gaps, 95)} ms, max ${fixed(Math.max(...run.gaps), 1)} ms between key downs (${run.gaps.length} gaps within holds; asked for ${KEY_CADENCE_MS} ms)`;
+    const halves = run.holds.map((hold) => hold.wanted);
+    const right = halves.filter((_, index) => index % 2 === 0);
+    const left = halves.filter((_, index) => index % 2 === 1);
+    rows.push(`  repeat cadence observed in the page: ${cadence}`);
+    rows.push(`  windows the planner wanted during each hold: Right ${JSON.stringify(right)}, Left ${JSON.stringify(left)} (one entry per sequence; a Left of zero means the first window was still held on the return, a Left of one or more means it was evicted or not held)`);
+    rows.push(`  frames inside a window wait while the key was held (counted as active interaction, not idle wait): ${run.heldWaitFrames}`);
+    rows.push(`  the focus after each sequence: ${run.endFocus.map((text) => JSON.stringify(text)).join(", ")}`);
+  } else {
+    rows.push(`  Zoom steps from Fit to the single-frame floor: ${run.state.floorPresses}; one key press per animation frame; requests during the runs: ${run.requests}`);
+  }
+  rows.push(`  __ttInject.count(): ${run.injectionStart} at the start and ${run.injectionEnd} at the end of this run (zero: no injection was armed or fired)`);
+  return rows;
+}
+
+async function keyboardWorkload(page, url, name, browser) {
+  const workload = name === "5" ? WORKLOAD_5 : WORKLOAD_6;
+  const runs = [];
+  for (let round = 1; round <= options.rounds; round += 1) runs.push(await keyboardRun(page, url, workload));
+  const details = typeof workload.details === "function" ? workload.details(runs[0].state) : workload.details;
+  const pooledActive = runs.flatMap((run) => run.active);
+  const totalMs = pooledActive.reduce((sum, ms) => sum + ms, 0);
+  const fps = (pooledActive.length / totalMs) * 1000;
+  const frameRows = [];
+  runs.forEach((run, index) => frameRows.push(...keyboardRunRows(name, index + 1, run)));
+  frameRows.push(`All runs together (active interaction): p50 ${p(pooledActive, 50)} ms, p95 ${p(pooledActive, 95)} ms over ${pooledActive.length} frames, ${runs.reduce((sum, run) => sum + run.slow, 0)} over ${FRAME_MS} ms`);
+  const windowWaits = runs.flatMap((run) => run.waits);
+  frameRows.push(`Idle window waits of these runs, apart from the active figures: ${windowWaits.length === 0 ? "none" : `${windowWaits.length} wait(s), p50 ${p(windowWaits, 50)} ms, p95 ${p(windowWaits, 95)} ms, max ${fixed(Math.max(...windowWaits), 1)} ms`}`);
+  return renderReport({
+    measured: `${workload.title}: keyboard pan and zoom with real key events (${details})`,
+    request: `4/4, 120 quarter-note BPM, 48 kHz; track ${runs[0].state.layout.track} px; sequence repeated until at least ${options.minFrames} frames; each run on a fresh page`,
+    machine: machineText(),
+    browser,
+    build: "viewer measurement build (--features measure, release, dist/viewer-measure), the engine in a module Web Worker; injection never armed",
+    clock: "requestAnimationFrame timestamps in the page; marks from performance.now()",
+    runs: `${runs.length} run(s) of this workload, all listed; ${runs.reduce((sum, run) => sum + run.active.length, 0)} active-interaction frames measured in all`,
+    startup: null,
+    p50: null,
+    p95: null,
+    frameRows,
+    fps,
+    fpsRule: "met when the active-interaction frames, pooled over the runs, come at 60 FPS or more (frames divided by their total time)",
+    notes: [
+      "Bolt 6's keyboard workload, reported apart from U5's four; the U5 figures are re-run separately beside the B5 baseline",
+      "the 60 FPS target is separate from the 50 ms engine target, from window latency and from keyboard latency (NFR4.5); none is derived from another and none is a gate",
+      "a frame is marked as caused by a response when a tt:response-received, tt:parsed, tt:applied or tt:first-draw mark falls in it; such frames are counted, never excluded",
+      "FULL GESTURE figures include idle window wait and are labelled as such; the repeat cadence of a held key is the key-down gap above, not a frame time",
+    ],
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -428,11 +711,18 @@ try {
       })}\n`,
     );
   } else {
-    process.stdout.write(`Frame rate, four workloads of NFR4.1, ${browser}\nMachine: ${machineText()}\nEach workload: ${options.rounds} run(s), each at least ${options.minFrames} frames; one input event per animation frame, 20 idle frames after each wheel notch; active-interaction figures exclude idle window wait, full-gesture figures are labelled and include it.\n\n`);
+    process.stdout.write(`Frame rate, workloads ${options.workloads.join(", ")} (U5's are 1, 2, 3, 4a and 4b; Bolt 6's keyboard workloads are 5 and 6, reported apart), ${browser}\nMachine: ${machineText()}\nEach workload: ${options.rounds} run(s), each at least ${options.minFrames} frames; one input event per animation frame (workload 5: a held key at ${KEY_CADENCE_MS} ms), 20 idle frames after each wheel notch; active-interaction figures exclude idle window wait, full-gesture figures are labelled and include it.\n\n`);
     for (const name of options.workloads) {
+      if (name === "5" || name === "6") {
+        process.stdout.write(`${await keyboardWorkload(page, url, name, browser)}\n\n`);
+        continue;
+      }
       const workload = await prepareWorkload(page, url, name);
+      // The measurement build's injection counter, which a performance run needs at zero (NFR4.4).
+      const injectionStart = await requireNoInjection(page, `at the start of workload ${name}`);
       const runs = [];
       for (let round = 1; round <= options.rounds; round += 1) runs.push(await runOnce(page, workload));
+      const injectionEnd = await requireNoInjection(page, `at the end of workload ${name}`);
       const pooledActive = runs.flatMap((run) => run.active);
       const totalMs = pooledActive.reduce((sum, ms) => sum + ms, 0);
       const fps = (pooledActive.length / totalMs) * 1000;
@@ -454,6 +744,7 @@ try {
           notes: [
             "the 60 FPS target is separate from the 50 ms engine target, from window latency and from memory (NFR4.3); none is derived from another and none is a gate",
             "a frame is marked as caused by a response when a tt:response-received, tt:parsed, tt:applied or tt:first-draw mark falls in it; such frames are counted, never excluded",
+            `__ttInject.count() read ${injectionStart} at the start and ${injectionEnd} at the end of these runs (zero: no injection was armed or fired)`,
           ],
         })}\n\n`,
       );

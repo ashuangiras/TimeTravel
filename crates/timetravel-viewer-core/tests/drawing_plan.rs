@@ -9,8 +9,8 @@ use std::mem::discriminant;
 
 use common::{Setup, exact, frac, frames, near, window};
 use timetravel_viewer_core::{
-    Action, DrawingInput, Layout, OverBudgetKind, Plan, PositionKey, RowPlan, RowSegment, RowState,
-    Shape, TickRef, TileStore, Viewport, drawing_plan, texts,
+    Action, DrawingInput, FocusMark, Layout, OverBudgetKind, Plan, PositionKey, RowPlan,
+    RowSegment, RowState, Shape, TickRef, TileStore, Viewport, drawing_plan, texts,
 };
 
 const FIVE: [u64; 5] = [2, 3, 4, 5, 6];
@@ -41,7 +41,7 @@ struct Scene {
     tiles: TileStore,
     plan: Plan,
     previous: bool,
-    focus: Option<TickRef>,
+    focus: Option<FocusMark>,
     selection: Option<TickRef>,
 }
 
@@ -178,6 +178,26 @@ fn the_overview_draws_the_ruler_the_row_labels_and_every_tick_at_its_exact_pixel
         "frame 4,000 of 192,000 on 1,200 px"
     );
     assert!(exact(tick_xs(&shapes, 5)[1], 30.0), "frame 4,800");
+}
+
+#[test]
+fn ac7_2_1_the_half_beat_tick_at_frame_12000_sits_at_the_same_x_on_every_row_that_reaches_it() {
+    // Frame 12,000 of 192,000 on 1,200 px is pixel 75: the 1/2, 1/4 and 1/6 rows
+    // draw a tick there (their 2nd, 3rd and 4th ticks); the 1/3 and 1/5 rows do not.
+    let shapes = Scene::two_bars().shapes();
+    let at = |division: u64, index: usize| tick_xs(&shapes, division)[index];
+    for (division, index) in [(2, 1), (4, 2), (6, 3)] {
+        assert!(
+            exact(at(division, index), 75.0),
+            "1/{division} reaches 12,000"
+        );
+    }
+    for division in [3, 5] {
+        assert!(
+            !tick_xs(&shapes, division).iter().any(|&x| exact(x, 75.0)),
+            "1/{division} has no tick at 12,000"
+        );
+    }
 }
 
 #[test]
@@ -680,7 +700,7 @@ fn the_scrollbar_thumb_follows_the_view() {
 fn the_supplied_focus_and_selection_are_drawn_as_given_and_x_marks_both() {
     let mut scene = Scene::two_bars();
     let at_4800 = tick_ref(&scene.tiles, 5, 4_800);
-    scene.focus = Some(at_4800.clone());
+    scene.focus = Some(FocusMark::Tick(at_4800.clone()));
     scene.selection = Some(at_4800);
     let shapes = scene.shapes();
     assert!(shapes.contains(&Shape::FocusBracket {
@@ -722,7 +742,7 @@ fn a_supplied_tick_outside_the_view_or_not_loaded_draws_nothing_and_changes_no_t
     let in_bar_2 = tick_ref(&scene.tiles, 5, 100_800);
     scene.view.set_view(frames(0), frames(96_000));
     scene.selection = Some(in_bar_2.clone());
-    scene.focus = Some(in_bar_2);
+    scene.focus = Some(FocusMark::Tick(in_bar_2));
     let shapes = scene.shapes();
     assert!(!shapes.iter().any(|shape| matches!(
         shape,
@@ -819,4 +839,128 @@ fn the_drawing_plan_is_a_pure_function_of_the_state() {
     let second = Scene::seven_eight(1_425).shapes();
     assert_eq!(first, second);
     assert!(!first.is_empty());
+}
+
+// ---- Bolt 6, Step 5: the focus mark has three shapes (FD F1, F4, P2, P4) -----------------
+// Written before the behaviour: against the stub these fail.
+
+fn focus_shapes(shapes: &[Shape]) -> Vec<&Shape> {
+    shapes
+        .iter()
+        .filter(|shape| {
+            matches!(
+                shape,
+                Shape::FocusBracket { .. }
+                    | Shape::FocusSpanBracket { .. }
+                    | Shape::FocusStatusBracket { .. }
+            )
+        })
+        .collect()
+}
+
+fn span_mark(division: u64, group: u64) -> FocusMark {
+    FocusMark::Span {
+        division,
+        bar: 1,
+        group,
+    }
+}
+
+#[test]
+fn focus_a_span_is_bracketed_around_its_hatched_area_clipped_to_the_track() {
+    // Scenario 28b's view [600, 825): group 1 is hatched from 0 to 800 px, group 2
+    // from 800 px to the end of the track.
+    let mut scene = Scene::seven_eight(600);
+    scene.focus = Some(span_mark(1_000, 1));
+    let shapes = scene.shapes();
+    assert_eq!(
+        focus_shapes(&shapes),
+        [&Shape::FocusSpanBracket {
+            division: 1_000,
+            x0: 0.0,
+            x1: 800.0
+        }]
+    );
+    scene.focus = Some(span_mark(1_000, 2));
+    let shapes = scene.shapes();
+    assert_eq!(
+        focus_shapes(&shapes),
+        [&Shape::FocusSpanBracket {
+            division: 1_000,
+            x0: 800.0,
+            x1: 1_200.0
+        }],
+        "group 2 runs to 1,500 but the bracket stops at the track's end"
+    );
+}
+
+#[test]
+fn focus_a_span_out_of_view_or_in_a_dense_row_draws_nothing_and_changes_no_text() {
+    // Group 1 (0 to 750) is out of the view [1,425, 1,650).
+    let mut scene = Scene::seven_eight(1_425);
+    let before = scene.shapes();
+    scene.focus = Some(span_mark(1_000, 1));
+    assert_eq!(scene.shapes(), before, "not drawn when out of view");
+    // A density band shows no spans, so a span is not a stop there (P5).
+    let mut dense = Scene::seven_eight(0);
+    dense.plan = plan_of(vec![row(1_000, RowState::Dense, 1, 1)], 1);
+    let before = dense.shapes();
+    dense.focus = Some(span_mark(1_000, 1));
+    assert_eq!(dense.shapes(), before);
+}
+
+#[test]
+fn focus_a_status_is_bracketed_around_the_rows_label_cell_even_with_nothing_in_view() {
+    // The row's text is spoken and shown outside the canvas; only the bracket is
+    // drawn, around the label cell.
+    let mut scene = Scene::two_bars();
+    scene.view.set_view(frames(1_000), frames(164));
+    scene.focus = Some(FocusMark::Status { division: 3 });
+    let shapes = scene.shapes();
+    assert_eq!(
+        focus_shapes(&shapes),
+        [&Shape::FocusStatusBracket { division: 3 }]
+    );
+    // A row that is not in the plan (removed) has no cell to bracket.
+    scene.focus = Some(FocusMark::Status { division: 9 });
+    assert!(focus_shapes(&scene.shapes()).is_empty());
+}
+
+#[test]
+fn focus_the_three_shapes_are_distinct_and_only_a_tick_can_be_the_selected_one_x() {
+    let tick = Shape::FocusBracket {
+        division: 5,
+        x: 30.0,
+    };
+    let span = Shape::FocusSpanBracket {
+        division: 5,
+        x0: 0.0,
+        x1: 10.0,
+    };
+    let status = Shape::FocusStatusBracket { division: 5 };
+    assert_ne!(discriminant(&tick), discriminant(&span));
+    assert_ne!(discriminant(&span), discriminant(&status));
+    assert_ne!(discriminant(&tick), discriminant(&status));
+    // With a tick selected, a focus on a status or a span is never `[X]`.
+    let mut scene = Scene::two_bars();
+    scene.selection = Some(tick_ref(&scene.tiles, 5, 4_800));
+    scene.focus = Some(FocusMark::Status { division: 5 });
+    let shapes = scene.shapes();
+    assert!(shapes.contains(&Shape::SelectionMarker {
+        division: 5,
+        x: 30.0,
+        also_focused: false
+    }));
+    assert_eq!(
+        focus_shapes(&shapes),
+        [&Shape::FocusStatusBracket { division: 5 }]
+    );
+    // A focus on the selected tick itself is `[X]` (U1, the project note).
+    scene.focus = Some(FocusMark::Tick(tick_ref(&scene.tiles, 5, 4_800)));
+    let shapes = scene.shapes();
+    assert!(shapes.contains(&Shape::SelectionMarker {
+        division: 5,
+        x: 30.0,
+        also_focused: true
+    }));
 }

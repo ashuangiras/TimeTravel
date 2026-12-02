@@ -363,13 +363,26 @@ fn removing_a_row_above_the_focus_moves_the_focus_row_index_with_the_rows() {
         viewer.zoom_in();
     }
     assert!(click(&mut viewer, 4, 4_000).is_some());
-    assert_eq!(viewer.navigation().focus().expect("focus").row, 4);
+    // A stop is identified by its row's division, not by its index in the list
+    // (FD F1): 1/6 is the focused row before and after the removal.
+    assert_eq!(
+        viewer
+            .navigation()
+            .focus()
+            .expect("focus")
+            .snapshot
+            .division,
+        6
+    );
     assert!(matches!(
         viewer.remove_row(2),
         RemoveOutcome::Removed { .. }
     ));
     let focus = viewer.navigation().focus().expect("focus kept");
-    assert_eq!(focus.row, 3, "1/6 is now the fourth row");
+    assert_eq!(
+        focus.snapshot.division, 6,
+        "1/6 is now the fourth row, and still the focused one"
+    );
     assert_eq!(viewer.readout().selected.expect("kept").frame, "4,000");
 }
 

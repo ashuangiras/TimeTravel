@@ -11,8 +11,16 @@ mod app;
 /// WebAssembly trap; nothing else uses it from outside.
 pub mod bridge;
 mod draw;
+/// The measurement build's test injection (`window.__ttInject`).
+#[cfg(feature = "measure")]
+mod inject;
 #[cfg(feature = "measure")]
 mod measure;
+/// The decisions of the measurement build that need no browser: the injection's
+/// arms and the focus-frame token. Compiled for the measurement build and for the
+/// crate's own tests, never for the shipped viewer.
+#[cfg(any(feature = "measure", test))]
+mod measure_logic;
 mod pointer;
 mod scheduler;
 

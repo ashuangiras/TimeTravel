@@ -5,7 +5,7 @@
 //! It never builds a request over the budget `P`, and it never sends a request
 //! equal to one that failed, was suppressed or is being handled.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use timetravel_contract::{GridRequest, WholeNumber};
 
@@ -78,6 +78,12 @@ pub struct RequestMemory {
     failed: BTreeSet<WindowRequest>,
     suppressed: BTreeSet<WindowRequest>,
     handling: BTreeSet<WindowRequest>,
+    /// One serial per failed **window** request key (FD N7): the counter's
+    /// value after the increment. Cleared with `failed`, so nothing grows with
+    /// the session.
+    window_failures: BTreeMap<WindowRequest, u64>,
+    /// Counts window failures only; never reset.
+    failure_counter: u64,
 }
 
 impl RequestMemory {
@@ -91,6 +97,48 @@ impl RequestMemory {
     /// change.
     pub fn mark_failed(&mut self, key: WindowRequest) {
         self.failed.insert(key);
+    }
+
+    /// Remembers a failed **window** request (the only kind that raises the
+    /// "Ticks could not be loaded" alert): as [`Self::mark_failed`], and the key
+    /// gets the next serial of the one window-failure counter, which is
+    /// returned (FD N7).
+    pub fn mark_window_failed(&mut self, key: WindowRequest) -> u64 {
+        self.failure_counter = self.failure_counter.saturating_add(1);
+        let serial = self.failure_counter;
+        self.window_failures.insert(key.clone(), serial);
+        self.mark_failed(key);
+        serial
+    }
+
+    /// The window-failure counter's current value: the serial of the newest
+    /// window failure, 0 before any.
+    #[must_use]
+    pub const fn failure_serial(&self) -> u64 {
+        self.failure_counter
+    }
+
+    /// The greatest serial among window failures whose key covers `bar` and
+    /// lists `division`, or none (FD N7).
+    #[must_use]
+    pub fn failure_covering(&self, division: u64, bar: u64) -> Option<u64> {
+        self.window_failures
+            .iter()
+            .filter(|(key, _)| {
+                key.bar_count > 0
+                    && key.first_bar <= bar
+                    && bar <= key.last_bar()
+                    && key.divisions.contains(&division)
+            })
+            .map(|(_, serial)| *serial)
+            .max()
+    }
+
+    /// How many window failures the map holds (it is cleared with the failed
+    /// keys, so it never grows with the session).
+    #[must_use]
+    pub fn window_failure_count(&self) -> usize {
+        self.window_failures.len()
     }
 
     /// Remembers a request dropped by eviction (W7): cleared when the visible
@@ -113,6 +161,7 @@ impl RequestMemory {
     /// Forgets the failed keys (a new epoch or a row change).
     pub fn clear_failed(&mut self) {
         self.failed.clear();
+        self.window_failures.clear();
     }
 
     /// Forgets the suppressed keys (the visible bars changed).

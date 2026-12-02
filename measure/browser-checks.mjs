@@ -49,6 +49,76 @@
 //            N6   scenarios 8b, 8c, 12: the pinned tile, a membership query, the selection kept as unverified
 //            N7   PD4a, SC5: a too-large answer fails only that request and latches nothing
 //
+// Bolt 6 (U6), checkpoint 3a, plan steps 11 and 12 (each id says what it checks; the
+// U6 functional design's rule and scenario numbers are in each name):
+//
+//   Step 11  KB1  K1, scenarios 5 and 7: the exact key table, with and without Shift, Ctrl, Meta and Alt;
+//                 the page stops the default action only for a handled key
+//            KB1b K1: a held key is a new press each time; a composing key is not handled
+//            KB2  K2, AC7.3.7, scenario 6: keys typed in the Tempo and Add fields change nothing
+//            KB3  K3, F6, scenario 1: the skip link puts the focus on the timeline and lands the first stop;
+//                 with no grid yet the timeline takes the focus and nothing is announced
+//   Step 12  KB4  scenarios 1 to 4 and the Q9 path by keyboard: the focus line is written once per landing
+//            KB5  scenarios 19a, 19f, 19g, 47 (as far as the page reaches them): a blocked move says why once
+//            KB6  scenario 26: the unverified lines and the one announcement
+//        (the scenarios that need a failed or a held window are checkpoint 4, with the injection)
+//
+// Bolt 6 (U6), checkpoint 3b, plan steps 13 to 15. The views are read from the measurement
+// build (a read only); the checks marked SHIPPED use the shipped build and no hook:
+//
+//   Step 13  SP1  SHIPPED. Scenario 36 (P1, P2, N5; AC7.2.3): four real + presses to 164.0625 frames, then
+//                 Down x5, Right, Right, Left, Left; the eleven focus lines; Enter on a span (scenario 37)
+//            SP1b the same key presses on the measurement build, the views read and compared with N4's arithmetic
+//            SP2  SHIPPED. Scenarios 43 and 46 (F1, F6, P4, H1): a row with no tick in view, its status stop,
+//                 Right, Down, Down, and the label clicks; Enter on a status stop does nothing
+//            SP2b the same with the exact view [1,000, 1,164): the views of scenario 43
+//   Step 14  VK1  scenarios 7 to 12 (Z1 to Z3; AC7.3.3 to AC7.3.5): `+`, `=`, `-`, `0` and the keypad keys,
+//                 an off-screen focus revealed and zoomed on, Shift+Right, End, Home and the clamped edges
+//            CL1  scenarios 33, 33b, 33d (F6, H1): the pointer entry reveals nothing, the keyboard entry does
+//            CL2  SHIPPED. Scenario 40 and the span preview: a click on a span focuses it and keeps the selection
+//            PR1  repair (F5, F6): a press that ends without a pointer up leaves no stale pointer-entry flag; the next
+//                 Tab into the canvas reveals an off-screen stored focus
+//            ZB1  repair (Z1, AC7.3.2): the Zoom buttons keep the focused tick at the same pixel as + and - do; with
+//                 nothing focused Zoom in keeps the left edge
+//            SE1  SHIPPED. Scenarios 23 and 24 (S2, S3; AC7.2.2): the three outcomes after a removal
+//            SE3  SHIPPED. Scenarios 30 to 32 (AC7.5.1, AC7.5.3): the focus line and the selection through an update
+//            SE2  scenario 25 (S4, I3): "Not checked yet" and the one announcement (U5's __delayIf stub)
+//            SE2b scenario 27: "The check failed for" (U5's __delayIf and __failIf stubs)
+//   Step 15  HV1  SHIPPED. Scenario 39 (H2, I4; NFR6.4): the hover preview, hidden from assistive technology,
+//                 removed by a key, a wheel turn, leave and a press
+//            PM1  scenarios 13, 14 and 20 (N2, N3): a pending move waits for bar 561 and completes (U5's __delays stub)
+//            PM2  scenarios 15, 16 and 44 (N3, A1): a newer key, a blur, a wheel turn, a drag, Zoom in, Zoom out
+//                 and Fit range each invalidate the move; the late window moves nothing
+//            PM3  scenarios 19 and 19g (N3, N7): a refused window (U5's __failIf stub): the alert, no N7 line,
+//                 then the reason once
+//        PM1 to PM3 hold a window's answer back with U5's existing check stubs (window.__delays, __failIf), the
+//        "running" stage only; checkpoint 4's injection repeats them by the held request id with the stage reported.
+//
+// Bolt 6 (U6), checkpoint 4b-i, the correctness half of plan step 18: the measurement build's injection
+// (window.__ttInject: delayWindows, holdApplied, failNextWindow, clear, count) against the real page, the real
+// worker and the real engine. Every check reads the stage of the held request BY ITS ID: the marks tt:inject-held
+// (detail id and stage "deliver" or "apply"), tt:response-received and tt:applied, and window.__ttMeasure.gate()
+// ({ inFlight, inFlightKind, waiting, waitingKind, receivedUnapplied }). Injection is used here only; the performance
+// scripts never arm it and read __ttInject.count() as zero at the start and end. After the results the script
+// prints an injection scenario report: pass, fail or not run, the stage reached, the scenarios that run only as
+// logic tests and the ones the page cannot reach, with the reason.
+//
+//            IJ1  13, 14, 20: delayWindows, stage RUNNING; the marks in order, retargets 0, one-shot arm
+//            IJ2  13, 14: holdApplied, stage RECEIVED-BUT-UNAPPLIED (in receivedUnapplied, not in flight)
+//            IJ3  13, 14: stage QUEUED (a held window ahead of it; gate().waiting), the one press survives
+//            IJ4a 15, 16, 44: nine cancelling actions at the RUNNING stage; the late answer moves nothing
+//            IJ4b the same at the RECEIVED-BUT-UNAPPLIED stage
+//            IJ4c the same at the QUEUED stage
+//            IJ5  19, 19g: failNextWindow (a real engine refusal): the alert once, the move dropped, no N7 line, a
+//                 later Right announces the reason once, no latch, the failed window never resent, the next loads
+//            IJ6  19h(c): an older window failure does not suppress the N7 line
+//            IJ7  eligibility: row, pin and membership requests leave an arm armed; count() arithmetic
+//            IJ8  48, 49: a status stop at the loaded window's edge and in an unheld bar, stage RUNNING
+//            IJ9  52: the range edge (RangeEnd, both directions), silent
+//
+// X4 (the real trap) compares the settled canvas with the previous-result drawing an ordinary failed update leaves
+// (it used to compare it with the pixels before the update, which raced the one legitimate redraw).
+//
 // The checks of the U1 page that still hold are kept under their old ids (V1, V2,
 // A1 to A4, K1, S1, E1 to E3, T1, G1 to G3, C1, D1, AX-*) and were adapted where
 // the page changed (the promise-returning bridge, the new texts, the track width
@@ -87,7 +157,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 
 import { browserKind, launchBrowser } from "./browsers.mjs";
-import { sleep } from "./cdp.mjs";
+import { MODIFIERS, sleep } from "./cdp.mjs";
 import { repositoryRoot, startServer } from "./serve.mjs";
 
 const withShots = process.argv.includes("--shots");
@@ -115,6 +185,8 @@ const SPAN_FIRST_BEAT = 24000;
 const tickPoint = (row, frame, span = SPAN_FIRST_BEAT) => ({ x: LABEL + (frame / span) * TRACK, y: RULER + ROWS[row] * ROW + ROW / 2 });
 
 const results = [];
+// The stage each injection check reached, by check id (printed in the injection report after the results).
+const stageNotes = new Map();
 const failWasm = { on: false };
 // The real worker trap (X4): while `on`, the server answers /bridge/timetravel_bridge.js with a
 // test-only module (below) and serves the real glue as /bridge/real-glue.js.
@@ -158,6 +230,7 @@ const COUNTER_SCRIPT = `(() => {
   let current;
   window.__calls = [];
   window.__delays = [];
+  window.__delayIf = null;
   window.__failIf = null;
   Object.defineProperty(globalThis, "timetravelBridge", {
     configurable: true,
@@ -168,11 +241,16 @@ const COUNTER_SCRIPT = `(() => {
         const handle = value.handleRequest;
         value.handleRequest = (text) => {
           window.__calls.push(text);
-          const delay = window.__delays.shift() ?? 0;
+          // window.__delayIf, a function of the parsed request, holds the answers it names back
+          // for the milliseconds it returns (checkpoint 3b: a membership query held back); a call
+          // it does not name takes the next entry of window.__delays, as before.
+          let delay = window.__delays.shift() ?? 0;
           // window.__failIf, a function of the parsed request, makes the answer the real
           // engine's error document (an engine refusal of an invalid request): a failed fetch.
           let parsed = null;
           try { parsed = JSON.parse(text); } catch (error) { parsed = null; }
+          const held = window.__delayIf && parsed ? window.__delayIf(parsed) : 0;
+          if (held) delay = held;
           const failing = window.__failIf && parsed && window.__failIf(parsed);
           const answer = handle.call(value, failing ? "not a request" : text);
           return delay ? Promise.resolve(answer).then((result) => new Promise((done) => setTimeout(() => done(result), delay))) : answer;
@@ -586,8 +664,1463 @@ async function run() {
       return `Tab moved focus off the timeline to <${after}> (${presses} press${presses === 1 ? "" : "es"}); Shift+Tab brought it back (${backPresses} press${backPresses === 1 ? "" : "es"})`;
     });
 
+    // ---- Bolt 6, steps 11 and 12: the keys, the skip link, the focus line and the inspector ----
+    // A document-level listener sees each key after the page's own handler on the canvas
+    // has run, so `defaultPrevented` says whether the page stopped the default action.
+    const RECORD_KEYS = `(() => {
+      window.__keys = [];
+      if (window.__keysInstalled) return;
+      window.__keysInstalled = true;
+      document.addEventListener("keydown", (e) => window.__keys.push({ key: e.key, shift: e.shiftKey, ctrl: e.ctrlKey, meta: e.metaKey, alt: e.altKey, repeat: e.repeat, prevented: e.defaultPrevented, target: e.target.getAttribute("data-testid") ?? e.target.tagName }));
+    })()`;
+    // Every text the focus line (the inspector's one live region) takes, in order: each is one announcement.
+    const RECORD_FOCUS_LINE = `(() => {
+      window.__focusLines = [];
+      const element = document.querySelector('[data-testid="inspector-focus-line"]');
+      new MutationObserver(() => window.__focusLines.push(element.textContent)).observe(element, { childList: true, characterData: true, subtree: true });
+    })()`;
+    const focusCanvas = async () => {
+      await page.evaluate(`${q("timeline-canvas")}.focus()`);
+      await sleep(80);
+    };
+    const keyLog = () => page.evaluate("window.__keys.slice()");
+    const focusLines = () => page.evaluate("window.__focusLines.slice()");
+    const describeKey = (name, modifiers) => [modifiers & MODIFIERS.ctrl ? "Ctrl+" : "", modifiers & MODIFIERS.meta ? "Meta+" : "", modifiers & MODIFIERS.alt ? "Alt+" : "", modifiers & MODIFIERS.shift ? "Shift+" : "", name].join("");
+
+    await check("KB1", "FD K1, scenarios 5 and 7: exactly the keys of the table are handled (the page stops their default action and no other): the arrows, Enter, + and = and the keypad +, - and the keypad -, 0 and the keypad 0, Shift+Left, Shift+Right, Home, End; Shift with Up, Down, Enter, Home or End, and any key with Ctrl, Meta or Alt, are not", "CDP, real key events on the focused timeline; a document-level listener reads defaultPrevented", async () => {
+      await t.prepareZoomed(base);
+      await focusCanvas();
+      await page.evaluate(RECORD_KEYS);
+      const { shift, ctrl, meta, alt } = MODIFIERS;
+      const handled = [["ArrowLeft", 0], ["ArrowRight", 0], ["ArrowUp", 0], ["ArrowDown", 0], ["Enter", 0], ["+", 0], ["=", 0], ["-", 0], ["0", 0], ["NumpadAdd", 0], ["NumpadSubtract", 0], ["Numpad0", 0], ["ArrowLeft", shift], ["ArrowRight", shift], ["Home", 0], ["End", 0], ["+", shift]];
+      const refused = [["ArrowUp", shift], ["ArrowDown", shift], ["Enter", shift], ["Home", shift], ["End", shift], ["ArrowRight", ctrl], ["+", ctrl], ["0", meta], ["ArrowLeft", alt], ["-", ctrl], ["x", 0], ["Space", 0]];
+      for (const [name, modifiers] of handled) await page.press(name, modifiers);
+      const afterHandled = await keyLog();
+      same(afterHandled.length, handled.length, "key events seen by the document");
+      handled.forEach(([name, modifiers], index) => same(afterHandled[index].prevented, true, `${describeKey(name, modifiers)} handled, default prevented`));
+      await page.evaluate(RECORD_KEYS);
+      // The focus moves to a tick that is not the selected one, so Shift+Enter would show if it selected.
+      await page.press("ArrowRight");
+      await page.press("Home");
+      await sleep(150);
+      const hash = await t.hash();
+      const line = await t.text("inspector-focus-line");
+      const selectedBefore = await t.text("inspector-frame");
+      await page.evaluate("window.__keys.length = 0");
+      for (const [name, modifiers] of refused) await page.press(name, modifiers);
+      const afterRefused = await keyLog();
+      same(afterRefused.length, refused.length, "refused key events seen by the document");
+      refused.forEach(([name, modifiers], index) => same(afterRefused[index].prevented, false, `${describeKey(name, modifiers)} not handled, default not prevented`));
+      await sleep(120);
+      same(await t.hash(), hash, "the drawing after the refused keys");
+      same(await t.text("inspector-focus-line"), line, "the focus line after the refused keys");
+      same(await t.text("inspector-frame"), selectedBefore, "the selection after the refused keys (Shift+Enter selects nothing)");
+      return `${handled.length} presses handled with their default stopped (${handled.map(([name, modifiers]) => describeKey(name, modifiers)).join(", ")}); ${refused.length} not handled with their default left alone (${refused.map(([name, modifiers]) => describeKey(name, modifiers)).join(", ")}); the drawing, the focus line and the selection did not change after them`;
+    });
+
+    await check("KB1b", "FD K1: a held key is a new press each time (auto-repeat Right moves one stop each); a key while an input method composes is not handled", "CDP, real key events with autoRepeat; one synthetic keydown with isComposing", async () => {
+      await t.prepareZoomed(base);
+      await focusCanvas();
+      await page.evaluate(RECORD_KEYS);
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)", "the landing");
+      await page.hold("ArrowRight", 3);
+      const log = await keyLog();
+      same(JSON.stringify(log.map((entry) => [entry.repeat, entry.prevented])), JSON.stringify([[false, true], [true, true], [true, true], [true, true]]), "the held key's events and whether each was handled");
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/2 beat tick, frame 48,000 (press Enter to select it)", "four presses moved four stops (frames 12,000 apart)");
+      const line = await t.text("inspector-focus-line");
+      const composed = await page.evaluate(`(() => { const e = new KeyboardEvent("keydown", { key: "ArrowRight", isComposing: true, bubbles: true, cancelable: true }); ${q("timeline-canvas")}.dispatchEvent(e); return e.defaultPrevented; })()`);
+      same(composed, false, "a composing ArrowRight is not handled");
+      await sleep(80);
+      same(await t.text("inspector-focus-line"), line, "the focus line after the composing key");
+      return `a held Right (one press and three auto-repeats, repeat false then true) was handled four times and moved the focus from frame 0 to frame 48,000; a keydown with isComposing was not handled and moved nothing`;
+    });
+
+    await check("KB2", "FD K2, AC7.3.7, scenario 6: typing +, -, 0 and an arrow key in the Tempo field or the Add field is just typing: the characters are entered, the key is not handled, the view, the focus and the selection do not change, nothing is sent", "CDP, real key events in the fields", async () => {
+      await t.prepareZoomed(base);
+      await focusCanvas();
+      await t.clickTick("1/6", 4000);
+      same(await t.frame(), "4000", "selected before");
+      await page.evaluate(RECORD_KEYS);
+      const hash = await t.hash();
+      const line = await t.text("inspector-focus-line");
+      const callsBefore = await t.calls();
+      const seen = [];
+      for (const testId of ["settings-tempo-input", "add-row-input"]) {
+        await page.evaluate(`(() => { const e = ${q(testId)}; e.focus(); e.value = ""; })()`);
+        for (const name of ["+", "-", "0", "ArrowLeft", "ArrowRight", "Home"]) await page.press(name);
+        const value = await page.evaluate(`${q(testId)}.value`);
+        same(value, "+-0", `${testId}: the typed characters`);
+        seen.push(`${testId} holds "${value}"`);
+      }
+      const log = await keyLog();
+      expect(log.length === 12 && log.every((entry) => entry.prevented === false), `no key typed in a field was handled: ${JSON.stringify(log.map((entry) => [entry.target, entry.key, entry.prevented]))}`);
+      await sleep(120);
+      same(await t.hash(), hash, "the drawing");
+      same(await t.text("inspector-focus-line"), line, "the focus line");
+      same(await t.frame(), "4000", "the selection");
+      same(await t.calls(), callsBefore, "engine calls");
+      return `${seen.join("; ")}; twelve key events in the two fields, none handled; the drawing, the focus line, the selected frame (4,000) and the number of engine calls did not change`;
+    });
+
+    await check("KB3", "FD K3, F6, scenario 1: Enter on the skip link puts the browser focus on the timeline and lands the focus on the 1/2 row's tick at frame 0, announced once; before a grid exists the timeline takes the focus and announces nothing", "CDP, real key events; a MutationObserver on the focus line", async () => {
+      await t.open(base);
+      await t.updateGrid();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await t.clearLive();
+      await page.evaluate(`${q("skip-link")}.focus()`);
+      same(await t.active(), "skip-link", "the skip link has the focus");
+      await page.press("Enter");
+      await sleep(100);
+      same(await t.active(), "timeline-canvas", "focus after Enter on the skip link");
+      same(JSON.stringify(await focusLines()), JSON.stringify(["Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)"]), "the focus line, written once");
+      same((await t.live()).length, 0, "status or alert lines added");
+      await page.press("ArrowLeft");
+      same((await focusLines()).length, 1, "Left at the first tick of the row announces nothing (scenario 4)");
+      // Before a grid: the skip link still puts the focus on the timeline, which has no stop to focus yet.
+      // (Update grid then takes the browser focus itself, S1, so the first grid landing a focus for a
+      // timeline that holds the focus (F6 step 3) is a native test; the page cannot produce it.)
+      await t.open(base);
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await page.evaluate(`${q("skip-link")}.focus()`);
+      await page.press("Enter");
+      await sleep(100);
+      same(await t.active(), "timeline-canvas", "focus after Enter on the skip link with no grid");
+      same(await t.text("inspector-focus-line"), "Keyboard focus: none", "no stop to focus yet");
+      same((await focusLines()).length, 0, "nothing was announced");
+      same((await t.live()).length, 0, "status or alert lines added");
+      return `Enter on the skip link: the canvas holds the focus and the focus line was written once ("Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)"), no status or alert line; Left at the first tick added no announcement; with no grid yet the canvas took the focus, the line read "none" and nothing was announced`;
+    });
+
+    await check("KB4", "Scenarios 1 to 4 and the Q9 path by keyboard (U1, kept): the focus line is written once per landing and once when Enter changes whether the focused tick is selected; frames 4,800 then 4,000 are 800 apart; the selected tick is described as [X]", "CDP, real key events; a MutationObserver on the focus line", async () => {
+      await t.prepareZoomed(base);
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await page.evaluate(`${q("skip-link")}.focus()`);
+      await page.press("Enter");
+      for (const name of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight", "Enter"]) await page.press(name);
+      same(await t.frame(), "4800", "frame after Enter on the 1/5 tick");
+      for (const name of ["ArrowDown", "ArrowRight", "Enter"]) await page.press(name);
+      same(await t.frame(), "4000", "frame after Enter on the 1/6 tick");
+      const lines = await focusLines();
+      same(JSON.stringify(lines), JSON.stringify([
+        "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)",
+        "Keyboard focus: 1/3 beat tick, frame 0 (press Enter to select it)",
+        "Keyboard focus: 1/4 beat tick, frame 0 (press Enter to select it)",
+        "Keyboard focus: 1/5 beat tick, frame 0 (press Enter to select it)",
+        "Keyboard focus: 1/5 beat tick, frame 4,800 (press Enter to select it)",
+        "Keyboard focus: 1/5 beat tick, frame 4,800 (selected, shown as [X])",
+        "Keyboard focus: 1/6 beat tick, frame 0 (press Enter to select it)",
+        "Keyboard focus: 1/6 beat tick, frame 4,000 (press Enter to select it)",
+        "Keyboard focus: 1/6 beat tick, frame 4,000 (selected, shown as [X])",
+      ]), "the focus line's nine texts, one per landing or selected-state change");
+      return `nine actions (landing, Down x3, Right, Enter, Down, Right, Enter) wrote nine focus-line texts, none twice, and the inspector reported 4,800 and then 4,000 (800 frames apart); the selected states read "(selected, shown as [X])"`;
+    });
+
+    await check("KB5", "Scenarios 19a and 19g (as far as the page can reach them without injection), 19f and 47: a Right press on a tick whose row is a density band is blocked and says why once (\"1/2 beat row. zoom in to see ticks\"); more presses say nothing; the focus does not move and the view does not change", "CDP on the measurement build (the exact view); real key events; a MutationObserver on the status and alert regions", async () => {
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      same(await t.setView(0, 96000), true, "the view of bar 1");
+      await focusCanvas();
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)", "the landing");
+      await page.press("0");
+      await sleep(150);
+      same(await t.rowDescription(2), "zoom in to see ticks", "the 1/2 row is a density band at Fit");
+      const view = await t.mview();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await sleep(200);
+      let lines = await t.live();
+      same(JSON.stringify(lines), JSON.stringify([{ role: "status", text: "1/2 beat row. zoom in to see ticks" }]), "the one announcement of the reason");
+      for (let press = 0; press < 3; press += 1) await page.press("ArrowRight");
+      await sleep(200);
+      lines = await t.live();
+      same(lines.length, 1, "a repeat of the same blocked press announces nothing more (scenario 47, first part)");
+      same((await focusLines()).length, 0, "the focus line was never written for it");
+      same(JSON.stringify(await t.mview()), JSON.stringify(view), "the view did not change");
+      await page.press("ArrowDown");
+      await sleep(100);
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/3 beat row. zoom in to see ticks", "Down lands on the next row's status stop (no tick is in view)");
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await sleep(200);
+      same((await t.live()).length, 0, "Right from a status stop whose own text says why announces nothing (scenario 19f)");
+      return `at Fit (1,000 bars) the 1/2 row is a density band: Right on its tick announced "1/2 beat row. zoom in to see ticks" once, three more presses announced nothing, the focus line was not written and the view stayed ${JSON.stringify(view)}; Down landed on the 1/3 row's status stop ("Keyboard focus: 1/3 beat row. zoom in to see ticks") and Right there was silent. The announce-again-after-Down-and-Up half of scenario 47 needs a tick under the focus on a blocked row, which this page cannot reach (Down and Up from a band land on status stops): it stays a native test`;
+    });
+
+    await check("KB6", "Scenario 26, S4, I3 (the wording only; the page's own check): with only a row that is too big to ask left, the selected tick is kept as unverified: the inspector shows its lines and the unverified lines, the one announcement is \"Selection kept as unverified. Cannot be checked here: 1/24000 beat.\", and nothing says an answer is coming", "CDP, real mouse clicks (select, Remove); the status region's lines counted", async () => {
+      await t.prepareZoomed(base);
+      await t.addRow("24000");
+      await t.settled();
+      await t.clickTick("1/2", 12000);
+      same(await t.frame(), "12000", "frame 12,000 selected");
+      await sleep(300);
+      await t.settled();
+      await t.clearLive();
+      for (const division of [2, 4, 6, 3, 5]) {
+        await page.click(`row-${division}-remove-button`);
+        await sleep(120);
+      }
+      await t.settled();
+      same(await t.frame(), "12000", "the selection is kept");
+      const lines = await page.evaluate(`[...document.querySelectorAll('[data-testid="inspector-unverified-line"]')].map((e) => e.textContent)`);
+      same(JSON.stringify(lines), JSON.stringify([
+        "Unverified selection: no shown row is known to reach this position.",
+        "Cannot be checked here: 1/24000 beat. One bar of such a row has too many ticks for the viewer to ask the engine about it on its own (the viewer's limit is 10,000 positions in one request).",
+      ]), "the inspector's unverified lines");
+      const said = (await t.live()).filter((line) => line.text.startsWith("Selection kept"));
+      same(JSON.stringify(said), JSON.stringify([{ role: "status", text: "Selection kept as unverified. Cannot be checked here: 1/24000 beat." }]), "the one announcement");
+      expect(!lines.join(" ").includes("coming") && !lines.join(" ").includes("will be"), "no line promises an answer");
+      return `after Remove 1/2, 1/4, 1/6, 1/3, 1/5 only 1/24000 was left: frame 12,000 stayed in the inspector with the lines ${JSON.stringify(lines)}; the status region was told once ${JSON.stringify(said[0].text)}`;
+    });
+
+    // ---- Bolt 6, checkpoint 3b, plan steps 13 to 15 -------------------------------------------
+    // Spans and statuses as stops, the view keys, selection and clicks, the hover preview and the
+    // cancellation of a pending move. The views are read from the measurement build
+    // (window.__ttMeasure.view(), a read only; the keys and clicks are real events) and never from
+    // the shipped build, which has no hook: the checks that must hold on shipped controls (SP1, CL2,
+    // SE1, SE3, HV1) read the focus line, the inspector, the live regions and the canvas pixels only.
+    const skipToTimeline = async () => {
+      await page.evaluate(`${q("skip-link")}.focus()`);
+      await page.press("Enter");
+      await sleep(100);
+    };
+    const blurTimeline = async () => {
+      await page.evaluate("document.activeElement.blur()");
+      await sleep(60);
+    };
+    // A Ratio as the measurement hook prints it ("n" or "n/d"), as a number.
+    const number = (text) => {
+      const [top, bottom] = String(text).split("/");
+      return bottom === undefined ? Number(top) : Number(top) / Number(bottom);
+    };
+    const exactView = async () => {
+      const view = await t.mview();
+      return { origin: number(view.origin), span: number(view.span), track: view.track };
+    };
+    const margin = (view) => (24 * view.span) / view.track; // m = 24 x span / track (FD N4)
+    const close = (actual, wanted, label) => expect(Math.abs(actual - wanted) < 1e-6, `${label}: expected ${wanted}, saw ${actual}`);
+    const viewIs = (view, origin, span, label) => {
+      close(view.origin, origin, `${label}: origin`);
+      close(view.span, span, `${label}: span`);
+    };
+    const rowTop = (index) => RULER + index * ROW;
+    // How many pixels of a box of the canvas (CSS pixels) have the focus colour: the dashed focus bracket.
+    const focusPixels = (box) =>
+      page.evaluate(`(() => {
+        const canvas = ${q("timeline-canvas")};
+        const scale = canvas.width / canvas.getBoundingClientRect().width;
+        const probe = document.createElement("canvas").getContext("2d");
+        probe.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--focus").trim();
+        probe.fillRect(0, 0, 1, 1);
+        const wanted = probe.getImageData(0, 0, 1, 1).data;
+        const x = Math.round(${box.x0} * scale), y = Math.round(${box.y0} * scale);
+        const data = canvas.getContext("2d").getImageData(x, y, Math.round((${box.x1} - ${box.x0}) * scale), Math.round((${box.y1} - ${box.y0}) * scale)).data;
+        let count = 0;
+        for (let i = 0; i < data.length; i += 4) {
+          if (Math.abs(data[i] - wanted[0]) < 12 && Math.abs(data[i + 1] - wanted[1]) < 12 && Math.abs(data[i + 2] - wanted[2]) < 12) count += 1;
+        }
+        return count;
+      })()`);
+    const SPAN_TEXT = (group) => `Keyboard focus: bar 1, beat group ${group}. 1/1000 beat is unavailable in this beat group: one step is shorter than one frame (3/4 frames a step).`;
+    const STATUS_TEXT = (division) => `Keyboard focus: 1/${division} beat row. No tick of this row is in view. Press Left or Right to move along the row.`;
+
+    // Scenario 36 (FD P1, P2, N4, N5; scenarios 35 and 37): 7/8 grouped 2+2+3 at 1,500 Hz, one bar, rows
+    // 2 to 6 and 1000. The page is zoomed with four real `+` presses (2,625 frames halved four times is
+    // 164.0625 frames), then Down x5, Right, Right, Left, Left. With `withViews` the measurement
+    // build's read-only view is noted at each step (the shipped build has none).
+    const twoSpanWalk = async (url, withViews) => {
+      await t.sevenEightWithRow1000(url);
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await t.clearLive();
+      await skipToTimeline();
+      await page.press("Enter"); // selects the tick at frame 0, to show later that Enter on a span leaves it alone
+      const steps = [];
+      const note = async (what) => {
+        await sleep(150);
+        const lines = await focusLines();
+        steps.push({ what, line: lines.at(-1), count: lines.length, hash: await t.hash(), view: withViews ? await exactView() : null });
+      };
+      await note("landing and Enter");
+      for (let press = 0; press < 4; press += 1) {
+        await page.press("+");
+        await sleep(100);
+      }
+      await note("four + presses");
+      for (const what of ["Down to 1/3", "Down to 1/4", "Down to 1/5", "Down to 1/6", "Down to 1/1000"]) {
+        await page.press("ArrowDown");
+        await note(what);
+      }
+      const bracketSpan = await focusPixels({ x0: LABEL, y0: rowTop(5), x1: LABEL + TRACK, y1: rowTop(6) });
+      const description = await t.rowDescription(1000);
+      for (const [what, key] of [["Right to group 2", "ArrowRight"], ["Right to group 3", "ArrowRight"], ["Left to group 2", "ArrowLeft"], ["Left to group 1", "ArrowLeft"]]) {
+        await page.press(key);
+        await note(what);
+      }
+      return { steps, bracketSpan, description, live: await t.live() };
+    };
+    const TWO_SPAN_LINES = [
+      "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)",
+      "Keyboard focus: 1/2 beat tick, frame 0 (selected, shown as [X])",
+      // The selection is the position, so the tick at frame 0 of every row that shares it is "selected" too.
+      "Keyboard focus: 1/3 beat tick, frame 0 (selected, shown as [X])",
+      "Keyboard focus: 1/4 beat tick, frame 0 (selected, shown as [X])",
+      "Keyboard focus: 1/5 beat tick, frame 0 (selected, shown as [X])",
+      "Keyboard focus: 1/6 beat tick, frame 0 (selected, shown as [X])",
+      SPAN_TEXT(1),
+      SPAN_TEXT(2),
+      "Keyboard focus: 1/1000 beat tick, frame 1,500 (press Enter to select it)",
+      SPAN_TEXT(2),
+      SPAN_TEXT(1),
+    ];
+
+    await check("SP1", "Scenario 36 on SHIPPED controls (FD P1, P2, N5; AC7.2.3 by keyboard): 7/8 grouped 2+2+3 at 1,500 Hz, rows 2 to 6 and 1000; four real + presses (164.0625 frames), then Down x5, Right, Right, Left, Left: the stops are span 1, span 2, the first tick of group 3, span 2, span 1; each landing writes the focus line once; the spans' words are the same as the row's; Enter on a span selects nothing", "CDP, real key events on the shipped build (no measurement hook); a MutationObserver on the focus line; canvas pixels for the bracket", async () => {
+      const walk = await twoSpanWalk(base, false);
+      const lines = await focusLines();
+      same(JSON.stringify(lines), JSON.stringify(TWO_SPAN_LINES), "the focus line's eleven texts, one per landing (the zoom wrote none)");
+      same(walk.steps[1].count, 2, "four + presses wrote no focus line");
+      expect(!walk.description.includes("zoom in to see ticks"), `the 1/1000 row is not a density band at 164 frames: "${walk.description}"`);
+      expect(walk.description.includes("1/1000 beat is unavailable in this beat group: one step is shorter than one frame (3/4 frames a step)."), `the row's description carries the span's words: "${walk.description}"`);
+      expect(walk.bracketSpan >= 30, `the focus bracket is drawn around the span (${walk.bracketSpan} px of the focus colour in the 1/1000 row)`);
+      const hashes = walk.steps.slice(2).map((step) => step.hash);
+      hashes.slice(1).forEach((hash, index) => expect(hash !== hashes[index], `the drawing changed at landing ${index + 3}`));
+      same(walk.live.length, 0, "status or alert lines added by the whole walk");
+      // Scenario 37: Enter on a span (here group 1's, reached again) leaves the selection and the inspector alone.
+      await page.evaluate("window.__focusLines.length = 0");
+      await t.clearLive();
+      await page.press("Enter");
+      await sleep(120);
+      same((await focusLines()).length, 0, "Enter on a span wrote no focus line");
+      same((await t.live()).length, 0, "Enter on a span announced nothing");
+      same(await t.frame(), "0", "the inspector still describes frame 0");
+      same(page.console.length, 0, "console entries");
+      return `at ${TRACK} px of track: the eleven focus lines were exactly the expected ones (landing, the selected state, Down to 1/3, 1/4, 1/5 and 1/6 at frame 0, group 1's span, group 2's span, the first tick of group 3, group 2's span, group 1's span; the last six were ${JSON.stringify(TWO_SPAN_LINES.slice(5))}); each landing changed the drawing; the bracket is drawn around the span (${walk.bracketSpan} px); the row's description says the same words; no status or alert line; Enter on a span wrote no focus line, announced nothing and left frame 0 selected`;
+    });
+
+    await check("SP1b", "Scenario 36 (the same real key presses on the measurement build, the views read only): the zoom is 164.0625 frames; group 2's span is revealed with its start at the left margin, group 3's tick at the right margin, Left to group 2 needs no pan, Left to group 1 puts its end at the right margin (N4); the views differ from the native 225-frame numbers because the zoom does", "CDP, real key events; window.__ttMeasure.view() read only", async () => {
+      const walk = await twoSpanWalk(measured.url, true);
+      same(JSON.stringify(walk.steps.map((step) => step.line)), JSON.stringify([TWO_SPAN_LINES[1], TWO_SPAN_LINES[1], ...TWO_SPAN_LINES.slice(2)]), "the focus line after each step");
+      const [, zoomed, , , , , span1, span2, tick3, back2, back1] = walk.steps;
+      const span = 2625 / 16;
+      viewIs(zoomed.view, 0, span, "after four + presses (anchor frame 0 stays at the left edge)");
+      const m = margin(zoomed.view);
+      viewIs(span1.view, 0, span, "group 1's span fits (Down never moves the view)");
+      viewIs(span2.view, 750 - m, span, "group 2's span does not fit: its start at the left margin");
+      viewIs(tick3.view, 1500 - span + m, span, "group 3's tick at the right margin");
+      viewIs(back2.view, 1500 - span + m, span, "Left to group 2: its end is on the right margin already, no pan");
+      viewIs(back1.view, 750 - span + m, span, "Left to group 1: its end at the right margin");
+      return `track ${zoomed.view.track} px, span ${span}, m = ${m}: views [0, ${span}) after the zooms; group 2 [${span2.view.origin}, ${span2.view.origin + span}); group 3's tick [${tick3.view.origin}, ${tick3.view.origin + span}); back to group 2 the same; group 1 [${back1.view.origin}, ${back1.view.origin + span}) (the native test at 225 frames has [745.5, 970.5), [1,279.5, 1,504.5), [529.5, 754.5))`;
+    });
+
+    // Scenarios 43 and 46 (FD F1, F6, N1, N5, P4, H1): a loaded row with no tick in view. On the
+    // measurement build the exact view [1,000, 1,164) is set; on the shipped build it is reached with real
+    // controls (ten Zoom in presses, a drag, no focus stored) and the numbers are not compared.
+    const statusWalk = async (url, exact) => {
+      await t.open(url);
+      await t.updateGrid();
+      if (exact) {
+        same(await t.setView(1000, 164), true, "the view [1,000, 1,164)");
+      } else {
+        await t.zoomIn(10);
+        await page.dragCanvas("timeline-canvas", { x: LABEL + TRACK - 100, y: 20 }, { x: LABEL + 100, y: 20 });
+        await sleep(200);
+        await blurTimeline();
+      }
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await skipToTimeline();
+      const seen = { lines: [], views: [] };
+      const note = async () => {
+        await sleep(150);
+        seen.lines = await focusLines();
+        if (exact) seen.views.push(await exactView());
+      };
+      await note();
+      seen.statusPixels = await focusPixels({ x0: 0, y0: rowTop(0), x1: LABEL, y1: rowTop(1) });
+      seen.description = await t.rowDescription(2);
+      // Enter on a status stop does nothing and says nothing (FD P3).
+      await t.clearLive();
+      await page.press("Enter");
+      await sleep(120);
+      seen.enterOnStatus = { lines: (await focusLines()).length, frame: await t.frame(), live: (await t.live()).length };
+      for (const key of ["ArrowRight", "ArrowDown", "ArrowDown"]) {
+        await page.press(key);
+        await note();
+      }
+      // Scenario 46: a click on the 1/3 row's label (no tick of it in view) lands its status stop and moves nothing.
+      const beforeClick = { view: exact ? await exactView() : null, frame: await t.frame() };
+      await page.clickCanvasAt("timeline-canvas", 40, rowTop(1) + ROW / 2);
+      await note();
+      seen.afterLabel = { view: exact ? await exactView() : null, frame: await t.frame(), active: await t.active(), beforeClick };
+      await page.clickCanvasAt("timeline-canvas", 40, rowTop(4) + ROW / 2);
+      await note();
+      seen.afterTickLabel = { view: exact ? await exactView() : null };
+      return seen;
+    };
+    const STATUS_LINES = [
+      STATUS_TEXT(2),
+      "Keyboard focus: 1/2 beat tick, frame 12,000 (press Enter to select it)",
+      STATUS_TEXT(3),
+      "Keyboard focus: 1/4 beat tick, frame 12,000 (press Enter to select it)",
+      STATUS_TEXT(3),
+      "Keyboard focus: 1/6 beat tick, frame 12,000 (press Enter to select it)",
+    ];
+
+    await check("SP2", "Scenarios 43 and 46 on SHIPPED controls (FD F1, F6, N1, N5, P4, H1): with no tick of any row in view the skip link lands the first row's status stop with the sentence of the row; Right goes to the 1/2 tick at frame 12,000; Down lands the 1/3 row's status stop (no tick at 12,000), Down the 1/4 tick; a click on a row's label lands its status stop or its tick at the anchor and never moves the view", "CDP, real controls: ten Zoom in presses, a drag, the skip link, keys and clicks on the shipped build", async () => {
+      const seen = await statusWalk(base, false);
+      same(JSON.stringify(seen.lines), JSON.stringify(STATUS_LINES), "the focus line's six texts (status, tick, status, tick, label click on 1/3, label click on 1/6)");
+      expect(seen.description.includes("No tick of this row is in view. Press Left or Right to move along the row."), `the row's description carries the sentence: "${seen.description}"`);
+      expect(seen.statusPixels >= 30, `the focus bracket is drawn around the row's label cell (${seen.statusPixels} px of the focus colour)`);
+      same(seen.enterOnStatus.lines, 1, "Enter on the status stop wrote no focus line (P3)");
+      same(seen.enterOnStatus.frame, null, "Enter on the status stop selected nothing (P3)");
+      same(seen.enterOnStatus.live, 0, "Enter on the status stop announced nothing (P3)");
+      same(seen.afterLabel.frame, seen.afterLabel.beforeClick.frame, "the selection after the label click");
+      same(seen.afterLabel.active, "timeline-canvas", "the timeline holds the browser focus after the label click");
+      return `lines ${JSON.stringify(seen.lines)}; the 1/2 row's description names the sentence; the bracket around its label cell is drawn (${seen.statusPixels} px); the label clicks moved no selection and the canvas kept the focus (the views are not readable on the shipped build)`;
+    });
+
+    await check("SP2b", "Scenarios 43 and 46 with the exact view [1,000, 1,164) (measurement build, view read only): Right reveals frame 12,000 at the right margin, [11,839.28, 12,003.28); Down and the two label clicks move no view", "CDP, real events; the measurement build's setView and read-only view", async () => {
+      const seen = await statusWalk(measured.url, true);
+      same(JSON.stringify(seen.lines), JSON.stringify(STATUS_LINES), "the focus line's six texts");
+      const m = margin(seen.views[0]);
+      viewIs(seen.views[0], 1000, 164, "the status landing moves nothing");
+      viewIs(seen.views[1], 12000 - 164 + m, 164, "Right: the tick at the right margin (N4)");
+      viewIs(seen.views[2], seen.views[1].origin, 164, "Down to the status stop");
+      viewIs(seen.views[3], seen.views[1].origin, 164, "Down to the 1/4 tick");
+      viewIs(seen.views[4], seen.views[1].origin, 164, "the click on the 1/3 label");
+      viewIs(seen.views[5], seen.views[1].origin, 164, "the click on the 1/6 label");
+      return `m = ${m}: the view after Right is [${seen.views[1].origin}, ${seen.views[1].origin + 164}) and did not change through the Downs and the two label clicks`;
+    });
+
+    // Scenarios 7 to 12 (FD K1, Z1 to Z3; AC7.3.3, AC7.3.4, AC7.3.5): the view keys by keyboard alone.
+    await check("VK1", "Scenarios 7 to 12 (FD K1, Z1 to Z3; AC7.3.3 to AC7.3.5), keyboard only: `+` anchors on the focus (frame 4,000 keeps its pixel: [2,000, 98,000)); `=` and the keypad keys zoom and fit; an off-screen focus is revealed first and then zoomed on (origin 4,000 - m/2); `0` fits and keeps the stop; Shift+Right moves a quarter of the span; End, Home and the clamped edges; the focus line and the selection never change", "CDP on the measurement build (view read only); real key events; the focus line observed", async () => {
+      await t.open(measured.url);
+      await t.updateGrid();
+      await skipToTimeline();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      for (const key of ["ArrowDown", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowRight"]) await page.press(key);
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/6 beat tick, frame 4,000 (press Enter to select it)", "the focus is the 1/6 tick at frame 4,000");
+      await page.evaluate("window.__focusLines.length = 0");
+      await t.clearLive();
+      const lines = [];
+      const frame = async () => {
+        await sleep(150);
+        return exactView();
+      };
+      const fit = await exactView();
+      viewIs(fit, 0, 192000, "Fit");
+      // Scenario 8
+      await page.press("+");
+      viewIs(await frame(), 2000, 96000, "scenario 8: + with the focus at 4,000 (it keeps its pixel)");
+      // Scenario 7: `=`, the keypad keys
+      await page.press("=");
+      const equals = await frame();
+      viewIs(equals, 2000 + 2000 / 2 - 0, 48000, "scenario 7: = zooms in as +");
+      await page.press("NumpadAdd");
+      const keypadIn = await frame();
+      close(keypadIn.span, 24000, "scenario 7: the keypad + zooms in");
+      await page.press("NumpadSubtract");
+      close((await frame()).span, 48000, "scenario 7: the keypad - zooms out");
+      await page.press("-");
+      close((await frame()).span, 96000, "scenario 7: - zooms out");
+      await page.press("Numpad0");
+      viewIs(await frame(), 0, 192000, "scenario 7: the keypad 0 fits");
+      // Scenario 9: the focus off screen
+      await t.setView(96000, 96000);
+      const offscreen = await exactView();
+      const m9 = margin(offscreen);
+      await page.press("+");
+      viewIs(await frame(), 4000 - m9 / 2, 48000, "scenario 9: the focus is revealed at the left margin, then zoomed on (origin 4,000 - m/2)");
+      // Scenario 10: 0
+      await page.press("0");
+      viewIs(await frame(), 0, 192000, "scenario 10: 0 fits");
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/6 beat tick, frame 4,000 (press Enter to select it)", "scenario 10: the focus line is unchanged");
+      same((await focusLines()).length, 0, "no view key wrote the focus line");
+      // Scenario 11: Shift+Right a quarter of the span
+      await page.press("Enter");
+      same(await t.frame(), "4000", "frame 4,000 selected");
+      await page.evaluate("window.__focusLines.length = 0");
+      await t.setView(0, 24000);
+      await page.press("ArrowRight", MODIFIERS.shift);
+      viewIs(await frame(), 6000, 24000, "scenario 11: Shift+Right moves a quarter of the span");
+      same(await t.frame(), "4000", "scenario 11: the inspector still says frame 4,000");
+      // Scenario 12: the edges
+      await page.press("End");
+      viewIs(await frame(), 168000, 24000, "scenario 12: End");
+      await page.press("ArrowRight", MODIFIERS.shift);
+      viewIs(await frame(), 168000, 24000, "scenario 12: Shift+Right at the end changes nothing");
+      await page.press("Home");
+      viewIs(await frame(), 0, 24000, "scenario 12: Home");
+      await page.press("ArrowLeft", MODIFIERS.shift);
+      viewIs(await frame(), 0, 24000, "scenario 12: Shift+Left at the start changes nothing");
+      same(await t.frame(), "4000", "the selection is frame 4,000 throughout");
+      same((await focusLines()).length, 0, "no view key wrote the focus line");
+      same((await t.live()).length, 0, "no view key announced anything");
+      lines.push(`+ [2,000, 98,000); = [${equals.origin}, ${equals.origin + equals.span}); off-screen focus: origin ${4000 - m9 / 2} (m = ${m9}); Shift+Right [6,000, 30,000); End [168,000, 192,000); Home [0, 24,000)`);
+      return lines.join("; ");
+    });
+
+    // Clicks (FD H1; scenarios 33, 33b, 33d, 40, 41): the pointer entry reveals nothing, a keyboard entry does.
+    await check("CL1", "Scenarios 33, 33b and 33d (FD F6, H1; measurement build, view read only): a press on empty canvas with no stored focus lands the first tick in view without moving the view (33d); a press on a tick with a stored off-screen focus moves no view and selects and focuses the tick under the pointer (33b); entering by the keyboard with the stored focus off screen reveals it at the margin (33)", "CDP, real mouse and key events; the measurement build's setView and read-only view", async () => {
+      await t.open(measured.url);
+      await t.updateGrid();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      const fit = await exactView();
+      // 33d: a click on empty canvas (the ruler), the timeline taking the browser focus by the press
+      await page.clickCanvasAt("timeline-canvas", LABEL + 300, 20);
+      await sleep(150);
+      same(await t.active(), "timeline-canvas", "the press gave the timeline the focus");
+      same(JSON.stringify(await focusLines()), JSON.stringify(["Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)"]), "33d: the first tick in view, announced once");
+      viewIs(await exactView(), fit.origin, fit.span, "33d: no view change");
+      same(await t.text("inspector-empty") !== null, true, "33d: nothing is selected");
+      // a click on the 1/2 tick at frame 72,000 (Fit, so it is in view)
+      const at = (frame, span) => tickPoint("1/2", frame, span);
+      const first = at(72000, 192000);
+      await page.clickCanvasAt("timeline-canvas", first.x, first.y);
+      await sleep(150);
+      same(await t.frame(), "72000", "the click selected frame 72,000");
+      same((await focusLines()).at(-1), "Keyboard focus: 1/2 beat tick, frame 72,000 (selected, shown as [X])", "the click focused it");
+      // 33b: the view is moved so the stored focus is off screen, the timeline loses the focus, then a press on a tick in view
+      await blurTimeline();
+      await t.setView(120000, 48000);
+      const away = await exactView();
+      const count = (await focusLines()).length;
+      const target = at(132000 - away.origin + 0, away.span);
+      await page.clickCanvasAt("timeline-canvas", target.x, target.y);
+      await sleep(150);
+      viewIs(await exactView(), away.origin, away.span, "33b: the press moved no view");
+      same(await t.frame(), "132000", "33b: the click selected the tick under the pointer");
+      same((await focusLines()).length, count + 1, "33b: one line for the click's landing");
+      // 33: Tab away, the view moves so the focus (132,000) is off screen, then the skip link enters by the keyboard
+      await blurTimeline();
+      await t.setView(0, 48000);
+      const far = await exactView();
+      const before = (await focusLines()).length;
+      await skipToTimeline();
+      const revealed = await exactView();
+      viewIs(revealed, 132000 - far.span + margin(far), far.span, "33: the off-screen focus is revealed at the right margin by the keyboard entry");
+      return `the view stayed [${fit.origin}, ${fit.origin + fit.span}) for the empty-canvas press (33d) and [${away.origin}, ${away.origin + away.span}) for the press on a tick (33b); the keyboard entry with the focus off screen moved the view to [${revealed.origin}, ${revealed.origin + revealed.span}) (line count ${before} -> ${(await focusLines()).length}: the focus line is rewritten only on a landing, FD I2)`;
+    });
+
+    // A press that ends without its pointer up (repair 2 of checkpoint 7; FD F5, F6): the page's press flag is
+    // cleared by blur and lost pointer capture as well as pointer up and cancel, so the next keyboard entry is a
+    // keyboard entry and reveals an off-screen stored focus.
+    await check("PR1", "Repair (FD F5, F6; measurement build, view read only): a mouse press on the canvas that ends without a pointer up (the canvas loses the focus while the button is still down) does not leave the page believing the next focus is a pointer entry: Tab into the canvas then reveals the off-screen stored focus", "CDP, real mouse press (no release before the Tab), real Tab key; the measurement build's setView and read-only view", async () => {
+      await t.open(measured.url);
+      await t.updateGrid();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      const at = (frame, span) => tickPoint("1/2", frame, span);
+      const first = at(72000, 192000);
+      await page.clickCanvasAt("timeline-canvas", first.x, first.y);
+      await sleep(150);
+      same(await t.frame(), "72000", "the click selected frame 72,000, which is now the stored focus");
+      await blurTimeline();
+      await t.setView(120000, 48000);
+      const away = await exactView();
+      // The press: pointer down on the empty ruler, so the canvas takes the focus by a pointer entry (nothing is revealed)...
+      const { rect } = await page.centreOf("timeline-canvas");
+      const press = { x: rect.x + LABEL + 300, y: rect.y + 20 };
+      await page.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...press });
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...press, button: "left", buttons: 1, clickCount: 1 });
+      await sleep(100);
+      same(await t.active(), "timeline-canvas", "the press gave the canvas the focus");
+      viewIs(await exactView(), away.origin, away.span, "the pointer entry reveals nothing");
+      // ... which then ends without a pointer up: the canvas loses the focus with the button still down.
+      await blurTimeline();
+      const lost = await exactView();
+      viewIs(lost, away.origin, away.span, "the blur moved no view");
+      // The next Tab into the canvas (from the last Remove button) is a keyboard entry.
+      await page.evaluate(`${q("row-6-remove-button")}.focus()`);
+      await page.press("Tab");
+      await sleep(150);
+      same(await t.active(), "timeline-canvas", "Tab entered the canvas");
+      const revealed = await exactView();
+      viewIs(revealed, 72000 - margin(away), away.span, "the keyboard entry revealed the stored focus (72,000) at the left margin");
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...press, button: "left", buttons: 0, clickCount: 1 });
+      await sleep(60);
+      return `the pointer entry left the view at [${away.origin}, ${away.origin + away.span}); after the press ended by a blur with no pointer up, Tab into the canvas moved it to [${revealed.origin}, ${revealed.origin + revealed.span}) so frame 72,000 is at the left margin`;
+    });
+
+    // The Zoom buttons anchor on the focus as the + and - keys do (repair 3 of checkpoint 7; FD Z1; AC7.3.2).
+    await check("ZB1", "Repair (FD Z1; AC7.3.2; measurement build, view read only): with the 1/2 tick at frame 12,000 focused and the browser focus on the Zoom button, Zoom in and Zoom out keep that tick at the same pixel of the track (as + and - do), the focus line is unchanged; with nothing focused Zoom in keeps the left edge (the Q9 walkthrough)", "CDP, real mouse clicks on the Zoom buttons, real key events; the measurement build's read-only view", async () => {
+      await t.open(measured.url);
+      await t.updateGrid();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      // Nothing focused: the left edge stays.
+      await page.click("zoom-in-button");
+      await sleep(150);
+      const fit = 192000;
+      const plain = await exactView();
+      viewIs(plain, 0, fit / 2, "nothing focused: Zoom in keeps the left edge");
+      await page.click("fit-range-button");
+      await sleep(150);
+      // The focus lands on the first tick, then Right: 12,000 (Fit, pixel 12,000 / 192,000 of the track).
+      await skipToTimeline();
+      await page.press("ArrowRight");
+      await sleep(100);
+      same((await focusLines()).at(-1), "Keyboard focus: 1/2 beat tick, frame 12,000 (press Enter to select it)", "the focus is the tick at frame 12,000");
+      const lines = (await focusLines()).length;
+      const share = 12000 / fit;
+      const shareOf = (view) => (12000 - view.origin) / view.span;
+      const expectShare = (view, label) => close(shareOf(view), share, `${label}: the focused tick's place on the track`);
+      await page.click("zoom-in-button");
+      await sleep(150);
+      const once = await exactView();
+      viewIs(once, 6000, fit / 2, "Zoom in once, anchored on the focused tick");
+      expectShare(once, "Zoom in once");
+      await page.click("zoom-in-button");
+      await sleep(150);
+      const twice = await exactView();
+      viewIs(twice, 9000, fit / 4, "Zoom in twice");
+      expectShare(twice, "Zoom in twice");
+      await page.click("zoom-out-button");
+      await sleep(150);
+      const back = await exactView();
+      viewIs(back, 6000, fit / 2, "Zoom out once");
+      expectShare(back, "Zoom out once");
+      same((await focusLines()).length, lines, "the Zoom buttons wrote no focus line");
+      // The key does the same from the same state (the canvas takes the focus back by the skip link).
+      await skipToTimeline();
+      await page.press("+");
+      await sleep(150);
+      const key = await exactView();
+      viewIs(key, 9000, fit / 4, "the + key from the same view");
+      return `the focused tick at frame 12,000 stayed at ${(share * 100).toFixed(4)}% of the track: Zoom in [${once.origin}, ${once.origin + once.span}), again [${twice.origin}, ${twice.origin + twice.span}), Zoom out [${back.origin}, ${back.origin + back.span}); the + key from the same view gave [${key.origin}, ${key.origin + key.span}); nothing focused: Zoom in [${plain.origin}, ${plain.origin + plain.span})`;
+    });
+
+    await check("CL2", "Scenarios 40 and 39 (FD H1, H2, P2) on SHIPPED controls: a click on a span focuses it (announced once) and leaves the selection; the hover preview of a span carries the same words; Enter does nothing", "CDP, real mouse and key events on the shipped build", async () => {
+      await t.sevenEightWithRow1000(base);
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await skipToTimeline();
+      for (let press = 0; press < 4; press += 1) {
+        await page.press("+");
+        await sleep(100);
+      }
+      await page.press("Enter");
+      same(await t.frame(), "0", "frame 0 selected");
+      await page.evaluate("window.__focusLines.length = 0");
+      await t.clearLive();
+      await page.clickCanvasAt("timeline-canvas", LABEL + TRACK / 2, rowTop(5) + ROW / 2);
+      await sleep(150);
+      same(JSON.stringify(await focusLines()), JSON.stringify([SPAN_TEXT(1)]), "the click on the span focuses it, once");
+      same(await t.frame(), "0", "the selection is intact");
+      same(await t.active(), "timeline-canvas", "the timeline holds the browser focus");
+      await page.press("Enter");
+      await sleep(100);
+      same((await focusLines()).length, 1, "Enter on the span wrote nothing");
+      same(await t.frame(), "0", "Enter on the span selected nothing");
+      same((await t.live()).length, 0, "nothing was announced in the status or alert regions");
+      await page.moveCanvasTo("timeline-canvas", LABEL + TRACK / 2 + 10, rowTop(5) + ROW / 2);
+      await page.waitFor(`${q("hover-preview")} !== null`, { label: "the hover preview of the span" });
+      same(await t.text("hover-preview"), "Bar 1, beat group 1. 1/1000 beat is unavailable in this beat group: one step is shorter than one frame (3/4 frames a step).", "the span's preview text (FD I4)");
+      same((await focusLines()).length, 1, "hovering wrote no focus line");
+      return "the click on group 1's span wrote the span's focus line once and left frame 0 selected; Enter on it wrote nothing and announced nothing; the hover preview of the span carried the same words";
+    });
+
+    // The hover preview (FD H2, I4; scenario 39; NFR6.4).
+    await check("HV1", "Scenario 39 (FD H2, I4; NFR6.4) on SHIPPED controls: the 1/5 tick at frame 4,800 under the pointer shows \"1/5 beat tick: Bar 1, beat 1, 1/5 of a beat, frame 4,800\" beside the pointer; the element is aria-hidden, not live, never a pointer target and absent from the accessibility tree; it changes no focus and no selection and announces nothing; it is removed by the pointer leaving, a key press, a wheel turn, a press and a scroll", "CDP, real mouse and key events; the accessibility tree; the live regions", async () => {
+      await t.prepareZoomed(base);
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await t.clearLive();
+      const present = () => page.evaluate(`${q("hover-preview")} !== null`);
+      const hoverAt = async (row, frame) => {
+        const { x, y } = tickPoint(row, frame);
+        await page.moveCanvasTo("timeline-canvas", x, y);
+        await page.waitFor(`${q("hover-preview")} !== null`, { label: "the hover preview" });
+      };
+      await hoverAt("1/5", 4800);
+      same(await t.text("hover-preview"), "1/5 beat tick: Bar 1, beat 1, 1/5 of a beat, frame 4,800", "the preview text");
+      const element = await page.evaluate(`(() => { const e = ${q("hover-preview")}; const s = getComputedStyle(e); return { hidden: e.getAttribute("aria-hidden"), events: s.pointerEvents, live: e.closest("[aria-live], [role=status], [role=alert]") !== null || e.hasAttribute("aria-live"), position: s.position }; })()`);
+      same(element.hidden, "true", "aria-hidden");
+      same(element.events, "none", "pointer-events");
+      same(element.live, false, "not a live region");
+      await page.send("Accessibility.enable");
+      const { nodes } = await page.send("Accessibility.getFullAXTree");
+      const named = nodes.filter((node) => !node.ignored && JSON.stringify(node).includes("1/5 beat tick:"));
+      same(named.length, 0, "accessibility nodes that carry the preview text");
+      same(await t.text("inspector-focus-line"), "Keyboard focus: none", "the preview moved no focus");
+      same(await t.text("inspector-empty") !== null, true, "the preview selected nothing");
+      same((await focusLines()).length, 0, "no focus line was written");
+      same((await t.live()).length, 0, "nothing was announced");
+      // a tick of the 1/6 row, then the preview goes with each cause
+      const removal = [];
+      await page.press("x");
+      await sleep(60);
+      removal.push(["a key press", await present()]);
+      await hoverAt("1/6", 4000);
+      await page.wheelCanvasAt("timeline-canvas", 300, 20, 100);
+      await sleep(100);
+      removal.push(["a wheel turn", await present()]);
+      const after = tickPoint("1/2", 0);
+      const hoverNear = async () => {
+        await page.moveCanvasTo("timeline-canvas", after.x + 2, after.y);
+        await page.waitFor(`${q("hover-preview")} !== null`, { label: "the hover preview at frame 0" });
+      };
+      await hoverNear();
+      await page.moveMouseTo(5, 5);
+      await sleep(100);
+      removal.push(["the pointer leaving", await present()]);
+      await hoverNear();
+      const pressAt = await page.evaluate(`(() => { const b = ${q("timeline-canvas")}.getBoundingClientRect(); return { x: b.left + ${after.x + 2}, y: b.top + ${after.y} }; })()`);
+      await page.send("Input.dispatchMouseEvent", { type: "mousePressed", ...pressAt, button: "left", buttons: 1, clickCount: 1 });
+      await sleep(100);
+      removal.push(["a press", await present()]);
+      await page.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...pressAt, button: "left", buttons: 0, clickCount: 1 });
+      await sleep(60);
+      await hoverNear();
+      const scrollable = await page.evaluate("document.documentElement.scrollHeight > window.innerHeight + 40");
+      if (scrollable) {
+        await page.evaluate("window.scrollBy(0, 30)");
+        await sleep(150);
+        removal.push(["a scroll of the page", await present()]);
+      }
+      for (const [cause, shown] of removal) same(shown, false, `the preview after ${cause}`);
+      return `the preview "1/5 beat tick: Bar 1, beat 1, 1/5 of a beat, frame 4,800" appeared beside the pointer; aria-hidden true, pointer-events none, not live, in none of the accessibility tree's ${nodes.length} nodes; no focus line, no status line, no selection; it was gone after ${removal.map(([cause]) => cause).join(", ")}${scrollable ? "" : " (the page is not tall enough to scroll at this window size, so the scroll cause was not run)"}`;
+    });
+
+    // Selection after a removal and an update (FD S2, S3, S4; scenarios 23 to 32; AC7.2.2, FR7.9, AC7.5.1, AC7.5.3).
+    await check("SE1", "Scenarios 23 and 24 (FD S2, S3; AC7.2.2) on SHIPPED controls: with frame 12,000 selected, removing 1/4 keeps the selection and the shared-by list becomes 1/2 and 1/6; removing 1/2 and then 1/6 leaves no row that reaches it: the selection is cleared, the inspector says the row was removed and \"Row 1/6 beat removed. Selection cleared.\" is announced once", "CDP, real mouse clicks (select, Remove); the status region's lines counted", async () => {
+      await t.open(base);
+      await t.updateGrid();
+      const at = tickPoint("1/2", 12000, 192000);
+      await page.clickCanvasAt("timeline-canvas", at.x, at.y);
+      await sleep(150);
+      same(await t.frame(), "12000", "frame 12,000 selected");
+      await t.clearLive();
+      await page.click("row-4-remove-button");
+      await sleep(150);
+      await t.settled();
+      same(await t.frame(), "12000", "scenario 23: the selection is kept");
+      const shared = await t.text("inspector-shared-by");
+      expect(shared.includes("1/2") && shared.includes("1/6") && !shared.includes("1/4"), `scenario 23: shared by "${shared}"`);
+      same((await t.live()).filter((line) => line.text.includes("Selection")).length, 0, "scenario 23: nothing about the selection was announced");
+      await page.click("row-2-remove-button");
+      await sleep(150);
+      same(await t.frame(), "12000", "the selection is kept while 1/6 reaches it");
+      await page.click("row-6-remove-button");
+      await sleep(200);
+      await t.settled();
+      same(await t.frame(), null, "scenario 24: the selection is cleared");
+      same(await t.text("inspector-empty"), "Nothing selected yet. The row for the selected tick was removed.", "scenario 24: the inspector's text");
+      const said = (await t.live()).filter((line) => line.text.includes("Selection cleared"));
+      same(JSON.stringify(said), JSON.stringify([{ role: "status", text: "Row 1/6 beat removed. Selection cleared." }]), "scenario 24: the one announcement");
+      return `Remove 1/4: frame 12,000 kept, shared by "${shared}", nothing announced; Remove 1/2 then 1/6 (rows 3 and 5 remain): cleared, the inspector reads "Nothing selected yet. The row for the selected tick was removed.", announced once: "${said[0].text}"`;
+    });
+
+    await check("SE3", "Scenarios 31, 32 and 30 (AC7.5.1, AC7.5.3, FD S2, F7) on SHIPPED controls: an Update grid with the same settings keeps the selection and the focus line; a changed one clears the selection and the focus (\"Keyboard focus: none\", \"Nothing selected yet.\")", "CDP, real key events and mouse clicks", async () => {
+      await t.open(base);
+      await t.updateGrid();
+      await skipToTimeline();
+      await page.press("Enter");
+      await sleep(100);
+      same(await t.frame(), "0", "frame 0 selected");
+      const line = await t.text("inspector-focus-line");
+      same(line, "Keyboard focus: 1/2 beat tick, frame 0 (selected, shown as [X])", "the focus line");
+      await t.updateGrid(); // scenario 32: same settings and range
+      same(await t.frame(), "0", "scenario 32: the selection is kept");
+      same(await t.text("inspector-focus-line"), line, "scenario 32: the focus line is kept");
+      await t.setField("settings-tempo-input", "121");
+      await t.updateGrid(); // scenario 31: changed settings
+      await sleep(150);
+      same(await t.frame(), null, "scenario 31: the selection is cleared");
+      expect((await t.text("inspector-empty")).startsWith("Nothing selected yet."), "scenario 31: the inspector's text");
+      same(await t.text("inspector-focus-line"), "Keyboard focus: none", "scenario 31: the focus is cleared (the timeline does not hold the browser focus)");
+      await skipToTimeline();
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)", "entering the timeline again lands the first tick of the new grid (F6)");
+      return `same settings: frame 0 and "${line}" kept; tempo 121: selection cleared ("Nothing selected yet."), focus line "Keyboard focus: none"; the skip link then landed the first tick of the new grid`;
+    });
+
+    // Scenarios 25, 27 and 28 (FD S3, S4; U5 scenarios 8b, 8d, 8e): the unverified state, as far as the page reaches it with
+    // U5's own check stubs (window.__delayIf holds the first single-row query back; window.__failIf makes the engine refuse).
+    const unverifiedLines = () => page.evaluate(`[...document.querySelectorAll('[data-testid="inspector-unverified-line"]')].map((e) => e.textContent)`);
+    const selectionSaid = async () => (await t.live()).filter((line) => line.text.startsWith("Selection kept"));
+    const unverifiedRun = async (failing) => {
+      await t.open(base);
+      await t.updateGrid();
+      await t.addRow("2496");
+      await t.settled();
+      await page.evaluate(`(() => {
+        let held = 1;
+        window.__delayIf = (request) => (held > 0 && request.divisions.length === 1 && request.divisions[0] === 2496 ? (held -= 1, 2500) : 0);
+        ${failing ? "window.__failIf = (request) => request.divisions.length === 1 && request.divisions[0] === 2496;" : ""}
+      })()`);
+      const at = tickPoint("1/2", 12000, 192000);
+      await page.clickCanvasAt("timeline-canvas", at.x, at.y);
+      await page.waitFor(`window.__calls.some((text) => { const r = JSON.parse(text); return r.divisions.length === 1 && r.divisions[0] === 2496; })`, { label: "the one-row query for 1/2496", timeout: 4000 });
+      await t.clearLive();
+      for (const division of [2, 4, 6]) {
+        await page.click(`row-${division}-remove-button`);
+        await sleep(120);
+      }
+      const during = { lines: await unverifiedLines(), frame: await t.frame(), said: await selectionSaid(), requests: await t.requests() };
+      return during;
+    };
+
+    await check("SE2", "Scenario 25 (FD S3, S4, I3; U5 scenario 8b) as far as the page reaches it: with 1/2496 left out of the pinned tile and its query held back, removing 1/2, 1/4 and 1/6 retains the selection as unverified: \"Not checked yet: 1/2496 beat.\" under the first line and the one announcement \"Selection kept. Not yet checked whether 1/2496 beat reaches the selected tick.\"; when the answer comes the lines disappear silently and the selection is kept (scenario 28's older-rowset answer happens on this path but cannot be told apart on the page: it stays a native test)", "CDP, real mouse clicks; U5's check stub window.__delayIf holds the first single-row query for 2.5 s", async () => {
+      const during = await unverifiedRun(false);
+      same(JSON.stringify(during.lines), JSON.stringify(["Unverified selection: no shown row is known to reach this position.", "Not checked yet: 1/2496 beat."]), "scenario 25: the inspector's unverified lines while the query is out");
+      same(during.frame, "12000", "scenario 25: the selection is kept");
+      same(JSON.stringify(during.said), JSON.stringify([{ role: "status", text: "Selection kept. Not yet checked whether 1/2496 beat reaches the selected tick." }]), "scenario 25: the one announcement");
+      await t.clearLive();
+      await page.waitFor(`document.querySelector('[data-testid="inspector-unverified"]') === null`, { label: "the unverified lines to go", timeout: 8000 });
+      await t.settled();
+      same(await t.frame(), "12000", "the selection is kept once the engine says 1/2496 reaches it");
+      same((await selectionSaid()).length, 0, "the lines went silently: nothing was announced about the selection");
+      same((await t.live()).filter((line) => line.text.includes("cleared")).length, 0, "nothing was cleared");
+      return `while the query was held back: ${JSON.stringify(during.lines)} and one announcement ${JSON.stringify(during.said[0].text)}; after the answer the lines went, frame 12,000 stayed and nothing was announced`;
+    });
+
+    await check("SE2b", "Scenario 27 (FD S3, S4; U5 scenario 8d) as far as the page reaches it: when the one-row query is refused by the engine the inspector reads \"The check failed for: 1/2496 beat.\" in place of \"Not checked yet\" and the state is announced once only", "CDP, real mouse clicks; U5's check stubs window.__delayIf and window.__failIf (the real engine's error document)", async () => {
+      const during = await unverifiedRun(true);
+      same(JSON.stringify(during.lines), JSON.stringify(["Unverified selection: no shown row is known to reach this position.", "Not checked yet: 1/2496 beat."]), "the state begins as not checked yet");
+      await page.waitFor(`[...document.querySelectorAll('[data-testid="inspector-unverified-line"]')].some((e) => e.textContent === "The check failed for: 1/2496 beat.")`, { label: "the check failed line", timeout: 8000 });
+      await sleep(300);
+      same(JSON.stringify(await unverifiedLines()), JSON.stringify(["Unverified selection: no shown row is known to reach this position.", "The check failed for: 1/2496 beat."]), "the inspector after the failure");
+      same(await t.frame(), "12000", "the selection is still kept");
+      same((await selectionSaid()).length, 1, "one announcement in all (a text that changes in place is not announced again)");
+      return `the state began as "Not checked yet: 1/2496 beat." and became "The check failed for: 1/2496 beat." when the refusal was applied; one announcement ${JSON.stringify(during.said[0].text)}; frame 12,000 kept`;
+    });
+
+    // The pending move on the real page (FD N2, N3; scenarios 13 to 16, 19, 19g, 20, 44), WITHOUT the checkpoint-4 injection:
+    // U5's check stub window.__delays holds a window's answer back after the worker has returned (the "running" stage only).
+    // A 1,000-bar range; the window of bars 442 to 560 is loaded; the view is bars 559 and 560; the focus is the last 1/2 tick
+    // of bar 560 (frame 53,748,000) and Right asks for bar 561.
+    const BAR = 96000;
+    const pendingSetup = async () => {
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      await t.setView(499 * BAR, 2 * BAR); // bars 500 and 501: the window of bars 442 to 560 is asked for
+      await t.settled();
+      await t.setView(558 * BAR, 2 * BAR); // bars 559 and 560, inside the loaded window: nothing is sent
+      await t.settled();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await skipToTimeline();
+      await page.press("Enter"); // a selection, so "the selection is unchanged" means something
+      await page.hold("ArrowRight", 14);
+      await sleep(150);
+      const setup = { first: await t.text("inspector-focus-line"), selected: await t.frame(), calls: await t.calls() };
+      same(setup.selected, "53568000", "the selection is the first tick");
+      same(setup.first, "Keyboard focus: 1/2 beat tick, frame 53,748,000 (press Enter to select it)", "the focus is the last tick of bar 560");
+      viewIs(await exactView(), 558 * BAR, 2 * BAR, "bars 559 and 560");
+      return setup;
+    };
+    const windowCovering561 = async (afterCall) => (await t.requests()).slice(afterCall).filter((request) => request && request.divisions?.length > 1 && request.startBar <= 561 && 561 < request.startBar + request.barCount);
+    const startMove = async (setup, holdMs) => {
+      await page.evaluate(`window.__delays.push(${holdMs})`);
+      await page.press("ArrowRight");
+      await page.waitFor(`window.__calls.length > ${setup.calls}`, { label: "the window for bar 561", timeout: 4000 });
+      const revealed = await exactView();
+      const m = margin(revealed);
+      viewIs(revealed, 53760000 - 2 * BAR + m, 2 * BAR, "scenario 13: the first frame of bar 561 revealed at the right margin");
+      same((await windowCovering561(setup.calls)).length, 1, "scenario 13: one window covering bar 561 was asked for");
+      same((await focusLines()).at(-1), setup.first.includes("selected") ? setup.first : (await focusLines()).at(-1), "the focus line stays");
+      return revealed;
+    };
+    const completed = "Keyboard focus: 1/2 beat tick, frame 53,760,000 (press Enter to select it)";
+
+    await check("PM1", "Scenarios 13, 14 and 20 (FD N2, N3) with U5's __delays stub: Right on the last tick of the loaded window reveals the first frame of bar 561 ([53,571,840, 53,763,840) at 1,200 px), the focus stays, one window is asked for; a second Right while it waits is an identical new move and asks for nothing more; when the answer comes 2.5 s later the move completes onto frame 53,760,000 with one focus line and no further pan", "CDP, real key events; the measurement build's view (read only); window.__delays holds the window's answer back after the worker returned", async () => {
+      const setup = await pendingSetup();
+      const revealed = await startMove(setup, 2500);
+      same((await focusLines()).at(-1), setup.first, "the focus line while waiting");
+      const lines = (await focusLines()).length;
+      await sleep(300);
+      await page.press("ArrowRight"); // scenario 20
+      await sleep(200);
+      same((await windowCovering561(setup.calls)).length, 1, "scenario 20: still one window request");
+      same((await focusLines()).length, lines, "the focus line is not written while the move waits");
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === ${JSON.stringify(completed)}`, { label: "the move to complete", timeout: 8000 });
+      await sleep(200);
+      same((await focusLines()).length, lines + 1, "scenario 14: the focus line is announced once");
+      viewIs(await exactView(), revealed.origin, 2 * BAR, "scenario 14: no further pan (the tick is inside the margin)");
+      same(await t.frame(), "53568000", "the selection is unchanged");
+      return `the reveal gave [${revealed.origin}, ${revealed.origin + revealed.span}); one window for bar 561; a second Right asked for nothing more; after the held answer the focus line read "${completed}" once and the view stayed`;
+    });
+
+    const cancellations = [
+      ["Left pressed (scenario 15)", async () => page.press("ArrowLeft")],
+      ["the timeline blurred by Tab (scenario 16)", async () => page.press("Tab")],
+      ["a wheel turn (scenario 44)", async () => page.wheelCanvasAt("timeline-canvas", LABEL + TRACK / 2, 20, -100)],
+      ["a drag (scenario 44)", async () => page.dragCanvas("timeline-canvas", { x: LABEL + 600, y: 20 }, { x: LABEL + 500, y: 20 })],
+      ["a click on the scrollbar track (scenario 44)", async () => page.clickCanvasAt("timeline-canvas", LABEL + 100, RULER + 5 * ROW + SCROLLBAR / 2)],
+      [
+        "a drag of the scrollbar thumb (scenario 44)",
+        async () => {
+          const bar = await t.mview();
+          const from = { x: LABEL + bar.thumbStart + bar.thumbWidth / 2, y: RULER + 5 * ROW + SCROLLBAR / 2 };
+          await page.dragCanvas("timeline-canvas", from, { x: from.x - 40, y: from.y });
+        },
+      ],
+      ["the Zoom in button (scenario 44)", async () => page.evaluate(`${q("zoom-in-button")}.click()`)],
+      ["the Zoom out button (scenario 44)", async () => page.evaluate(`${q("zoom-out-button")}.click()`)],
+      ["the Fit range button (scenario 44)", async () => page.evaluate(`${q("fit-range-button")}.click()`)],
+    ];
+    await check("PM4", "Scenario 49 on the page (FD F1, N1 to N3; the 1/2 row of a freshly panned view): the view is bar 701, whose window is held back, so no row shows ticks; the skip link lands the first row's status stop; Right asks for the origin's own bar (the reveal is the origin point, so the view does not move) and waits silently; when the window arrives the move completes onto the first 1/2 tick at or after the anchor and N4 puts it at the right margin", "CDP, real key events; the measurement build (setView, read-only view); window.__delays holds the window of bar 701 back for 3 s", async () => {
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      const origin = 700 * BAR + 80000; // bar 701 starts at 67,200,000; 1/2 ticks are at 67,272,000 and 67,284,000
+      await page.evaluate(`window.__delays.push(3000)`);
+      const calls = await t.calls();
+      await page.evaluate(`window.__ttMeasure.setView(${origin}, 164)`);
+      await sleep(250);
+      same(await t.calls(), calls + 1, "the window for bar 701 was asked for");
+      await skipToTimeline();
+      const status = (await focusLines()).at(-1);
+      expect(status.startsWith("Keyboard focus: 1/2 beat row. "), `the first row's status stop: ${status}`);
+      const view = await exactView();
+      viewIs(view, origin, 164, "the view before Right");
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await sleep(300);
+      viewIs(await exactView(), origin, 164, "the reveal is the origin point, inside the band: the view does not move");
+      same((await focusLines()).at(-1), status, "the focus stays while the move waits");
+      same((await t.live()).filter((line) => line.text.startsWith("1/2 beat row.")).length, 0, "nothing is announced while it waits");
+      same(await t.calls(), calls + 1, "no further request");
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === "Keyboard focus: 1/2 beat tick, frame 67,284,000 (press Enter to select it)"`, { label: "the move to complete", timeout: 8000 });
+      const done = await exactView();
+      viewIs(done, 67284000 - 164 + margin(done), 164, "the tick at the right margin");
+      return `the status stop read "${status}"; Right waited with the view at [${origin}, ${origin + 164}) and announced nothing; after the held window the focus line read "Keyboard focus: 1/2 beat tick, frame 67,284,000 (press Enter to select it)" and the view became [${done.origin}, ${done.origin + done.span})`;
+    });
+
+    await check("PM2", "Scenarios 15, 16 and 44 (FD N3, A1) with U5's __delays stub: a pending move that waits for bar 561 is invalidated by a newer key (Left), a blur (Tab), a wheel turn, a drag, a click or a drag on the scrollbar, Zoom in, Zoom out or Fit range; when the late window arrives the focus does not move, the view does not move, nothing is announced and the selection is unchanged", "CDP, real key, wheel and mouse events (the three buttons are activated by a DOM click so the canvas keeps the focus); the measurement build's view (read only); window.__delays", async () => {
+      const seen = [];
+      for (const [what, act] of cancellations) {
+        const setup = await pendingSetup();
+        await startMove(setup, 1800);
+        await act();
+        await sleep(300);
+        const linesAfterAction = await focusLines();
+        const viewAfterAction = await exactView();
+        const focusAfterAction = await t.text("inspector-focus-line");
+        await t.clearLive();
+        await sleep(2400); // the held answer comes
+        await t.settled();
+        same(JSON.stringify(await focusLines()), JSON.stringify(linesAfterAction), `${what}: the focus line after the late window`);
+        same(await t.text("inspector-focus-line"), focusAfterAction, `${what}: the focus`);
+        const viewLate = await exactView();
+        viewIs(viewLate, viewAfterAction.origin, viewAfterAction.span, `${what}: the late window moved no view`);
+        same(await t.frame(), "53568000", `${what}: the selection`);
+        expect(!focusAfterAction.includes("53,760,000"), `${what}: the move did not complete (${focusAfterAction})`);
+        const said = (await t.live()).filter((line) => line.text.startsWith("1/2 beat row.") || line.text.startsWith("Keyboard focus") || line.text.startsWith("Selection"));
+        same(said.length, 0, `${what}: nothing was announced by the late window: ${JSON.stringify(said)}`);
+        seen.push(`${what}: focus "${focusAfterAction.replace("Keyboard focus: ", "")}", view [${viewLate.origin}, ${viewLate.origin + viewLate.span}) unchanged by the late window`);
+      }
+      return seen.join("; ");
+    });
+
+    await check("PM3", "Scenarios 19 and 19g, as far as the page reaches them (FD N3, N7) with U5's __failIf stub: when the window for bar 561 is refused by the engine U5 shows its failure and alert, the move is dropped, focus and selection are unchanged and N7 adds nothing (the person has heard the cause); a later Right on the same tick is blocked and says \"1/2 beat row. Ticks could not be loaded for these bars.\" once; a further Right says nothing", "CDP, real key events; the real engine's error document for the window (window.__failIf)", async () => {
+      const setup = await pendingSetup();
+      await page.evaluate(`window.__failIf = (request) => request.divisions.length > 1 && request.startBar + request.barCount > 561`);
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await page.waitFor(`document.querySelectorAll('[data-testid="error-text"]').length > 0`, { label: "the alert of the failed window", timeout: 6000 });
+      await sleep(300);
+      const alerts = await t.alerts();
+      expect(alerts.some((text) => text.includes("Ticks could not be loaded")), `U5's alert: ${JSON.stringify(alerts)}`);
+      same(await t.text("inspector-focus-line"), setup.first, "scenario 19: the focus is unchanged");
+      same(await t.frame(), "53568000", "scenario 19: the selection is unchanged");
+      const blockedWords = (await t.live()).filter((line) => line.text.startsWith("1/2 beat row."));
+      same(blockedWords.length, 0, `scenario 19: N7 adds nothing, the person heard the cause: ${JSON.stringify(blockedWords)}`);
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await sleep(300);
+      same(JSON.stringify((await t.live()).filter((line) => line.text.startsWith("1/2 beat row."))), JSON.stringify([{ role: "status", text: "1/2 beat row. Ticks could not be loaded for these bars." }]), "scenario 19g: the reason, once");
+      await page.press("ArrowRight");
+      await page.press("ArrowRight");
+      await sleep(300);
+      same((await t.live()).filter((line) => line.text.startsWith("1/2 beat row.")).length, 1, "scenario 19g: a repeat says nothing");
+      same(await t.text("inspector-focus-line"), setup.first, "the focus never moved");
+      return `the refused window raised U5's alert (${JSON.stringify(alerts[0]).slice(0, 80)}...); the move was dropped with the focus and the selection unchanged and no N7 line; the next Right announced "1/2 beat row. Ticks could not be loaded for these bars." once; two more said nothing`;
+    });
+
+    // ---- Bolt 6, checkpoint 4b-i: the measurement build's injection (correctness half of plan step 18) ----
+    // The real page, the real worker, the real engine. A request is held by the injection (window.__ttInject:
+    // delayWindows after the worker returned, holdApplied after receipt and before apply, failNextWindow a real
+    // engine refusal) and the stage it is in is read BY ITS ID from the marks (tt:inject-held, tt:response-received)
+    // and from window.__ttMeasure.gate() ({ inFlight, inFlightKind, waiting, waitingKind, receivedUnapplied }):
+    // delayWindows: the id is inFlight and has no tt:response-received yet ("running");
+    // holdApplied: the id has tt:response-received, is in receivedUnapplied and is NOT inFlight;
+    // a window planned while another one is held is in the waiting slot (gate().waiting), the "queued" stage.
+    // The planner and `pump` run in one animation frame, so a request that is planned and not yet in the waiting
+    // slot ("planned" alone) cannot be seen on the page: the waiting slot is where "planned" and "queued" meet.
+    // Injection is used ONLY here; the performance scripts never arm it and read __ttInject.count() as zero.
+    const markList = (name) => page.evaluate(`performance.getEntriesByName(${JSON.stringify(name)}).map((entry) => ({ at: entry.startTime, ...entry.detail }))`);
+    const marksFor = async (name, id) => (await markList(name)).filter((entry) => entry.id === id);
+    const gateNow = () => page.evaluate("window.__ttMeasure.gate()");
+    const injected = () => page.evaluate("window.__ttInject.count()");
+    const arm = async (call) => same(await page.evaluate(`window.__ttInject.${call}`), true, `__ttInject.${call} armed`);
+    /** Waits for the next tt:inject-held of a stage ("deliver" or "apply") after `already` of them; returns the held request's id. */
+    const waitHeld = async (stage, already = 0) => {
+      await page.waitFor(`performance.getEntriesByName("tt:inject-held").filter((entry) => entry.detail.stage === "${stage}").length > ${already}`, { label: `tt:inject-held (${stage})`, timeout: 10000 });
+      return (await markList("tt:inject-held")).filter((entry) => entry.stage === stage)[already].id;
+    };
+    const waitReleased = async (id) => page.waitFor(`performance.getEntriesByName("tt:inject-released").some((entry) => entry.detail.id === ${id})`, { label: `tt:inject-released for ${id}`, timeout: 12000 });
+    const atMost = (entries, label) => expect(entries.every((entry, index) => typeof entry.at === "number" && (index === 0 || entry.at >= entries[index - 1].at)), `${label}: marks out of order or missing: ${JSON.stringify(entries)}`);
+    const first = async (name, id, stage = null) => (await marksFor(name, id)).filter((entry) => stage === null || entry.stage === stage)[0];
+    const moves = async () => ({
+      started: (await markList("tt:move-started")).filter((entry) => entry.waiting === true),
+      completed: await markList("tt:move-completed"),
+    });
+    const noteStage = (id, text) => stageNotes.set(id, text);
+
+    await check("IJ1", "Scenarios 13, 14 and 20 with the injection (delayWindows), stage RUNNING: Right on the last loaded tick reveals bar 561 and the window for it is the held request: its id is in flight and has no tt:response-received; a second Right while it waits asks for nothing more; after the release the move completes onto frame 53,760,000 with one focus line, no further pan, one tt:move-completed with retargets 0, in the order key-down, move-started, held, released, response-received, parsed, applied, move-completed, focus-frame; the arm was one-shot", "CDP, real key events; the measurement build's marks, gate() and view (read only)", async () => {
+      const setup = await pendingSetup();
+      same(await injected(), 0, "count() at the start of the run");
+      same(await page.evaluate("window.__ttInject.delayWindows(-5)"), false, "an unusable delay arms nothing");
+      same(await injected(), 0, "an unusable delay is not counted");
+      await arm("delayWindows(2500)");
+      same(await injected(), 1, "count() after one arm");
+      await t.clearLive();
+      await page.press("ArrowRight");
+      const id = await waitHeld("deliver");
+      const during = await gateNow();
+      same(during.inFlight, id, "the held id is the request in the worker");
+      same(during.inFlightKind, "window", "its kind");
+      expect(!during.receivedUnapplied.includes(id), `the held id is not received yet: ${JSON.stringify(during)}`);
+      same((await marksFor("tt:response-received", id)).length, 0, "no tt:response-received for the held id yet (the worker has finished, the session has not been told)");
+      same(await injected(), 2, "count() after the consumption");
+      const revealed = await exactView();
+      viewIs(revealed, 53760000 - 2 * BAR + margin(revealed), 2 * BAR, "scenario 13: bar 561's first frame revealed at the right margin");
+      same((await focusLines()).at(-1), setup.first, "the focus stays while the move waits");
+      same(await t.calls(), setup.calls + 1, "scenario 13: one window request");
+      const lines = (await focusLines()).length;
+      await sleep(300);
+      await page.press("ArrowRight"); // scenario 20: an identical new move replaces the old one
+      await sleep(300);
+      same(await t.calls(), setup.calls + 1, "scenario 20: still one request");
+      same((await focusLines()).length, lines, "nothing is written while the move waits");
+      await waitReleased(id);
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === ${JSON.stringify(completed)}`, { label: "the move to complete", timeout: 8000 });
+      await sleep(250);
+      same((await focusLines()).length, lines + 1, "scenario 14: the focus line is announced once");
+      viewIs(await exactView(), revealed.origin, 2 * BAR, "scenario 14: no further pan");
+      same(await t.frame(), "53568000", "the selection is unchanged");
+      same((await t.live()).filter((line) => line.text.startsWith("1/2 beat row.")).length, 0, "nothing was announced as a blocked move");
+      const { started, completed: done } = await moves();
+      same(started.length, 2, "two presses left a move waiting (scenario 20)");
+      same(done.length, 1, "one tt:move-completed");
+      same(done[0].retargets, 0, "retargets");
+      same(done[0].seq, started[1].seq, "the move that completed is the replacing press's");
+      const frame = (await markList("tt:focus-frame")).filter((entry) => entry.seq === done[0].seq);
+      same(frame.length, 1, "one tt:focus-frame for the completed move");
+      atMost([
+        started[0],
+        await first("tt:inject-held", id, "deliver"),
+        await first("tt:inject-released", id, "deliver"),
+        await first("tt:response-received", id),
+        await first("tt:parsed", id),
+        await first("tt:applied", id),
+        done[0],
+        frame[0],
+      ], "scenario 14 marks");
+      expect(started[0].at <= done[0].at && (await markList("tt:key-down")).length >= 2, "the key-down marks");
+      const spare = (await markList("tt:inject-held")).length;
+      await t.setView(699 * BAR, 2 * BAR); // the arm was one-shot: the next plain window is not held
+      same((await markList("tt:inject-held")).length, spare, "no second hold: the arm was consumed");
+      same(await injected(), 2, "count() did not move");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ1", "running (delayWindows: the worker had returned, the session still saw the id in flight, no tt:response-received)");
+      return `Right revealed [${revealed.origin}, ${revealed.origin + revealed.span}) and the held request ${id} was in flight with no response mark; a second Right added no request; after the release the focus line read the completed tick once, no further pan; one tt:move-completed (retargets 0); the marks were in order; the next plain window was not held; count() 0 > 1 > 2`;
+    });
+
+    await check("IJ2", "Scenarios 13 and 14 with the injection (holdApplied), stage RECEIVED-BUT-UNAPPLIED: the window's answer is received and parsed, its apply is held: the id is in receivedUnapplied and NOT in flight, tt:response-received is already marked, the move still waits (focus and focus line unchanged); after the release the move completes onto frame 53,760,000 once; the held id is cleared", "CDP, real key events; the measurement build's marks, gate() and view (read only)", async () => {
+      const setup = await pendingSetup();
+      await arm("holdApplied(2500)");
+      await t.clearLive();
+      await page.press("ArrowRight");
+      const id = await waitHeld("apply");
+      const during = await gateNow();
+      expect(during.receivedUnapplied.includes(id), `the held id is received and not applied: ${JSON.stringify(during)}`);
+      expect(during.inFlight !== id, `the held id is not in flight: ${JSON.stringify(during)}`);
+      same((await marksFor("tt:response-received", id)).length, 1, "tt:response-received is already marked for the held id");
+      same((await marksFor("tt:applied", id)).length, 0, "not applied yet");
+      same(await injected(), 2, "count() after the consumption");
+      const revealed = await exactView();
+      viewIs(revealed, 53760000 - 2 * BAR + margin(revealed), 2 * BAR, "the reveal");
+      same((await focusLines()).at(-1), setup.first, "the focus stays while the answer is held");
+      const lines = (await focusLines()).length;
+      await sleep(400);
+      same((await moves()).completed.length, 0, "the move has not completed");
+      await waitReleased(id);
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === ${JSON.stringify(completed)}`, { label: "the move to complete", timeout: 8000 });
+      await sleep(250);
+      same((await focusLines()).length, lines + 1, "the focus line is announced once");
+      viewIs(await exactView(), revealed.origin, 2 * BAR, "no further pan");
+      same(await t.frame(), "53568000", "the selection is unchanged");
+      const after = await gateNow();
+      expect(!after.receivedUnapplied.includes(id), `the held id is cleared once applied: ${JSON.stringify(after)}`);
+      const { completed: done } = await moves();
+      same(done.length, 1, "one tt:move-completed");
+      same(done[0].retargets, 0, "retargets");
+      atMost([
+        await first("tt:response-received", id),
+        await first("tt:parsed", id),
+        await first("tt:inject-held", id, "apply"),
+        await first("tt:inject-released", id, "apply"),
+        await first("tt:applied", id),
+        done[0],
+      ], "holdApplied marks");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ2", "received-but-unapplied (holdApplied: tt:response-received marked, id in receivedUnapplied, not in flight)");
+      return `the answer for request ${id} was received and parsed and its apply held 2.5 s: the gate listed it in receivedUnapplied and not in flight, the focus line and focus did not change; after the release the move completed once onto frame 53,760,000; marks in order: response-received, parsed, held, released, applied, move-completed`;
+    });
+
+    await check("IJ3", "Scenarios 13 and 14 with the injection, stage QUEUED (the waiting slot): another plain window (bars 700 and 701) is held in the worker; Right reveals bar 561, the planner wants a window and it WAITS in the waiting slot (gate().waiting, kind window) behind the held one; the one press survives: when the held window is released the queued window goes out and the move completes onto frame 53,760,000", "CDP, real key events and setView (measurement build); marks, gate() and the view (read only)", async () => {
+      const setup = await pendingSetup();
+      await arm("delayWindows(3000)");
+      await page.evaluate(`window.__ttMeasure.setView(${699 * BAR}, ${2 * BAR})`);
+      const held = await waitHeld("deliver");
+      same((await gateNow()).inFlight, held, "the window for bars 700 and 701 is the one in the worker");
+      const callsBefore = await t.calls();
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await page.waitFor(`(() => { const g = window.__ttMeasure.gate(); return g.waiting === true && g.waitingKind === "window"; })()`, { label: "a window in the waiting slot", timeout: 4000 });
+      const queued = await gateNow();
+      same(queued.inFlight, held, "the held request still occupies the worker");
+      same(queued.waitingKind, "window", "the waiting slot holds a window");
+      same(await t.calls(), callsBefore, "nothing was sent: the worker is occupied");
+      same((await focusLines()).at(-1), setup.first, "the focus stays while the move waits");
+      const lines = (await focusLines()).length;
+      await waitReleased(held);
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === ${JSON.stringify(completed)}`, { label: "the queued move to complete", timeout: 10000 });
+      await sleep(250);
+      same((await focusLines()).length, lines + 1, "the focus line is announced once");
+      same(await t.calls(), callsBefore + 1, "exactly the queued window went out after the release");
+      same(await injected(), 2, "the queued window consumed no arm");
+      same(await t.frame(), "53568000", "the selection is unchanged");
+      const { completed: done } = await moves();
+      same(done.length, 1, "one tt:move-completed");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ3", "planned and queued (the waiting slot behind a held running window: gate().waiting is true, waitingKind window), then sent and answered");
+      return `with request ${held} held in the worker, Right waited in the waiting slot (waiting true, kind window, nothing sent); after the release the queued window went out (one more call) and the same press completed onto frame 53,760,000, announced once; the queued window consumed no arm`;
+    });
+
+    // The cancellation matrix (scenarios 15, 16 and 44, A1) at each stage the injection can hold a window in. A window for bar 561
+    // is held; a newer action invalidates the pending move; after the held request is released and settled the late answer has
+    // moved nothing: not the focus, not the view, not the selection, and nothing is announced.
+    const lateRun = async (stage, [what, act]) => {
+      const setup = await pendingSetup();
+      await t.clearLive();
+      let id;
+      if (stage === "running") {
+        await arm("delayWindows(1800)");
+        await page.press("ArrowRight");
+        id = await waitHeld("deliver");
+        same((await gateNow()).inFlight, id, `${what}: held, running`);
+      } else if (stage === "received") {
+        await arm("holdApplied(1800)");
+        await page.press("ArrowRight");
+        id = await waitHeld("apply");
+        const gate = await gateNow();
+        expect(gate.receivedUnapplied.includes(id) && gate.inFlight !== id, `${what}: held, received but not applied: ${JSON.stringify(gate)}`);
+      } else {
+        await arm("delayWindows(2200)");
+        await page.evaluate(`window.__ttMeasure.setView(${699 * BAR}, ${2 * BAR})`);
+        id = await waitHeld("deliver");
+        await page.press("ArrowRight");
+        await page.waitFor(`window.__ttMeasure.gate().waiting === true`, { label: `${what}: the window in the waiting slot`, timeout: 4000 });
+      }
+      const waiting = (await moves()).started.length;
+      same(waiting, 1, `${what}: the press left a move waiting`);
+      await act();
+      await sleep(300);
+      const linesAfterAction = await focusLines();
+      const viewAfterAction = await exactView();
+      const focusAfterAction = await t.text("inspector-focus-line");
+      await t.clearLive();
+      await waitReleased(id);
+      await sleep(900);
+      await t.settled();
+      same(JSON.stringify(await focusLines()), JSON.stringify(linesAfterAction), `${what}: the focus line after the late answer`);
+      same(await t.text("inspector-focus-line"), focusAfterAction, `${what}: the focus`);
+      viewIs(await exactView(), viewAfterAction.origin, viewAfterAction.span, `${what}: the late answer moved no view`);
+      same(await t.frame(), "53568000", `${what}: the selection`);
+      expect(!focusAfterAction.includes("53,760,000"), `${what}: the move did not complete (${focusAfterAction})`);
+      same((await moves()).completed.length, 0, `${what}: no tt:move-completed`);
+      same((await t.live()).filter((line) => /^(1\/2 beat row\.|Keyboard focus|Selection)/.test(line.text)).length, 0, `${what}: nothing was announced by the late answer`);
+      const gate = await gateNow();
+      expect(!gate.receivedUnapplied.includes(id) && gate.inFlight !== id, `${what}: the held request is finished: ${JSON.stringify(gate)}`);
+      same((await marksFor("tt:response-received", id)).length, 1, `${what}: the late answer did arrive`);
+      same(page.console.length, 0, `${what}: console ${JSON.stringify(page.console)}`);
+      return `${what}: focus "${focusAfterAction.replace("Keyboard focus: ", "")}", view [${viewAfterAction.origin}, ${viewAfterAction.origin + viewAfterAction.span}) unchanged by the late answer of request ${id}`;
+    };
+    for (const [id, stage, words, noteText] of [
+      ["IJ4a", "running", "RUNNING (delayWindows)", "running (delayWindows: in flight, no tt:response-received at the time of the action)"],
+      ["IJ4b", "received", "RECEIVED-BUT-UNAPPLIED (holdApplied)", "received-but-unapplied (holdApplied: in receivedUnapplied, not in flight, at the time of the action)"],
+      ["IJ4c", "queued", "QUEUED in the waiting slot (a held window ahead of it)", "queued (the move's window waited in the waiting slot behind a held running window at the time of the action)"],
+    ]) {
+      await check(id, `Scenarios 15, 16 and 44 (FD N3, A1), stage ${words}: a pending move that waits for bar 561 is invalidated by a newer key (Left), a blur (Tab), a wheel turn, a drag, a click or a drag on the scrollbar, Zoom in, Zoom out or Fit range; after the held request is released the late answer moves neither focus, nor view, nor selection, writes nothing to the focus line, announces nothing, and there is no tt:move-completed (the move shows tt:move-started waiting)`, "CDP, real key, wheel and mouse events; the measurement build's injection, marks, gate() and view (read only)", async () => {
+        const seen = [];
+        for (const action of cancellations) seen.push(await lateRun(stage, action));
+        noteStage(id, noteText);
+        return seen.join("; ");
+      });
+    }
+
+    await check("IJ5", "Scenarios 19 and 19g with failNextWindow: the window for bar 561 is answered with the real engine's refusal (one fixed refused request through the real worker): U5's alert \"Ticks could not be loaded\" once, the move is dropped, focus and selection unchanged, N7 adds nothing; the bars say so; a later Right on the same tick announces \"1/2 beat row. Ticks could not be loaded for these bars.\" once and a repeat says nothing; only that request failed (no latch, no console line); the failed window is not sent again; the next window, a different one, loads", "CDP, real key events; the measurement build's injection and marks; the requests the page sent", async () => {
+      const setup = await pendingSetup();
+      await arm("failNextWindow()");
+      same(await injected(), 1, "count() after the arm");
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await page.waitFor(`document.querySelectorAll('[data-testid="error-text"]').length > 0`, { label: "U5's alert of the refused window", timeout: 8000 });
+      await sleep(400);
+      same(await injected(), 2, "the refused request consumed the arm");
+      const requests = await t.requests();
+      const refused = requests.at(-1);
+      same(`${refused.tempo.value}/${refused.version}`, "0000000120/0.1", "the request the real worker was asked is the fixed refused fixture");
+      same(await t.calls(), setup.calls + 1, "one request for the window");
+      const alerts = await t.alerts();
+      same(alerts.filter((line) => line.startsWith("Ticks could not be loaded. The ticks already shown stay.")).length, 1, `the alert, once: ${JSON.stringify(alerts)}`);
+      expect(!alerts.some((line) => line.startsWith("The engine failed")), `nothing latched: ${JSON.stringify(alerts)}`);
+      same(await t.text("inspector-focus-line"), setup.first, "scenario 19: the focus is unchanged");
+      same(await t.frame(), "53568000", "scenario 19: the selection is unchanged");
+      same((await t.live()).filter((line) => line.text.startsWith("1/2 beat row.")).length, 0, "scenario 19: N7 adds nothing, the alert carried the cause");
+      const { started, completed: done } = await moves();
+      same(started.length, 1, "the press left a move waiting");
+      same(done.length, 0, "the dropped move has no tt:move-completed");
+      const gate = await gateNow();
+      same(gate.inFlight, null, "the refused request is finished");
+      same(gate.receivedUnapplied.length, 0, "nothing is left received and not applied");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      same(await t.rowDescription(2), "Ticks could not be loaded for these bars.", "the bars of the failed window say so");
+      // Scenario 19g, later: the same tick is blocked by a LoadFailed bar.
+      await t.clearLive();
+      const callsAfter = await t.calls();
+      await page.press("ArrowRight");
+      await sleep(300);
+      same(JSON.stringify((await t.live()).filter((line) => line.text.startsWith("1/2 beat row."))), JSON.stringify([{ role: "status", text: "1/2 beat row. Ticks could not be loaded for these bars." }]), "scenario 19g: the reason, once");
+      await page.press("ArrowRight");
+      await page.press("ArrowRight");
+      await sleep(300);
+      same((await t.live()).filter((line) => line.text.startsWith("1/2 beat row.")).length, 1, "scenario 19g: a repeat says nothing");
+      same(await t.calls(), callsAfter, "the failed window is not sent again");
+      same(await t.text("inspector-focus-line"), setup.first, "the focus never moved");
+      // Non-latching: a different window loads; the failed key stays failed.
+      await t.setView(699 * BAR, 2 * BAR);
+      same(await t.calls(), callsAfter + 1, "a different window is sent");
+      same(await t.rowDescription(2), "", "its bars show ticks: the next valid window loaded");
+      same(await injected(), 2, "the arm was one-shot");
+      const sent = await t.calls();
+      await t.setView(53571840, 2 * BAR); // the view whose window failed
+      same(await t.calls(), sent, "the failed window is still not sent again");
+      same(await t.rowDescription(2), "Ticks could not be loaded for these bars.", "the failed window's bars still say so");
+      same((await t.alerts()).some((line) => line.startsWith("The engine failed")), false, "no latch");
+      same(page.console.length, 0, `console after the whole run: ${JSON.stringify(page.console)}`);
+      noteStage("IJ5", "running (the request was sent to the real worker and answered with the engine's refusal: a failed answer, never a trap)");
+      return `the refused fixture (tempo 0000000120) went through the real worker as the window's outcome: U5's alert once, the move dropped with the focus and selection unchanged and no N7 line; a later Right announced "1/2 beat row. Ticks could not be loaded for these bars." once, two more said nothing, nothing was re-sent; the window for bars 700 and 701 then loaded, the failed view still showed the failure and sent nothing; no latch, console empty`;
+    });
+
+    await check("IJ6", "Scenario 19h(c) on the page: a window failure OLDER than the move does not suppress N7. The window for bar 561 fails (alert raised), the view is panned away, then Right on the same tick starts a move whose reveal brings the failed bar back into the plan: it is dropped at once and the N7 line is announced once (the failure is not newer than the move); the focus line is unchanged; this is the one accepted view change of a blocked press (the view reveals bar 561)", "CDP, real key events; the measurement build's injection and view (read only)", async () => {
+      const setup = await pendingSetup();
+      await arm("failNextWindow()");
+      await page.press("ArrowRight");
+      await page.waitFor(`document.querySelectorAll('[data-testid="error-text"]').length > 0`, { label: "U5's alert", timeout: 8000 });
+      await sleep(300);
+      // Panned to the LEFT of bar 561, so the reveal is again the minimal pan to the right band edge: the same view as the first
+      // move's reveal, hence the same wanted window, the one that failed. (Panned to the right the reveal is the left band edge, a
+      // different view whose window key differs: that window loads and the move completes; the failure is per window request.)
+      await t.setView(99 * BAR, 2 * BAR);
+      await t.settled();
+      await t.clearLive();
+      const calls = await t.calls();
+      await page.press("ArrowRight");
+      await sleep(500);
+      await t.settled();
+      const said = (await t.live()).filter((line) => line.text.startsWith("1/2 beat row."));
+      same(JSON.stringify(said), JSON.stringify([{ role: "status", text: "1/2 beat row. Ticks could not be loaded for these bars." }]), "the older failure did not suppress: the reason, once");
+      same(await t.text("inspector-focus-line"), setup.first, "the focus line is unchanged");
+      same(await t.frame(), "53568000", "the selection is unchanged");
+      same(await t.calls(), calls, "the failed window was not sent again");
+      const view = await exactView();
+      viewIs(view, 53760000 - 2 * BAR + margin(view), 2 * BAR, "the reveal of bar 561 (the accepted view change)");
+      same((await moves()).completed.length, 0, "no tt:move-completed");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ6", "planned then dropped at once (the failed bar re-entered the plan by the reveal; no request outstanding)");
+      return `after the refusal the view was panned to bars 100 and 101; Right on the same tick revealed bar 561 [${view.origin}, ${view.origin + view.span}), found it LoadFailed, dropped the move and announced "${said[0].text}" once (the earlier failure was not newer than the move); nothing was sent`;
+    });
+
+    await check("IJ7", "Plain-window eligibility with a SELECTED tick and the count arithmetic: a row fetch (Add 7), the selected tick's pin fetch (a window request of the pinned bar) and a membership query each leave an armed delayWindows untouched (count() stays at the arm, no tt:inject-held, the request is not delayed); the first PLAIN window consumes it; clear() disarms but never resets count()", "CDP, real mouse clicks; the requests the page sent; the measurement build's injection and marks", async () => {
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      same(await injected(), 0, "count() on a fresh page");
+      await t.setView(0, 2 * BAR); // bars 1 and 2 are held: nothing is asked for, so nothing consumes the arm below
+      await arm("delayWindows(1500)");
+      same(await injected(), 1, "one arm");
+      // A row fetch: Add 7 (1/7 is eligible at a two-bar view and in no tile).
+      await t.addRow("7");
+      await page.waitFor(`document.querySelectorAll('[data-testid$="-remove-button"]').length === 6`, { label: "the row committed", timeout: 10000 });
+      await t.settled();
+      let requests = await t.requests();
+      expect(requests.at(-1).divisions.includes(7), `the row fetch was sent: ${JSON.stringify(requests.at(-1).divisions)}`);
+      same((await markList("tt:inject-held")).length, 0, "the row fetch was not held");
+      same(await injected(), 1, "a row fetch consumed nothing");
+      // The pin fetch: select a tick (the pinned bar's tile is fetched as a window request) and a membership query (1/2490 dense).
+      await t.setView(0, 24000);
+      await t.addRow("2490");
+      await t.settled();
+      await t.clickTick("1/2", 12000);
+      same(await t.frame(), "12000", "frame 12,000 selected");
+      await sleep(400);
+      await t.settled();
+      requests = await t.requests();
+      const pin = requests.find((request, index) => index > 0 && request.divisions.length >= 5 && request.startBar === 1 && request.barCount === 1);
+      expect(pin !== undefined, `the pinned tile's request (bar 1, every row that fits): ${JSON.stringify(requests.map((request) => [request.startBar, request.barCount, request.divisions]))}`);
+      const member = requests.filter((request) => request.divisions.length === 1 && request.divisions[0] === 2490);
+      same(member.length, 1, "one membership query for 1/2490");
+      same((await markList("tt:inject-held")).length, 0, "neither the pin fetch nor the membership query was held");
+      same(await injected(), 1, "a pin fetch and a membership query consumed nothing");
+      const pinned = await page.evaluate("window.__ttMeasure.memory()");
+      same(pinned.pinned, true, "the pin fetch completed normally (the pinned tile is held)");
+      // The first plain window consumes the arm.
+      await t.clearLive();
+      await page.evaluate(`window.__ttMeasure.setView(${499 * BAR}, ${2 * BAR})`);
+      const id = await waitHeld("deliver");
+      same((await gateNow()).inFlightKind, "window", "the consumed request is a window");
+      same(await injected(), 2, "the plain window consumed the arm");
+      await waitReleased(id);
+      await t.settled();
+      same((await markList("tt:inject-held")).length, 1, "one hold in all");
+      // clear() disarms and never resets count().
+      await arm("failNextWindow()");
+      same(await injected(), 3, "a new arm");
+      await page.evaluate("window.__ttInject.clear()");
+      same(await injected(), 3, "clear() keeps count()");
+      const sent = await t.calls();
+      await t.setView(699 * BAR, 2 * BAR);
+      same(await t.calls(), sent + 1, "a plain window after clear() is sent normally");
+      same(await injected(), 3, "a cleared arm is not consumed");
+      same(await t.rowDescription(2), "", "and loads");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ7", "n/a (eligibility: row, pin and membership requests ran unheld; the plain window was held while running)");
+      return `with delayWindows armed (count 1): the row fetch for 1/7, the pin fetch (bar 1, six rows) and the membership query for 1/2490 all ran unheld and count() stayed 1; the first plain window (request ${id}) was held and count() became 2; a new arm made 3, clear() left 3 and the next window went out unharmed`;
+    });
+
+    await check("IJ8", "Scenarios 48 and 49 with the injection, stage RUNNING: (48) a status stop at the edge of the loaded window: the 1/2 row at the view [11,421,000, 11,421,164) in bar 119 (held, no tick in view), Right: Beyond bar 120, the reveal puts frame 11,424,000 at the right margin ([11,423,839.28, 11,424,003.28)), bar 120's window is the held request, nothing is announced while it waits, and after the release the move completes onto that tick; (49) a status stop whose origin lies in an unheld bar (view bar 701, its window held): the reveal is the origin point (the view does not move), the move waits silently and completes onto the first tick after the anchor", "CDP, real key events; the measurement build's injection, marks, gate() and view (read only)", async () => {
+      // Scenario 48.
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      const origin48 = 119 * BAR - 3000; // bar 119 ends at 11,424,000; no row has a tick in [11,421,000, 11,421,164)
+      const calls48 = await t.calls();
+      await t.setView(origin48, 164);
+      same(await t.calls(), calls48, "bar 119 is held: the view asks for nothing");
+      await skipToTimeline();
+      const status = (await focusLines()).at(-1);
+      same(status, STATUS_TEXT(2), "the 1/2 row's status stop (no tick of any row is in view)");
+      const view = await exactView();
+      viewIs(view, origin48, 164, "the view before Right");
+      await arm("delayWindows(2200)");
+      await t.clearLive();
+      await page.press("ArrowRight");
+      const id = await waitHeld("deliver");
+      same((await gateNow()).inFlight, id, "bar 120's window is the held request");
+      const revealed = await exactView();
+      viewIs(revealed, 119 * BAR - 164 + margin(revealed), 164, "scenario 48: frame 11,424,000 revealed at the right margin");
+      same((await focusLines()).at(-1), status, "the focus stays on the status stop while it waits");
+      // U5's own "Loading ticks for bars ..." status is announced; the move announces nothing (no blocked-move line, no focus line).
+      same((await t.live()).filter((line) => /^(1\/2 beat row\.|Keyboard focus)/.test(line.text)).length, 0, "nothing of the move is announced while it waits");
+      await waitReleased(id);
+      const completed48 = "Keyboard focus: 1/2 beat tick, frame 11,424,000 (press Enter to select it)";
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === ${JSON.stringify(completed48)}`, { label: "the move to complete", timeout: 8000 });
+      viewIs(await exactView(), revealed.origin, 164, "scenario 48: no further pan (already at the right margin)");
+      same((await moves()).completed.length, 1, "one tt:move-completed");
+      same((await moves()).completed[0].retargets, 0, "retargets");
+      // Scenario 49.
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      const origin49 = 700 * BAR + 80000;
+      await arm("delayWindows(2600)");
+      const calls49 = await t.calls();
+      await page.evaluate(`window.__ttMeasure.setView(${origin49}, 164)`);
+      const id49 = await waitHeld("deliver");
+      same(await t.calls(), calls49 + 1, "the window for bar 701 was asked for by the view");
+      await skipToTimeline();
+      const status49 = (await focusLines()).at(-1);
+      expect(status49.startsWith("Keyboard focus: 1/2 beat row. "), `the first row's status stop: ${status49}`);
+      await t.clearLive();
+      await page.press("ArrowRight");
+      await sleep(300);
+      viewIs(await exactView(), origin49, 164, "scenario 49: the reveal is the origin point inside the band: the view does not move");
+      same((await gateNow()).inFlight, id49, "the move waits for the held window (running)");
+      same((await focusLines()).at(-1), status49, "the focus stays");
+      same((await t.live()).filter((line) => /^(1\/2 beat row\.|Keyboard focus)/.test(line.text)).length, 0, "nothing of the move is announced while it waits");
+      same(await t.calls(), calls49 + 1, "no further request");
+      await waitReleased(id49);
+      await page.waitFor(`document.querySelector('[data-testid="inspector-focus-line"]').textContent === "Keyboard focus: 1/2 beat tick, frame 67,284,000 (press Enter to select it)"`, { label: "the move to complete", timeout: 8000 });
+      const done49 = await exactView();
+      viewIs(done49, 67284000 - 164 + margin(done49), 164, "scenario 49: the tick at the right margin");
+      same((await moves()).completed[0].retargets, 0, "retargets (bar 701 holds the tick: no re-target)");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ8", "running (the held window was the request the move waited on: planned by the reveal in 48, by the view in 49)");
+      return `48: the status stop at [${origin48}, ${origin48 + 164}) waited for bar 120 (revealed [${revealed.origin}, ${revealed.origin + 164})), announced nothing and completed onto frame 11,424,000; 49: the status stop at bar 701 waited with the view unmoved and completed onto frame 67,284,000`;
+    });
+
+    await check("IJ9", "Scenario 52, the range edge (both directions) and the silent no-ops on the page: Right at the last tick of a 1,000-bar range is RangeEnd (the focus stays, nothing is announced, no request, tt:move-started waiting false); Left at the first tick is the same; with the injection armed the no-op consumed nothing", "CDP, real key events (held Right); the measurement build's view and marks", async () => {
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      await t.setView(998 * BAR, 2 * BAR); // bars 999 and 1000; the last window (bars 882 to 1000) is wanted
+      await t.settled();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await skipToTimeline();
+      await page.hold("ArrowRight", 17); // 8 ticks a bar: far more than needed to reach the last 1/2 tick
+      await sleep(400);
+      const last = await t.text("inspector-focus-line");
+      same(last, "Keyboard focus: 1/2 beat tick, frame 95,988,000 (press Enter to select it)", "the last 1/2 tick of the range");
+      await arm("delayWindows(1000)");
+      await t.clearLive();
+      const calls = await t.calls();
+      const view = await t.mview();
+      const startedBefore = (await markList("tt:move-started")).length;
+      await page.press("ArrowRight");
+      await sleep(300);
+      same(await t.text("inspector-focus-line"), last, "RangeEnd: the focus stays");
+      same((await t.live()).length, 0, "RangeEnd: nothing is announced");
+      same(await t.calls(), calls, "RangeEnd: no request");
+      same(JSON.stringify(await t.mview()), JSON.stringify(view), "RangeEnd: the view does not move");
+      const started = (await markList("tt:move-started")).slice(startedBefore);
+      same(started.length, 1, "the press finished");
+      same(started[0].waiting, false, "RangeEnd leaves no move waiting");
+      same(await injected(), 1, "the no-op consumed no arm");
+      await page.evaluate("window.__ttInject.clear()");
+      // Left at the first tick of the range (a fresh page: a stored focus would be revealed by the keyboard entry).
+      await t.open(measured.url);
+      await t.setField("settings-bars-input", "1000");
+      await t.updateGrid();
+      await t.settled();
+      await t.setView(0, 2 * BAR);
+      await t.settled();
+      await page.evaluate(RECORD_FOCUS_LINE);
+      await skipToTimeline();
+      await sleep(200);
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)", "the first tick of the range");
+      await t.clearLive();
+      const callsLeft = await t.calls();
+      await page.press("ArrowLeft");
+      await sleep(300);
+      same(await t.text("inspector-focus-line"), "Keyboard focus: 1/2 beat tick, frame 0 (press Enter to select it)", "RangeEnd (Left): the focus stays");
+      same((await t.live()).length, 0, "RangeEnd (Left): nothing is announced");
+      same(await t.calls(), callsLeft, "RangeEnd (Left): no request");
+      same(page.console.length, 0, `console: ${JSON.stringify(page.console)}`);
+      noteStage("IJ9", "n/a (no request: a range-edge press ends at once and leaves the armed delay unconsumed)");
+      return `Right at frame 95,988,000 (the last 1/2 tick of bar 1,000) and Left at frame 0 were silent no-ops: the focus line did not change, nothing was announced or sent, the view stayed, tt:move-started said waiting false, and the armed delay was not consumed`;
+    });
+
     // ---- Step 14: page structure and the settings form ----------------------
-    await check("P1", "Page structure (Step 14; NFR6.1, NFR6.3, NFR6.4): the skip link is the first Tab stop and moves focus to main; header and main landmarks; h1 and h2 headings; one status region and one alert region; every control has a data-testid", "CDP, DOM inspection and real key events", async () => {
+    await check("P1", "Page structure (Step 14; NFR6.1, NFR6.3, NFR6.4): the skip link is the first Tab stop and moves focus to the timeline (K3); header and main landmarks; h1 and h2 headings; one status region and one alert region; every control has a data-testid", "CDP, DOM inspection and real key events", async () => {
       await t.open(base);
       const info = await page.evaluate(`({
         landmarks: { header: document.querySelectorAll("header").length, main: document.querySelectorAll("main").length },
@@ -612,6 +2145,11 @@ async function run() {
       expect(info.canvas.label === "Timeline", `canvas name: ${info.canvas.label}`);
       same(info.canvas.describedby, "timeline-instructions", "canvas description");
       same(info.instructionsText.length > 40, true, "the instructions element has text");
+      // The text names the keys of Bolt 6 (FD "Work outside the code"): one native test pins the whole text, this
+      // check pins what a person reads on the real page.
+      for (const part of ["Left, Right, Up or Down", "unavailable spans, which are stops too", "Enter to select", "plus or minus", "0 to fit the whole range", "Shift with Left or Right to pan", "Home or End"]) {
+        expect(info.instructionsText.includes(part), `the instructions text names "${part}": ${info.instructionsText}`);
+      }
       same(info.canvas.inLive, false, "the canvas is not a live region");
       same(info.addLabel, "Add row 1/", "the Add field's label");
       same(info.removeNames[3], "Remove 1/5 beat row", "a Remove button's accessible name");
@@ -619,8 +2157,8 @@ async function run() {
       same(await t.active(), "skip-link", "the first Tab stop");
       await page.press("Enter");
       await sleep(60);
-      same(await t.active(), "main-landmark", "focus after the skip link is used");
-      return `one header, one main; headings ${info.headings.join(" | ")}; one role=status and one role=alert region (the only other live region is the inspector's focus line); every a, button, input, select and canvas has a data-testid; the canvas is one Tab stop, named "${info.canvas.label.slice(0, 40)}...", not live; Add label "${info.addLabel}"; Remove names ${info.removeNames.join(", ")}; the first Tab stop is the skip link and Enter on it moves focus to main`;
+      same(await t.active(), "timeline-canvas", "focus after the skip link is used (K3: the timeline)");
+      return `one header, one main; headings ${info.headings.join(" | ")}; one role=status and one role=alert region (the only other live region is the inspector's focus line); every a, button, input, select and canvas has a data-testid; the canvas is one Tab stop, named "${info.canvas.label.slice(0, 40)}...", not live; Add label "${info.addLabel}"; Remove names ${info.removeNames.join(", ")}; the first Tab stop is the skip link and Enter on it moves focus to the timeline (K3)`;
     });
 
     await check("P2", "AC7.1.3, S5, scenario 14: keyboard only. The Tab order, then Start bar 2 and Bars to show 1 give bar 2 (frame 96,000 is its first tick)", "CDP, real key events only (Tab, typing, Enter)", async () => {
@@ -1594,9 +3132,12 @@ async function run() {
       }
       await t.settled();
       same(await t.frame(), "12000", "no row reaches it but 1/24000 could not be checked: the selection is retained");
-      expect((await t.text("status-line")).startsWith("Selection kept. Not yet checked whether 1/24000 beat reaches the selected tick."), `status: ${await t.text("status-line")}`);
+      // U6 (FD S4, scenario 26): the state is announced once, when it begins, and says why the row cannot be
+      // checked; a later row removal does not repeat it, so the status line at the end is the removal's own.
+      const kept = (await t.live()).filter((line) => line.text.startsWith("Selection kept"));
+      same(JSON.stringify(kept), JSON.stringify([{ role: "status", text: "Selection kept as unverified. Cannot be checked here: 1/24000 beat." }]), "the one announcement of the unverified state");
       expect((await t.rowDescription(24000)).includes("Not yet checked whether this row reaches the selected tick."), `row words: ${await t.rowDescription(24000)}`);
-      return `selecting frame 12,000 sent the pinned tile (bar 1, rows 2 to 6) and one query for the 1/2490 row alone; after Remove 1/2, 1/4, 1/6 the selection stayed (the engine lists frame 12,000 for 1/2490) and the query was not repeated; with 1/24000 (never fits) as the only row left the selection was retained: "${await t.text("status-line")}"`;
+      return `selecting frame 12,000 sent the pinned tile (bar 1, rows 2 to 6) and one query for the 1/2490 row alone; after Remove 1/2, 1/4, 1/6 the selection stayed (the engine lists frame 12,000 for 1/2490) and the query was not repeated; with 1/24000 (never fits) as the only row left the selection was retained and announced once: "${kept[0].text}"`;
     });
 
     await check("N7", "Step 18, PD4a, SC5: an answer over the cap (a stub that rejects with AnswerTooLarge) fails only that request: the failure is shown once with Problem and Code, nothing latches, and the next window loads", "CDP; a stub of the bridge's text entry (the worker's own cap check is in the Node cases)", async () => {
@@ -1739,11 +3280,37 @@ async function run() {
     await check("X4", "Step 20, SC9, NFR10.12: a REAL WebAssembly trap inside the real module worker: the page stays responsive to pan, zoom and Update grid, one latch, one message, one console line", "CDP in Chrome; the server's override serves a test-only bridge module whose handleRequest runs a hand-assembled `unreachable` module for tempo 77 and the real engine for everything else", async () => {
       trapBridge.on = true;
       try {
+        // The drawing that a failed update leaves on screen is the previous result, the grid with its border and
+        // label at reduced strength (T10, drawn at the frame after the failure is applied). It is NOT the pixels the
+        // canvas had before the update: an earlier form of this check compared the canvas with those pixels right
+        // after the alert appeared, which raced that one legitimate redraw (it passed when the read came first and
+        // failed when the redraw had happened: "d7681234:27006" before, "ff0fed8f:29558" after). The reference is
+        // taken from an ordinary engine refusal of the same grid (tempo 0000000120 through the same module), once the
+        // drawing has settled; the trap must leave exactly that drawing, which says the grid is kept.
+        const settledHash = async () => {
+          await page.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+          let last = await t.hash();
+          for (let wait = 0; wait < 40; wait += 1) {
+            await sleep(60);
+            const next = await t.hash();
+            if (next === last) return next;
+            last = next;
+          }
+          throw new Error("the drawing did not settle");
+        };
+        await t.open(base);
+        await t.updateGrid();
+        const beforeFailure = await settledHash();
+        await t.setField("settings-tempo-input", "0000000120");
+        await page.click("update-grid-button");
+        await page.waitFor(`${q("error-text")}.textContent !== ""`, { label: "the ordinary refusal", timeout: 15000 });
+        const previousResult = await settledHash();
+        expect(previousResult !== beforeFailure, "an ordinary failed update draws the previous result (the reference differs from the plain grid)");
         await t.open(base);
         await t.updateGrid();
         same(await t.text("status-line"), "Grid updated.", "the first window went through the replacement module to the real engine");
         same(page.console.length, 0, `console before the trap: ${JSON.stringify(page.console)}`);
-        const hash = await t.hash();
+        same(await settledHash(), beforeFailure, "the grid before the trap is the same grid as the reference's");
         const callsBefore = await t.calls();
         await t.setField("settings-tempo-input", "77");
         await page.click("update-grid-button");
@@ -1754,7 +3321,8 @@ async function run() {
         const lines = page.console.map((entry) => `${entry.source}/${entry.level}: ${entry.text}`);
         same(lines.length, 1, `console entries after the trap: ${JSON.stringify(lines)}`);
         expect(/^console\/error: TimeTravel: the engine call failed: .*RuntimeError.*unreachable/.test(lines[0]), `the one console line: ${lines[0]}`);
-        same(await t.hash(), hash, "the grid on screen is kept");
+        const hash = await settledHash();
+        same(hash, previousResult, "the grid on screen is kept: exactly the previous result an ordinary failed update leaves");
         // Responsive: zoom by button, zoom by wheel, pan by drag, and Update grid again.
         await page.click("zoom-in-button");
         await sleep(120);
@@ -2011,6 +3579,46 @@ async function run() {
   return browser;
 }
 
+/**
+ * The injection report (checkpoint 4b-i): for each scenario of the U6 functional design that the injection or the
+ * measurement build can drive, the check ids that cover it, its result, and the stage a held request reached; then
+ * the scenarios that run only as logic tests and the ones the page cannot reach, with the reason.
+ */
+function printInjectionReport() {
+  const outcome = (ids) => {
+    const found = ids.map((id) => results.find((result) => result.id === id));
+    if (found.some((result) => !result)) return "not run";
+    if (found.some((result) => result.pass === false)) return "FAILED";
+    if (found.some((result) => result.pass === null)) return "not run";
+    return "passed";
+  };
+  const stage = (ids) => ids.map((id) => stageNotes.get(id)).filter(Boolean).join(" | ") || "n/a";
+  const rows = [
+    ["13", ["IJ1", "IJ2", "IJ3"], "the reveal of bar 561 and one window request, at each stage"],
+    ["14", ["IJ1", "IJ2", "IJ3"], "the move completes after the release, announced once"],
+    ["15", ["IJ4a", "IJ4b", "IJ4c"], "Left invalidates the move; the late answer moves nothing"],
+    ["16", ["IJ4a", "IJ4b", "IJ4c"], "a blur (Tab) invalidates the move"],
+    ["19", ["IJ5"], "a refused window (failNextWindow): the alert, the move dropped, no N7 line, no latch"],
+    ["19g", ["IJ5"], "the reason once on a later Right, a repeat silent, the failed window never resent"],
+    ["19h(c)", ["IJ6"], "an older window failure does not suppress the N7 line"],
+    ["20", ["IJ1"], "a second Right while waiting: one request only"],
+    ["44", ["IJ4a", "IJ4b", "IJ4c"], "wheel, drag, scrollbar click and thumb drag, Zoom in, Zoom out and Fit each invalidate the move"],
+    ["48", ["IJ8"], "a status stop at the loaded window's edge: Beyond bar 120, reveal, load, complete"],
+    ["49", ["IJ8"], "a status stop in an unheld bar: the reveal is the origin point, waits silently, completes"],
+    ["52", ["IJ9"], "RangeEnd in both directions: silent, no request (the other outcomes: 13, 14, 15 to 19, 48, 49)"],
+    ["eligibility", ["IJ7"], "row, pin and membership requests leave an arm armed; count() arithmetic; clear() keeps count()"],
+  ];
+  const lines = ["", "INJECTION SCENARIO REPORT (the measurement build; each stage is read by the held request's id from the marks and __ttMeasure.gate())"];
+  for (const [scenario, ids, what] of rows) lines.push(`  ${outcome(ids).padEnd(7)} scenario ${scenario.padEnd(11)} ${ids.join("+").padEnd(16)} ${what}\n          stage reached: ${stage(ids)}`);
+  lines.push(
+    "  Covered on the page WITHOUT the injection (checks KB5 and PM1 to PM4, the same scenarios by U5's older check stubs): 19a, 19f, 19e (and 47, first half).",
+    "  LOGIC TESTS ONLY (native, crates/timetravel-viewer-core/tests): 17 and 18 (an Update grid or a Remove cannot be pressed without blurring the canvas, scenario 16); 19h (a), (b), (d) (a row, pin or membership failure, an unrelated window failure, a map cleared by a new epoch, row_list_changed or drop_tentative_row: the injection fails plain windows only); the deferred queued line when a selection announcement shares the batch; a stalled wait (target Waiting with nothing outstanding).",
+    "  NOT REACHABLE ON THE PAGE: 19b, 19c, 19d (the focused tick's own row cannot be OverBudget: such a row has no ticks, so no Right press starts on it; 19f is the page's form of it); 50 and 51 (a window that holds exactly the anchor's bar but not the next one cannot be produced: the planner's windows are up to 119 bars wide, centred on the view, so a re-target, `retargets` above 0, never happens on the page; the field is read as 0 in IJ1, IJ2, IJ3 and IJ8); a separate PLANNED stage (the planner and pump run in one animation frame: the waiting slot is where planned and queued meet).",
+    "",
+  );
+  process.stdout.write(`${lines.join("\n")}\n`);
+}
+
 const browser = await run();
 const failed = results.filter((result) => result.pass === false);
 process.stdout.write(`Browser: ${browser} (headless, driven with real mouse and key events)\n\n`);
@@ -2020,4 +3628,5 @@ for (const result of results) {
 }
 const skipped = results.filter((result) => result.pass === null).length;
 process.stdout.write(`\n${results.length - failed.length - skipped} of ${results.length} checks passed${skipped ? `, ${skipped} not run` : ""}${failed.length ? `; failed: ${failed.map((result) => result.id).join(", ")}` : ""}\n`);
+printInjectionReport();
 process.exitCode = failed.length === 0 ? 0 : 1;

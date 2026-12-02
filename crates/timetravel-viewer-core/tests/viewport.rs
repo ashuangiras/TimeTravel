@@ -479,3 +479,277 @@ fn viewport_the_offset_is_exact_even_when_the_origin_is_huge() {
     let x = viewport.x(grid.ticks()[1].time(), 1_000.0);
     assert!(close(x, 40.0), "{x}");
 }
+
+// ======================================================================================
+// Bolt 6, Step 3: reveal and the keyboard zoom (FD N2, N4, Z1; scenarios 8, 9, 13, 14,
+// 36, 43, 48 to 51; AC7.3.3, AC7.3.4; NFR1.1, NFR10.4). Written before the behaviour:
+// against the stub these fail.
+// ======================================================================================
+
+/// A 1,000-bar range of 96,000-frame bars on the 1,200 px track, the view set to
+/// `origin` and `span` (scenarios 13, 14, 48, 50).
+fn thousand_bars(origin: Ratio, span: Ratio) -> Viewport {
+    let mut view = Viewport::for_range(frames(0), frames(1_000 * 96_000), TRACK);
+    view.set_view(origin, span);
+    view
+}
+
+fn view_is(view: &Viewport, origin: Ratio, span: Ratio) {
+    assert_eq!(*view.origin(), origin, "the origin");
+    assert_eq!(*view.visible_span(), span, "the span");
+}
+
+#[test]
+fn reveal_the_margin_is_24_pixels_as_the_exact_ratio_24_times_span_over_track() {
+    // m = 24 x span / track: 225 frames on 1,200 px is 9/2; 164 is 82/25; the
+    // 164.0625 frames of a one-bar range halved four times is 105/32.
+    let mut view = range(10);
+    view.set_view(frames(0), frames(225));
+    assert_eq!(view.margin(24), Some(frac(9, 2)));
+    view.set_view(frames(1_000), frames(164));
+    assert_eq!(view.margin(24), Some(frac(82, 25)));
+    let one_bar = Viewport::for_range(frames(0), frac(2_625, 1), TRACK);
+    let mut closer = one_bar.clone();
+    closer.set_view(frames(0), frac(2_625, 16));
+    assert_eq!(closer.margin(24), Some(frac(105, 32)));
+    // A track of 0 px has no margin.
+    assert_eq!(
+        Viewport::for_range(frames(0), frames(100), 0).margin(24),
+        None
+    );
+}
+
+#[test]
+fn reveal_a_tick_inside_the_margin_band_changes_nothing_and_the_band_edge_counts_as_inside() {
+    // Scenario 14: after the reveal of scenario 13 the tick at 53,760,000 sits
+    // exactly on the right band edge `origin + span - m`: no further pan.
+    let mut view = thousand_bars(frames(53_571_840), frames(192_000));
+    assert!(!view.reveal(&frames(53_760_000), 24));
+    view_is(&view, frames(53_571_840), frames(192_000));
+    // Inside the band well away from the edges, and on the left edge.
+    assert!(!view.reveal(&frames(53_600_000), 24));
+    assert!(!view.reveal(&frames(53_575_680), 24));
+    view_is(&view, frames(53_571_840), frames(192_000));
+}
+
+#[test]
+fn reveal_scenario_13_puts_the_first_frame_of_bar_561_on_the_right_band_edge() {
+    // Bars 559 and 560: [53,568,000, 53,760,000), m = 3,840. The first frame of
+    // bar 561 is 53,760,000, outside the band, so the view pans minimally to
+    // put it at origin + span - m: [53,571,840, 53,763,840).
+    let mut view = thousand_bars(frames(53_568_000), frames(192_000));
+    assert_eq!(view.margin(24), Some(frames(3_840)));
+    assert!(view.reveal(&frames(53_760_000), 24));
+    view_is(&view, frames(53_571_840), frames(192_000));
+}
+
+#[test]
+fn reveal_a_tick_left_of_the_band_goes_to_the_left_band_edge_and_changes_no_zoom() {
+    // Scenario 9's first half: [96,000, 192,000), m = 1,920; the focus at 4,000
+    // is off screen to the left; the minimal pan puts it at origin + m.
+    let mut view = range(2);
+    view.set_view(frames(96_000), frames(96_000));
+    assert!(view.reveal(&frames(4_000), 24));
+    view_is(&view, frames(2_080), frames(96_000));
+}
+
+#[test]
+fn reveal_is_clamped_at_the_range_edges_and_one_exact_change() {
+    // The tick at frame 100 would need an origin of 100 - 3,840 < 0: the range
+    // start is the clamp, which is where the view already is: no change.
+    let mut view = range(10);
+    view.set_view(frames(0), frames(192_000));
+    assert!(!view.reveal(&frames(100), 24));
+    view_is(&view, frames(0), frames(192_000));
+    // At the far end the same: a tick in the last margin of the range.
+    view.set_view(frames(768_000), frames(192_000));
+    assert!(!view.reveal(&frames(959_990), 24));
+    view_is(&view, frames(768_000), frames(192_000));
+    // A reveal that needs a clamp still changes the view once, to the clamp.
+    view.set_view(frames(10_000), frames(192_000));
+    assert!(view.reveal(&frames(100), 24));
+    view_is(&view, frames(0), frames(192_000));
+}
+
+#[test]
+fn reveal_an_overflowing_exact_value_leaves_the_view_unchanged() {
+    let mut view = range(10);
+    view.set_view(frames(96_000), frames(192_000));
+    let before = view.clone();
+    assert!(!view.reveal(&Ratio::from_int(i128::MAX), 24));
+    assert!(!view.reveal_span(
+        &Ratio::from_int(i128::MAX),
+        &Ratio::from_int(i128::MAX),
+        24,
+        true
+    ));
+    assert_eq!(view, before);
+}
+
+#[test]
+fn reveal_span_forward_moves_a_span_that_fits_wholly_into_the_band_by_the_least_pan() {
+    // [0, 225): the band is [4.5, 220.5]. A span 100 to 150 is already inside.
+    let mut view = range(2);
+    view.set_view(frames(0), frames(225));
+    assert!(!view.reveal_span(&frames(100), &frames(150), 24, true));
+    view_is(&view, frames(0), frames(225));
+    // 200 to 250 fits (50 < 216) but sticks out: its end goes to the right band
+    // edge, origin + 225 - 4.5 = 250, so the origin is 29.5.
+    assert!(view.reveal_span(&frames(200), &frames(250), 24, true));
+    view_is(&view, frac(59, 2), frames(225));
+}
+
+#[test]
+fn reveal_span_forward_that_does_not_fit_puts_its_start_at_the_left_margin_unless_it_is_inside() {
+    // Scenario 36: [0, 225) and the span 750 to 1,500 (750 > 216): the start goes
+    // to origin + m = 4.5, so the origin is 745.5.
+    let mut view = range(2);
+    view.set_view(frames(0), frames(225));
+    assert!(view.reveal_span(&frames(750), &frames(1_500), 24, true));
+    view_is(&view, frac(1_491, 2), frames(225));
+    // A start already inside the band means no pan: 800 to 1,500 in [745.5, 970.5).
+    assert!(!view.reveal_span(&frames(800), &frames(1_500), 24, true));
+    view_is(&view, frac(1_491, 2), frames(225));
+}
+
+#[test]
+fn reveal_scenario_36_the_two_span_walkthrough_gives_the_exact_views() {
+    // 7/8 grouped 2+2+3 at 1,500 Hz: a bar of 2,625 frames, groups of 750, 750
+    // and 1,125 frames; the view [0, 225) set directly, m = 4.5.
+    let mut view = Viewport::for_range(frames(0), frames(2_625), TRACK);
+    view.set_view(frames(0), frames(225));
+    // Right: group 2's span (750 to 1,500) forward.
+    assert!(view.reveal_span(&frames(750), &frames(1_500), 24, true));
+    view_is(&view, frac(1_491, 2), frames(225)); // [745.5, 970.5)
+    // Right: the first tick of group 3, at frame 1,500.
+    assert!(view.reveal(&frames(1_500), 24));
+    view_is(&view, frac(2_559, 2), frames(225)); // [1,279.5, 1,504.5)
+    let pixel = view.x(&frames(1_500), 1_200.0);
+    assert!(exact(pixel, 1_176.0), "the tick is at pixel 1,176: {pixel}");
+    // Left: group 2's span backward: its end, 1,500, is on the right band edge
+    // (1,284 to 1,500): the same view.
+    assert!(!view.reveal_span(&frames(750), &frames(1_500), 24, false));
+    view_is(&view, frac(2_559, 2), frames(225));
+    // Left: group 1's span (0 to 750): its end goes to origin + span - m.
+    assert!(view.reveal_span(&frames(0), &frames(750), 24, false));
+    view_is(&view, frac(1_059, 2), frames(225)); // [529.5, 754.5)
+}
+
+#[test]
+fn reveal_span_backward_that_does_not_fit_keeps_an_end_inside_the_band_and_otherwise_uses_the_right_margin()
+ {
+    let mut view = range(2);
+    view.set_view(frames(1_000), frames(225));
+    // The span 0 to 1,100 does not fit; its end 1,100 is inside [1,004.5, 1,220.5]:
+    // no pan.
+    assert!(!view.reveal_span(&frames(0), &frames(1_100), 24, false));
+    // Its end 600 is outside: it goes to origin + span - m = 1,220.5 - ... that is
+    // the origin becomes 600 - 225 + 4.5 = 379.5.
+    assert!(view.reveal_span(&frames(0), &frames(600), 24, false));
+    view_is(&view, frac(759, 2), frames(225));
+}
+
+#[test]
+fn reveal_scenarios_43_48_49_50_give_the_exact_views() {
+    // Scenario 43: [1,000, 1,164), m = 3.28: the 1/2 tick at 12,000 goes to the
+    // right band edge: [11,839.28, 12,003.28).
+    let mut two_bars = range(2);
+    two_bars.set_view(frames(1_000), frames(164));
+    assert!(two_bars.reveal(&frames(12_000), 24));
+    view_is(&two_bars, frac(295_982, 25), frames(164));
+    // Scenario 48: [90,000, 90,164): the first frame of bar 2 is 96,000.
+    let mut thousand = thousand_bars(frames(90_000), frames(164));
+    assert!(thousand.reveal(&frames(96_000), 24));
+    view_is(&thousand, frac(2_395_982, 25), frames(164)); // [95,839.28, ...)
+    // Scenario 49: the origin point 272,082 is inside the band of
+    // [272,000, 272,164): no pan; then the tick at 280,000: [279,839.28, ...).
+    let mut view = thousand_bars(frames(272_000), frames(164));
+    assert!(!view.reveal(&frames(272_082), 24));
+    view_is(&view, frames(272_000), frames(164));
+    assert!(view.reveal(&frames(280_000), 24));
+    view_is(&view, frac(6_995_982, 25), frames(164));
+    // Scenario 50: [282,000, 282,164): bar 4 starts at 288,000.
+    let mut view = thousand_bars(frames(282_000), frames(164));
+    assert!(view.reveal(&frames(288_000), 24));
+    view_is(&view, frac(7_195_982, 25), frames(164)); // [287,839.28, ...)
+}
+
+#[test]
+fn reveal_scenario_51_a_last_frame_that_is_already_inside_the_band_needs_no_pan() {
+    // Scenario 51 (erratum of 2026-12-02): after the re-target to bar 2 the reveal
+    // of its last frame, 191,999, is N4's tick rule: in the view [191,968, 192,132)
+    // (span 164, m = 3.28) the band is [191,971.28, 192,128.72] and 191,999 lies
+    // inside it (pixel 226), so the view does not move. (An earlier draft of the
+    // scenario put it at origin + span - m, [191,838.28, 192,002.28), which
+    // contradicts N4's no-pan rule.)
+    let mut view = thousand_bars(frames(191_968), frames(164));
+    assert!(!view.reveal(&frames(191_999), 24));
+    view_is(&view, frames(191_968), frames(164));
+}
+
+#[test]
+fn reveal_scenario_51_the_completed_move_puts_the_tick_at_180_000_on_the_left_band_edge() {
+    // The move later completes onto the 1/2 tick at frame 180,000, far to the left
+    // of [191,968, 192,132): N4 puts it at origin + m, so the origin is
+    // 180,000 - 3.28 = 179,996.72 and the view is [179,996.72, 180,160.72).
+    let mut view = thousand_bars(frames(191_968), frames(164));
+    assert!(view.reveal(&frames(180_000), 24));
+    view_is(&view, frac(4_499_918, 25), frames(164));
+}
+
+#[test]
+fn zoom_keyboard_scenario_8_zooms_in_around_an_anchor_that_is_in_view_without_a_reveal() {
+    // Fit view of two bars, the anchor 4,000: span 96,000, the anchor keeps its
+    // pixel 25: [2,000, 98,000).
+    let mut view = range(2);
+    assert!(view.zoom_keyboard(&frames(4_000), Zoom::In, 24));
+    view_is(&view, frames(2_000), frames(96_000));
+    assert!(exact(view.x(&frames(4_000), 1_200.0), 25.0));
+}
+
+#[test]
+fn zoom_keyboard_scenario_9_reveals_an_off_screen_anchor_then_zooms_as_one_change() {
+    // [96,000, 192,000), m = 1,920, the anchor 4,000 off screen: reveal gives the
+    // origin 2,080, the zoom keeps the anchor's pixel: span 48,000, origin 3,040.
+    let mut view = range(2);
+    view.set_view(frames(96_000), frames(96_000));
+    assert!(view.zoom_keyboard(&frames(4_000), Zoom::In, 24));
+    view_is(&view, frames(3_040), frames(48_000));
+    assert!(view.contains(&frames(4_000)), "the focus is in view");
+}
+
+#[test]
+fn zoom_keyboard_at_the_floor_or_at_fit_changes_nothing_not_even_the_reveal() {
+    // At Fit, `-` cannot zoom out: nothing changes.
+    let mut view = range(2);
+    let fit = view.clone();
+    assert!(!view.zoom_keyboard(&frames(4_000), Zoom::Out, 24));
+    assert_eq!(view, fit);
+    // At the floor with an off-screen anchor, `+` cannot zoom in: the reveal
+    // must not happen either.
+    let mut view = range(2);
+    let floor = view.floor_span();
+    view.set_view(frames(96_000), floor);
+    let before = view.clone();
+    assert!(!view.zoom_keyboard(&frames(4_000), Zoom::In, 24));
+    assert_eq!(view, before, "the view did not move to reveal the anchor");
+}
+
+#[test]
+fn view_keys_scenarios_10_to_12_fit_the_pans_and_the_edges_give_the_exact_views() {
+    // Scenario 10: `0` is Fit range.
+    let mut view = range(2);
+    view.set_view(frames(3_040), frames(48_000));
+    assert!(view.fit_range());
+    view_is(&view, frames(0), frames(192_000));
+    // Scenarios 11 and 12: [0, 24,000), a quarter is 6,000.
+    view.set_view(frames(0), frames(24_000));
+    assert!(view.pan_quarter(1));
+    view_is(&view, frames(6_000), frames(24_000));
+    assert!(view.end());
+    view_is(&view, frames(168_000), frames(24_000));
+    assert!(!view.pan_quarter(1), "past the end: unchanged");
+    assert!(view.home());
+    view_is(&view, frames(0), frames(24_000));
+    assert!(!view.pan_quarter(-1), "past the start: unchanged");
+}

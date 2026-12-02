@@ -8,9 +8,11 @@
 //! musical or view arithmetic. A click runs the hit test **once**, at the
 //! release point, and publishes the result to the handler registered at start-up
 //! (contract H2), which until Bolt 6 is U1's click through the interim port; a
-//! drag publishes no hit. The planner is asked to look at the view once per
-//! animation frame by the scheduler, however many pointer events there were.
-//! U5 adds no key behaviour.
+//! drag publishes no hit. A pointer move with no button down is not a gesture:
+//! it asks the scheduler for the hover preview once per animation frame (FD H2),
+//! and a press, the wheel and leaving the canvas take the preview away. The
+//! planner is asked to look at the view once per animation frame by the
+//! scheduler, however many pointer events there were. U5 adds no key behaviour.
 
 use leptos::ev;
 use leptos::html;
@@ -104,8 +106,10 @@ impl Pointer {
         self.scheduler.request_plan();
     }
 
-    /// `pointerdown`: starts a gesture (the primary button only).
+    /// `pointerdown`: starts a gesture (the primary button only). A press hides
+    /// the hover preview (FD H2).
     pub fn down(self, event: &ev::PointerEvent) {
+        self.scheduler.clear_hover();
         if event.button() != 0 || !event.is_primary() {
             return;
         }
@@ -178,6 +182,14 @@ impl Pointer {
             return;
         };
         let pointer = event.pointer_id();
+        // No gesture and no button down: the pointer is only passing over the
+        // canvas, so the hover preview asks the hit test at the next frame
+        // (FD H2); a drag shows none.
+        if event.buttons() == 0 && self.active.with_value(Option::is_none) {
+            self.scheduler.request_hover(x, y);
+            return;
+        }
+        self.scheduler.clear_hover();
         let mut pan: Option<(Ratio, Ratio, i32, bool)> = None;
         self.active.update_value(|active| match active {
             Some(Active::Canvas {
@@ -279,10 +291,18 @@ impl Pointer {
         handler.forget();
     }
 
+    /// `pointerleave`: the pointer left the canvas, so the hover preview goes
+    /// (FD H2).
+    pub fn leave(self) {
+        self.scheduler.clear_hover();
+    }
+
     /// `wheel`: one factor-of-two step per notch, anchored on the pointer. The
-    /// page's own scroll is prevented only here, over the canvas.
+    /// page's own scroll is prevented only here, over the canvas. The hover
+    /// preview goes with the first notch (FD H2).
     pub fn wheel(self, event: &web_sys::WheelEvent) {
         event.prevent_default();
+        self.scheduler.clear_hover();
         let Some(canvas) = self.canvas.get_untracked() else {
             return;
         };

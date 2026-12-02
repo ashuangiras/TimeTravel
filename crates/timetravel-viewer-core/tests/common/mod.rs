@@ -6,8 +6,12 @@ use timetravel_contract::fixtures::parse_grid_fixture;
 use timetravel_contract::{GridRequest, GridResult, Outcome, decode_outcome, decode_request};
 use timetravel_viewer_core::{
     DisplayedGrid, MembershipState, Neighbour, Plan, PlanInput, PositionKey, Ratio, ReadModel,
-    RequestMemory, RowPlan, Tick, Tile, TileStore, UnavailableGroup, Viewport, WindowRequest, plan,
+    RequestMemory, RowPlan, StopSearch, Tick, Tile, TileStore, UnavailableGroup, UnavailableSpan,
+    UncheckedReason, Viewport, WindowRequest, plan,
 };
+
+pub mod rig;
+pub mod stub_model;
 
 /// A whole number of frames as an exact value.
 pub fn frames(count: i128) -> Ratio {
@@ -322,6 +326,55 @@ impl ReadModel for TileModel {
 
     fn frames_per_bar(&self) -> Option<Ratio> {
         self.tiles.bar_length()
+    }
+
+    fn stop_after(&self, division: u64, time: &Ratio, inclusive: bool) -> StopSearch<'_> {
+        self.tiles
+            .stop_after(division, time, inclusive, self.range_bars())
+    }
+
+    fn stop_before(&self, division: u64, time: &Ratio, inclusive: bool) -> StopSearch<'_> {
+        self.tiles
+            .stop_before(division, time, inclusive, self.range_bars())
+    }
+
+    fn spans_between(&self, division: u64, from: &Ratio, to: &Ratio) -> Vec<UnavailableSpan> {
+        self.tiles.unavailable_spans(division, from, to)
+    }
+
+    fn status_text(&self, _division: u64, _bar: Option<u64>) -> Option<String> {
+        None
+    }
+
+    fn unchecked_reason(&self, _position: &PositionKey, _division: u64) -> UncheckedReason {
+        UncheckedReason::NotYetChecked
+    }
+
+    fn rowset(&self) -> u64 {
+        0
+    }
+
+    fn failure_serial(&self) -> u64 {
+        0
+    }
+
+    fn failure_covering(&self, _division: u64, _bar: u64) -> Option<u64> {
+        None
+    }
+
+    fn load_outstanding(&self, _division: u64, _bar: u64) -> bool {
+        false
+    }
+}
+
+impl TileModel {
+    /// The first and last bar the loaded tiles cover: the whole range in the
+    /// U1-style tests, which load it all at once.
+    pub fn range_bars(&self) -> (u64, u64) {
+        let keys = self.tiles.keys();
+        let first = keys.iter().map(|key| key.first_bar).min().unwrap_or(1);
+        let last = keys.iter().map(WindowRequest::last_bar).max().unwrap_or(1);
+        (first, last)
     }
 }
 

@@ -65,6 +65,8 @@ Two different things are shown on the timeline. A **selected tick** is the one t
 |--------|---------|-----------|----------|
 | X | Selected tick | A taller tick with a circled X, and a guide line through every row | The inspector says "Selected tick" and names it |
 | [\|] | Focused tick (keyboard only) | A dashed bracket around the tick | The inspector shows "Keyboard focus: ..." as text |
+| [\|] on a span | Focused unavailable span | A dashed bracket around the hatched area | The focus line reads "Keyboard focus: bar 1, beat group 1. 1/30,000 beat is unavailable in this beat group: one step is shorter than one frame (4/5 frames a step)." |
+| [\|] on a label | Focused row status (the row shows no tick or span in view) | A dashed bracket around the row's label cell; nothing is drawn on the canvas for the status text | The focus line reads "Keyboard focus: 1/3 beat row. " followed by the row's text, and the row's label description says the same |
 | [X] | Both focused and selected | The circled X inside the bracket | Both lines of the inspector say it |
 | X on several rows | A position shared by several rows | An X on each sharing row, linked by the guide line | The inspector lists every sharing division |
 | /// | An unavailable span | A diagonal hatch | An explanation reachable by keyboard and pointer |
@@ -79,16 +81,16 @@ The same keys everywhere; the shortcuts work only while focus is on the timeline
 
 | Key (focus on the timeline) | What it does |
 |-----------------------------|--------------|
-| Tab, then Enter on "Skip to timeline" | The skip link is the first stop; Enter puts focus on the first visible tick in the first visible subdivision row |
-| + / − | Zoom in / out; keyboard zoom keeps the focused tick in view |
-| 0 | Fit the range |
-| Left, Right | Move focus to the previous or next stop along the row (ticks and unavailable spans, in order) |
-| Up, Down | Move focus to the neighbouring row: to the tick at the same exact position if the new row has one, otherwise its first visible tick; if the row has no visible ticks, to the row's label or status so the reason can be read |
-| Enter | Select the focused tick; the selection stays until Enter is pressed on another tick |
+| Tab, then Enter on "Skip to timeline" | The skip link is the first stop; Enter puts focus on the timeline: a stored stop is kept (brought into view if off screen), otherwise the first visible tick of the first row that has one, else the first visible unavailable span, else the first row's status |
+| + / − (also = and the keypad + and −) | Zoom in / out, anchored on the focused stop (a tick's time, a span's midpoint, or the view centre for a status or when nothing is focused) |
+| 0 (also the keypad 0) | Fit the range; focus and selection are kept |
+| Left, Right | Move focus to the previous or next stop along the row (ticks and unavailable spans, in order), bringing it into view; into a bar not loaded yet, a pending move completes when the bar arrives |
+| Up, Down | Move focus to the neighbouring row: to the tick at the same exact position if the new row has one in view, otherwise its first visible tick, otherwise its first visible span; if the row shows none, to the row's status stop so the reason can be read. Never moves the view |
+| Enter | Select the focused tick; on a span or a status it does nothing; the selection stays until Enter is pressed on another tick |
 | Shift+Left, Shift+Right | Pan by a quarter of the visible width; the focused and selected ticks and the inspector are kept |
 | Home, End | Move the view to the start or the end edge of the selected range; further panning in that direction stops there |
 
-The Remove buttons and the Add field are ordinary controls in the Tab order, after "Timeline controls" and before the timeline (see `interaction-spec.md`). Pointer zoom anchors on the pointer; keyboard zoom keeps the focused tick in view. [UF] [RM2]
+The Remove buttons and the Add field are ordinary controls in the Tab order, after "Timeline controls" and before the timeline (see `interaction-spec.md`). Pointer zoom anchors on the pointer; keyboard zoom anchors on the focused stop. A key pressed with Ctrl, Meta or Alt held is not handled, so the browser's own zoom shortcuts keep working. [UF] [RM2] [amended 2026-12-03, U6 / Bolt 6]
 
 ## Screen 1: Overview with Aligned Rows
 
@@ -289,7 +291,7 @@ Every row label has a **Remove** control, named for its division ("Remove 1/5 be
 |-----------|-----------|----------------|-------------------|
 | A row is removed and a remaining row still reaches the selected position | Kept; the inspector's "Shared by" list drops the removed row | Moves to the Remove control of the next row (the row that took its place) | "Row 1/4 beat removed." |
 | A row is removed and no remaining row reaches the selected position | Cleared; the inspector says so | Moves to the Remove control of the next row | "Row 1/5 beat removed. Selection cleared." |
-| A row is removed, no remaining row reaches the selected position, but the engine could not check some remaining rows (too large to ask for on their own, not yet answered, or a failed check) | Kept and marked unverified; the inspector names the rows that could not be checked (wording is U6's); decided again when their membership is known, and never cleared by a fetch, an eviction or a failed check alone | Moves to the Remove control of the next row | "Row 1/5 beat removed." |
+| A row is removed, no remaining row reaches the selected position, but the engine could not check some remaining rows (too large to ask for on their own, not yet answered, or a failed check) | Kept and marked unverified; the inspector names the rows that could not be checked (wording under Inspector Variants, decided 2026-12-03, U6); decided again when their membership is known, and never cleared by a fetch, an eviction or a failed check alone | Moves to the Remove control of the next row | "Row 1/5 beat removed." |
 | The removed row was the last one in the list | Kept or cleared by the same rule | Moves to the Remove control of the preceding row | As above |
 | The removed row was the only row | Cleared | Moves to the Add field | "Row 1/2 beat removed. Selection cleared. No rows are shown." |
 | The timeline's focused tick was in the removed row | As above | The focused tick moves to the next row by the Up/Down rule (the tick at the same exact position, else the first visible tick), then the preceding row, then the Add field | As above |
@@ -383,6 +385,41 @@ A position shared by several rows lists every sharing division; a position betwe
 ```
 
 When a recorded response is shown, the inspector adds one source line: "Source: recorded response <name>" (see Screen 3). [RM8]
+
+**The focus line for each kind of stop, and the unverified status** (added 2026-12-03, U6 / Bolt 6). The focus line is the last line of the panel and the one polite live region in it; it is written only when focus lands on a different stop or the selected state of the focused tick changes. [US AC7.4.2] [US AC7.5.3]
+
+```
++----------------------------------------------------------------------------------------------+
+| Selected tick - retained as unverified (frame 12,000; rows 1/2, 1/4 and 1/6 were removed)    |
+| Bar 1, beat 1, 1/2 of a beat     Exact position: 12,000 frames from the origin               |
+| Elapsed from origin: 0.25 s      Frame 12,000                                                |
+| Unverified selection: no shown row is known to reach this position.                          |
+| Not checked yet: 1/2496 beat.                                                                |
+| Keyboard focus: 1/3 beat tick, frame 8,000 (press Enter to select it)                        |
++----------------------------------------------------------------------------------------------+
+```
+
+The same state with a row that is too large to ask for on its own reads "Cannot be checked here: 1/24000 beat. One bar of such a row has too many ticks for the viewer to ask the engine about it on its own (the viewer's limit is 10,000 positions in one request)." and a check that failed reads "The check failed for: 1/2496 beat." Nothing on the timeline marks an unverified selection, and the "Shared by" line is empty because no shown row is known to reach the position. The one polite message when the state begins is "Selection kept. Not yet checked whether 1/2496 beat reaches the selected tick." for a row not checked yet, or "Selection kept as unverified. Cannot be checked here: 1/24000 beat." for a row too large to ask. When the selected tick's data is not loaded, the panel shows only the unverified lines.
+
+```
++----------------------------------------------------------------------------------------------+
+| Keyboard focus on an unavailable span (7/8 grouped 2+2+3, 1/1000 row, group 2)               |
+| Keyboard focus: bar 1, beat group 2. 1/1000 beat is unavailable in this beat group: one      |
+| step is shorter than one frame (3/4 frames a step).                                          |
++----------------------------------------------------------------------------------------------+
+| Keyboard focus on a row's status (a loaded row with no tick in view)                         |
+| Keyboard focus: 1/3 beat row. No tick of this row is in view. Press Left or Right to move   |
+| along the row.                                                                               |
++----------------------------------------------------------------------------------------------+
+| Keyboard focus on a row's status (a density band)                                            |
+| Keyboard focus: 1/1000 beat row. zoom in to see ticks                                        |
++----------------------------------------------------------------------------------------------+
+| Nothing focused                                                                              |
+| Keyboard focus: none                                                                         |
++----------------------------------------------------------------------------------------------+
+```
+
+The hover preview for a tick reads "1/5 beat tick: Bar 1, beat 1, 1/5 of a beat, frame 4,800", and for a span "Bar 1, beat group 2. 1/1000 beat is unavailable in this beat group: one step is shorter than one frame (3/4 frames a step)."; it appears beside the pointer (14 pixels away, at most 340 pixels wide), is hidden from assistive technology and is never announced.
 
 ## Screen 3: States
 
@@ -599,13 +636,13 @@ At 120 quarter-note BPM and 48 kHz, 7/8 grouped 2+2+3 has beat groups of 24,000,
 | /// = unavailable: 0.8 frames per step in groups 1 and 2 (finer than a frame)                |
 | Group 3: 1.2 frames per step, so its ticks are available (drawn schematically).              |
 | -------------------------------------------------------------------------------------------- |
-| Keyboard focus: 1/30,000 beat, group 1 - unavailable span                                    |
-| Why: one step is 0.8 frames, finer than one frame, so no ticks are drawn here.               |
+| Keyboard focus: bar 1, beat group 1. 1/30,000 beat is unavailable in this beat group: one   |
+| step is shorter than one frame (4/5 frames a step).                                          |
 | Right moves to the next stop (group 2's span, then group 3's ticks); Up or Down changes row. |
 +----------------------------------------------------------------------------------------------+
 ```
 
-Unavailable spans are stops along the row, in order with the ticks. Focusing one with the arrow keys, or hovering it, explains why no ticks are drawn there; the explanation is available by keyboard as well as by pointer. [RM3] [RM10]
+Unavailable spans are stops along the row, in order with the ticks. Focusing one with the arrow keys, or hovering it, explains why no ticks are drawn there; the explanation is available by keyboard as well as by pointer. Enter on a span selects nothing; a click on it focuses it. A span that does not fit in the view has its start (going right) or its end (going left) placed 24 pixels from the view's edge when it is focused. [RM3] [RM10] [amended 2026-12-03, U6 / Bolt 6]
 
 ## Messages
 
@@ -629,11 +666,15 @@ One list for the whole viewer. Every message is announced as text and none is sh
 | Row to add is already shown | "Row 1/7 beat is already shown." | Beside the Add field; the rows do not change |
 | Row removed | "Row 1/4 beat removed." | Timeline status area (announced) |
 | Row removed and the selection cleared | "Row 1/5 beat removed. Selection cleared." and, in the inspector, "Nothing selected yet. The row for the selected tick was removed." | Timeline status area and inspector |
+| Selection cleared later, when a check answers that no shown row reaches it | "Selection cleared. No row shown reaches the selected tick." and the same inspector text | Timeline status area and inspector (added 2026-12-03, U6) |
+| Row removed and the selection kept as unverified | "Selection kept. Not yet checked whether 1/2496 beat reaches the selected tick." (rows only not checked yet), or "Selection kept as unverified. " then "Not checked yet: {rows}.", "Cannot be checked here: {rows}." and "The check failed for: {rows}." for the reasons that apply; the inspector shows the unverified lines (see Inspector Variants) | Timeline status area (announced once, when the state begins) and inspector (added 2026-12-03, U6) |
+| An arrow move that cannot happen (the row is a density band, over the budget or its bars failed to load) | "1/2 beat row. " followed by the row's own words, for example "zoom in to see ticks" or "Ticks could not be loaded for these bars." Said once; not repeated for the same reason until focus lands elsewhere, the row's text changes, a move completes or a view key is pressed; not said when the focused status already carries it, or when "Ticks could not be loaded. The ticks already shown stay." has just been heard for the same bars | Timeline status area (added 2026-12-03, U6) |
 | Row change pending | "Updating rows. The previous rows stay shown." | Timeline status area |
 | Row change failed | "Row change failed. The previous rows are still shown." then "Problem: <message>" and "Code: <code>" | Timeline status area |
 | Nothing selected | "Nothing selected yet. Select a tick on the timeline, or move focus to the timeline and press Enter." | Inspector |
 | Previous result | "PREVIOUS RESULT" label, in text, on a bordered grid | Timeline |
-| Unavailable span | "One step is <n> frames, finer than one frame, so no ticks are drawn here. It is available in <where>." | Inspector area, on focus; on hover for pointer users |
+| Unavailable span | "Bar <bar>, beat group <n>. 1/<d> beat is unavailable in this beat group: one step is shorter than one frame (<f> frames a step)." (the focus line adds "Keyboard focus: " before it; the hover preview is the same words) [amended 2026-12-03, U6: this is the one wording, replacing "One step is <n> frames, finer than one frame, so no ticks are drawn here. It is available in <where>."] | Inspector focus line, on focus; the preview on hover for pointer users, and the row's description |
+| A row with no tick in view | "No tick of this row is in view. Press Left or Right to move along the row." (added 2026-12-03, U6) | The row's status stop (focus line "Keyboard focus: 1/<d> beat row. ..."), and the row's label description; not drawn on the canvas |
 | Density band | "zoom in to see ticks" | On the band; also the row's status when focused |
 | Recorded response does not match | "No recorded response matches these settings. Recorded mode is still on; nothing was computed live." | Timeline status area; the banner stays |
 
@@ -642,6 +683,7 @@ One list for the whole viewer. Every message is announced as text and none is sh
 - Still open, all with the project owner: the bar-count limit N (Functional Design), the rule and rounding for converting a between-frame position to an integer frame address (contract design), and the wire format (contract design). The mockups use "N" and show no rounded frame. [REQ] [RM5]
 - Adding and removing a row is an addition decided in this stage: it applies to the displayed grid with its last applied settings, keeps the selection while a remaining row reaches it, and otherwise clears it. It is not a change of timeline settings or range, so it does not by itself clear the selection under FR7.9. The origin is the owner's decision RM11, and it is carried to Functional Design and to the stories as a clarification of AC7.2.2. Amended 2026-12-02 (U5 Code Generation, with FR7.9 and AC7.2.2): "otherwise clears it" now has two cases. It clears the selection only when the engine's own membership says no remaining row reaches it; when none reaches it but some rows could not be checked, the selection is kept with an explicit unverified status that names those rows and is decided again when their membership is known. [REQ FR7.9] [US AC7.2.2] [RM11]
 - The 4 CSS pixel density threshold is proposed here and is confirmed or changed when the viewer is built and measured. The performance measurement setup is owned by NFR Requirements. [RM4] [US]
+- **Amended 2026-12-03 (U6 / Bolt 6 Code Generation)**, with the approved U6 Functional Design: the Focus and Selection table gains the span and status brackets; the Keyboard Summary gives the exact keys (`=` and the keypad keys, Ctrl, Meta and Alt not handled); Inspector Variants gains the unverified status and the focus line for a span, a status and no focus; the Messages table gains the three new announcements and the one wording of the unavailable-span explanation; the Screen 4 sketch uses the built focus-line words. **Differences from the earlier text:** the Screen 4 sketch's "Why: one step is 0.8 frames ..." line and the earlier span message ("One step is <n> frames, finer than one frame, so no ticks are drawn here. It is available in <where>.") are replaced by the single wording the engine's exact value fills in; a status stop's text is spoken and shown outside the canvas, never drawn on it.
 - The theme-switch control and tablet layouts are left for later design. [WF] [RM6] [RM7]
 - How a screen reader reads the canvas (the exact accessibility pattern for the single timeline widget) is decided in Functional Design; the requirement, a keyboard path plus text readouts, is fixed here. See `accessibility-checklist.md`. [REQ NFR6]
 

@@ -18,6 +18,29 @@ use crate::ratio::Ratio;
 use crate::tiles::{TickRef, TileStore};
 use crate::viewport::Viewport;
 
+/// What keyboard focus rests on, as the drawing reads it (FD F1, F4): a tick, an
+/// unavailable span of one bar, or a row's status. U6's `Navigation` supplies
+/// it; it is a plain value both sides use, so neither imports the other.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum FocusMark {
+    /// A tick.
+    Tick(TickRef),
+    /// The unavailable span of a row in one bar's beat group.
+    Span {
+        /// The row's division.
+        division: u64,
+        /// The bar.
+        bar: u64,
+        /// The beat group, as the engine numbers it.
+        group: u64,
+    },
+    /// A row's status (the row has no tick or span to focus at this zoom).
+    Status {
+        /// The row's division.
+        division: u64,
+    },
+}
+
 /// One shape of the plan.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
@@ -152,6 +175,22 @@ pub enum Shape {
         /// The pixel in the track.
         x: f64,
     },
+    /// The dashed focus bracket around the hatched area of the focused span:
+    /// from `x0` to `x1`, clipped to the track.
+    FocusSpanBracket {
+        /// The row's division.
+        division: u64,
+        /// The left pixel.
+        x0: f64,
+        /// The right pixel.
+        x1: f64,
+    },
+    /// The dashed focus bracket around a row's label cell, for a focused
+    /// status: the status text is spoken and shown outside the canvas.
+    FocusStatusBracket {
+        /// The row's division.
+        division: u64,
+    },
     /// The selection marker; `[X]` when the tick is also focused.
     SelectionMarker {
         /// The row's division.
@@ -197,8 +236,8 @@ pub struct DrawingInput<'a> {
     pub layout: &'a Layout,
     /// Whether the displayed grid is a "Previous result".
     pub previous: bool,
-    /// The tick focus supplied by U6 (never written here).
-    pub focus: Option<&'a TickRef>,
+    /// The focus supplied by U6 (never written here).
+    pub focus: Option<&'a FocusMark>,
     /// The selected tick supplied by U6 (never written here).
     pub selection: Option<&'a TickRef>,
 }
@@ -508,10 +547,10 @@ impl<'a> Scene<'a> {
             let found = self.input.tiles.find(&tick.coordinate)?;
             self.visible(found.time()).then(|| self.px(found.time()))
         };
-        let focus = self
-            .input
-            .focus
-            .and_then(|tick| Some((tick, placed(tick)?)));
+        let focus = self.input.focus.and_then(|mark| match mark {
+            FocusMark::Tick(tick) => Some((tick, placed(tick)?)),
+            FocusMark::Span { .. } | FocusMark::Status { .. } => None,
+        });
         let selection = self
             .input
             .selection
@@ -521,7 +560,7 @@ impl<'a> Scene<'a> {
             shapes.push(Shape::SelectionMarker {
                 division: u64::from(tick.division),
                 x,
-                also_focused: self.input.focus == Some(tick),
+                also_focused: self.input.focus == Some(&FocusMark::Tick(tick.clone())),
             });
         }
         if let Some((tick, x)) = focus {
@@ -529,6 +568,61 @@ impl<'a> Scene<'a> {
                 division: u64::from(tick.division),
                 x,
             });
+        }
+        if let Some(mark) = self.input.focus {
+            self.other_focus_brackets(mark, shapes);
+        }
+    }
+
+    /// The bracket of a focused span (around its hatched area, clipped to the
+    /// track) or of a focused status (around the row's label cell). Nothing is
+    /// drawn for a span that is out of view or whose row is not showing ticks
+    /// there, or for a row that is not in the plan (T9, F4).
+    fn other_focus_brackets(&self, mark: &FocusMark, shapes: &mut Vec<Shape>) {
+        match mark {
+            FocusMark::Tick(_) => {}
+            FocusMark::Span {
+                division,
+                bar,
+                group,
+            } => {
+                let Some(far) = &self.far else {
+                    return;
+                };
+                let shown = self
+                    .input
+                    .plan
+                    .row(*division)
+                    .and_then(|row| {
+                        row.segments
+                            .iter()
+                            .find(|segment| segment.first_bar <= *bar && *bar <= segment.last_bar)
+                    })
+                    .is_some_and(|segment| segment.state == RowState::Ticks);
+                if !shown {
+                    return;
+                }
+                let span = self
+                    .input
+                    .tiles
+                    .unavailable_spans(*division, self.input.view.origin(), far)
+                    .into_iter()
+                    .find(|span| span.bar == *bar && span.group == *group);
+                if let Some(span) = span {
+                    shapes.push(Shape::FocusSpanBracket {
+                        division: *division,
+                        x0: self.clip(self.px(&span.start)),
+                        x1: self.clip(self.px(&span.end)),
+                    });
+                }
+            }
+            FocusMark::Status { division } => {
+                if self.input.plan.row(*division).is_some() {
+                    shapes.push(Shape::FocusStatusBracket {
+                        division: *division,
+                    });
+                }
+            }
         }
     }
 }

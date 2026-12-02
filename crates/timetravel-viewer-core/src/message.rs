@@ -7,13 +7,14 @@
 use timetravel_contract::ContractError;
 
 use crate::estimate::OverBudgetKind;
+use crate::membership::{UncheckedReason, UncheckedRow};
 use crate::ratio::Ratio;
 use crate::rows::AddRefusal;
 use crate::settings::SettingsProblem;
 
-/// What U6 supplies to `Messages` when the selection is gone (FD M2). U5 only
-/// shows it; it never decides it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+/// What U6 supplies to `Messages` when the selection is gone or unverified (FD
+/// M2, S3, S4). U5 only shows it; it never decides it.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub enum SelectionNotice {
     /// Nothing happened that needs a note.
     #[default]
@@ -22,22 +23,73 @@ pub enum SelectionNotice {
     RowRemoved,
     /// The selection was cleared because the settings changed.
     SettingsChanged,
+    /// The selection is kept but no shown row is known to reach it; these rows
+    /// are unchecked, each with its reason.
+    Unverified {
+        /// The unchecked rows, ascending by division.
+        rows: Vec<UncheckedRow>,
+    },
 }
 
 impl SelectionNotice {
     /// The inspector's empty text (M2): with `None` or `SettingsChanged`
     /// "Nothing selected yet. Select a tick on the timeline, or move focus to the
     /// timeline and press Enter."; with `RowRemoved` "Nothing selected yet. The
-    /// row for the selected tick was removed."
+    /// row for the selected tick was removed." An unverified selection is not
+    /// empty; the text is then the plain empty text, never shown.
     #[must_use]
-    pub fn inspector_empty_text(self) -> String {
+    pub fn inspector_empty_text(&self) -> String {
         match self {
             Self::RowRemoved => {
                 "Nothing selected yet. The row for the selected tick was removed.".to_owned()
             }
-            Self::None | Self::SettingsChanged => NOTHING_SELECTED.to_owned(),
+            Self::None | Self::SettingsChanged | Self::Unverified { .. } => {
+                NOTHING_SELECTED.to_owned()
+            }
         }
     }
+
+    /// The inspector's unverified lines (FD I3): the first line, then one
+    /// sentence for each reason that has rows, each row in one sentence only.
+    /// Empty for every notice but `Unverified`.
+    #[must_use]
+    pub fn unverified_lines(&self) -> Vec<String> {
+        let Self::Unverified { rows } = self else {
+            return Vec::new();
+        };
+        let mut lines = vec![texts::unverified_first_line()];
+        let (pending, too_big, failed) = rows_by_reason(rows);
+        if !pending.is_empty() {
+            lines.push(texts::unverified_not_checked_yet(&pending));
+        }
+        if !too_big.is_empty() {
+            lines.push(texts::unverified_cannot_be_checked(&too_big));
+        }
+        if !failed.is_empty() {
+            lines.push(texts::unverified_check_failed(&failed));
+        }
+        lines
+    }
+}
+
+/// The unchecked rows grouped by reason: not yet checked, too big to ask, check
+/// failed. Each row is in one group only (a row has one reason).
+fn rows_by_reason(rows: &[UncheckedRow]) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
+    let of = |wanted: UncheckedReason| -> Vec<u64> {
+        let mut found: Vec<u64> = rows
+            .iter()
+            .filter(|row| row.reason == wanted)
+            .map(|row| row.division)
+            .collect();
+        found.sort_unstable();
+        found.dedup();
+        found
+    };
+    (
+        of(UncheckedReason::NotYetChecked),
+        of(UncheckedReason::TooBigToAsk),
+        of(UncheckedReason::CheckFailed),
+    )
 }
 
 /// The state texts of a row and the timeline (FD T1, T2, W3, W7, M4, R1). Each
@@ -81,6 +133,56 @@ pub mod texts {
     #[must_use]
     pub fn row_unverified() -> String {
         "Not yet checked whether this row reaches the selected tick.".to_owned()
+    }
+
+    // ---- U6 texts (FD F1, I3). -----------------------------------------------------
+
+    /// FD F1, I3: the status text of a loaded row with no tick or span in view.
+    #[must_use]
+    pub fn no_tick_in_view() -> String {
+        "No tick of this row is in view. Press Left or Right to move along the row.".to_owned()
+    }
+
+    /// FD I3: "1/2 beat" for one row, "1/2 beat, 1/3 beat" for several,
+    /// ascending, joined with ", ".
+    #[must_use]
+    pub fn row_names(rows: &[u64]) -> String {
+        let mut ascending = rows.to_vec();
+        ascending.sort_unstable();
+        ascending.dedup();
+        ascending
+            .iter()
+            .map(|division| format!("1/{division} beat"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+
+    /// FD I3: the first line of the unverified status.
+    #[must_use]
+    pub fn unverified_first_line() -> String {
+        "Unverified selection: no shown row is known to reach this position.".to_owned()
+    }
+
+    /// FD I3: "Not checked yet: {rows}."
+    #[must_use]
+    pub fn unverified_not_checked_yet(rows: &[u64]) -> String {
+        format!("Not checked yet: {}.", row_names(rows))
+    }
+
+    /// FD I3: "Cannot be checked here: {rows}. One bar of such a row has too
+    /// many ticks ...". It promises no answer.
+    #[must_use]
+    pub fn unverified_cannot_be_checked(rows: &[u64]) -> String {
+        format!(
+            "Cannot be checked here: {}. One bar of such a row has too many ticks for the viewer to ask the engine about it on its own (the viewer's limit is 10,000 positions in one request).",
+            row_names(rows)
+        )
+    }
+
+    /// FD I3: "The check failed for: {rows}."
+    #[must_use]
+    pub fn unverified_check_failed(rows: &[u64]) -> String {
+        format!("The check failed for: {}.", row_names(rows))
     }
 
     /// "zoom in to see ticks": a density band.
@@ -175,6 +277,12 @@ pub mod texts {
 
 /// The timeline's empty state before the first successful Update grid (BR7.1).
 pub const NO_GRID_YET: &str = "No grid yet";
+
+/// The canvas's accessible description (`aria-describedby`): what the keys do.
+/// It lives here, not in the page, so one native test can pin it (FD "Work
+/// outside the code"). It lists the arrow keys and Enter, that unavailable
+/// spans are stops too, the zoom, fit, pan and range-edge keys, and the mouse.
+pub const TIMELINE_INSTRUCTIONS: &str = "Rows of ticks, in the order of the row labels. Press Left, Right, Up or Down to move between ticks and unavailable spans, which are stops too, and Enter to select the focused tick. Press plus or minus to zoom in or out around the focused tick, 0 to fit the whole range, Shift with Left or Right to pan, and Home or End to go to the start or end of the range. With a mouse, drag to pan, scroll to zoom at the pointer, and use the bar under the rows to move.";
 
 /// The inspector's empty state (BR7.10).
 pub const NOTHING_SELECTED: &str = "Nothing selected yet. Select a tick on the timeline, or move focus to the timeline and press Enter.";
@@ -292,17 +400,42 @@ impl Message {
     }
 
     /// "Selection kept. Not yet checked whether 1/2490 beat reaches the
-    /// selected tick." (R4, R4a): the selection is retained as unverified.
+    /// selected tick." when only `NotYetChecked` rows remain; otherwise
+    /// "Selection kept as unverified. {the reason sentences, rows named}." (FD
+    /// S4, I3).
     #[must_use]
-    pub fn selection_unverified(rows: &[u64]) -> Self {
-        let names: Vec<String> = rows
-            .iter()
-            .map(|&division| format!("1/{division} beat"))
-            .collect();
+    pub fn selection_unverified(rows: &[UncheckedRow]) -> Self {
+        let (pending, too_big, failed) = rows_by_reason(rows);
+        if too_big.is_empty() && failed.is_empty() {
+            return Self::status(&format!(
+                "Selection kept. Not yet checked whether {} reaches the selected tick.",
+                texts::row_names(&pending)
+            ));
+        }
+        let mut sentences: Vec<String> = Vec::new();
+        if !pending.is_empty() {
+            sentences.push(texts::unverified_not_checked_yet(&pending));
+        }
+        if !too_big.is_empty() {
+            sentences.push(format!(
+                "Cannot be checked here: {}.",
+                texts::row_names(&too_big)
+            ));
+        }
+        if !failed.is_empty() {
+            sentences.push(texts::unverified_check_failed(&failed));
+        }
         Self::status(&format!(
-            "Selection kept. Not yet checked whether {} reaches the selected tick.",
-            names.join(", ")
+            "Selection kept as unverified. {}",
+            sentences.join(" ")
         ))
+    }
+
+    /// A blocked intentional arrow move says why, once (FD N7): "1/{d} beat
+    /// row. {text}", with `text` U5's own words for the row's state.
+    #[must_use]
+    pub fn blocked_move(division: u64, text: &str) -> Self {
+        Self::status(&format!("1/{division} beat row. {text}"))
     }
 
     /// The refusal of an Add (R1), an alert.

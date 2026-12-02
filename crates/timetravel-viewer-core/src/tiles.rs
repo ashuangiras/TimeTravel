@@ -69,6 +69,61 @@ pub enum Neighbour<'a> {
     Beyond,
 }
 
+/// A stop of a row that is in a loaded tile: a tick, or an unavailable span
+/// (FD F1). A span holds no ticks, so stops never overlap.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StopRef<'a> {
+    /// A loaded tick.
+    Tick(&'a Tick),
+    /// A loaded unavailable span.
+    Span(UnavailableSpan),
+}
+
+impl StopRef<'_> {
+    /// Where the stop is: a tick's exact time, a span's exact start.
+    #[must_use]
+    pub fn position(&self) -> &Ratio {
+        match self {
+            Self::Tick(tick) => tick.time(),
+            Self::Span(span) => &span.start,
+        }
+    }
+
+    /// The bar the stop is in.
+    #[must_use]
+    pub const fn bar(&self) -> u64 {
+        match self {
+            Self::Tick(tick) => tick.key().bar(),
+            Self::Span(span) => span.bar,
+        }
+    }
+}
+
+/// The four answers to "what is the neighbouring stop of this row?" (FD N1).
+/// The store never answers `Blocked`: whether a row shows ticks where the next
+/// stop would be is the plan's to say, so the session decides it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum StopSearch<'a> {
+    /// The neighbouring stop, with every bar from the origin to it held.
+    Stop(StopRef<'a>),
+    /// The first bar from the origin's own bar, in the direction of travel,
+    /// that no tile holds for the row, and nothing known blocks it.
+    Beyond {
+        /// That bar.
+        wanted_bar: u64,
+    },
+    /// The row is not showing ticks where the next stop would be.
+    Blocked {
+        /// The bar whose segment blocks the move: the `wanted_bar` when its
+        /// segment is `Dense`, `LoadFailed` or over budget, or the origin's own
+        /// bar when the row is `Dense` in view. The reason is the words of that
+        /// bar's segment (`status_text(division, Some(bar))`).
+        bar: u64,
+    },
+    /// There is no stop in that direction in the range.
+    RangeEnd,
+}
+
 /// One parsed engine answer.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tile {
@@ -232,6 +287,111 @@ impl Tile {
     /// The first ruler bar: its number and exact start.
     fn anchor(&self) -> Option<(u64, &Ratio)> {
         self.ruler.first().map(|bar| (bar.bar, &bar.start))
+    }
+
+    /// The row's loaded tick just after an exact time (with `inclusive`, a tick
+    /// at the time itself counts), by binary search.
+    fn tick_after(&self, division: u64, time: &Ratio, inclusive: bool) -> Option<&Tick> {
+        let reached = self.row_ticks(division);
+        let index = reached.partition_point(|&index| {
+            self.ticks.get(index).is_some_and(|tick| {
+                if inclusive {
+                    tick.time() < time
+                } else {
+                    tick.time() <= time
+                }
+            })
+        });
+        reached.get(index).and_then(|&tick| self.ticks.get(tick))
+    }
+
+    /// The row's loaded tick just before an exact time (with `inclusive`, a
+    /// tick at the time itself counts), by binary search.
+    fn tick_before(&self, division: u64, time: &Ratio, inclusive: bool) -> Option<&Tick> {
+        let reached = self.row_ticks(division);
+        let index = reached.partition_point(|&index| {
+            self.ticks.get(index).is_some_and(|tick| {
+                if inclusive {
+                    tick.time() <= time
+                } else {
+                    tick.time() < time
+                }
+            })
+        });
+        index
+            .checked_sub(1)
+            .and_then(|before| reached.get(before))
+            .and_then(|&tick| self.ticks.get(tick))
+    }
+
+    /// The spans of a row in one ruler bar: one for each unavailable group the
+    /// bar has.
+    fn spans_in_bar<'a>(
+        &'a self,
+        division: u64,
+        bar: &'a RulerBar,
+    ) -> impl Iterator<Item = UnavailableSpan> + 'a {
+        self.unavailable
+            .iter()
+            .filter(move |group| group.division == division)
+            .filter_map(move |group| {
+                let (start, end) = Self::group_bounds(bar, group.group)?;
+                Some(UnavailableSpan {
+                    division,
+                    group: group.group,
+                    bar: bar.bar,
+                    start: start.clone(),
+                    end: end.clone(),
+                    frames_per_step: group.frames_per_step.clone(),
+                })
+            })
+    }
+
+    /// The row's loaded span that starts just after an exact time (with
+    /// `inclusive`, at the time itself too), the earliest of them.
+    fn span_after(&self, division: u64, time: &Ratio, inclusive: bool) -> Option<UnavailableSpan> {
+        if !self.has_row(division) {
+            return None;
+        }
+        // A span that starts at or after the time ends after it.
+        let first = self.ruler.partition_point(|bar| bar.end <= *time);
+        self.ruler.get(first..)?.iter().find_map(|bar| {
+            self.spans_in_bar(division, bar)
+                .filter(|span| {
+                    if inclusive {
+                        span.start >= *time
+                    } else {
+                        span.start > *time
+                    }
+                })
+                .min_by(|left, right| left.start.cmp(&right.start))
+        })
+    }
+
+    /// The row's loaded span that starts just before an exact time (with
+    /// `inclusive`, at the time itself too), the latest of them.
+    fn span_before(&self, division: u64, time: &Ratio, inclusive: bool) -> Option<UnavailableSpan> {
+        if !self.has_row(division) {
+            return None;
+        }
+        let end = self.ruler.partition_point(|bar| {
+            if inclusive {
+                bar.start <= *time
+            } else {
+                bar.start < *time
+            }
+        });
+        self.ruler.get(..end)?.iter().rev().find_map(|bar| {
+            self.spans_in_bar(division, bar)
+                .filter(|span| {
+                    if inclusive {
+                        span.start <= *time
+                    } else {
+                        span.start < *time
+                    }
+                })
+                .max_by(|left, right| left.start.cmp(&right.start))
+        })
     }
 
     /// The tick with this identity.
@@ -563,6 +723,107 @@ impl TileStore {
     #[must_use]
     pub fn find(&self, key: &PositionKey) -> Option<&Tick> {
         self.all().find_map(|tile| tile.find(key))
+    }
+
+    /// The bar holding an exact time, clamped to the range's first and last
+    /// bar; `None` when nothing is loaded (no bar length to count with).
+    #[must_use]
+    pub(crate) fn origin_bar(&self, time: &Ratio, range_bars: (u64, u64)) -> Option<u64> {
+        let bar = self.bar_at(time)?;
+        let clamped = bar.clamp(i128::from(range_bars.0), i128::from(range_bars.1));
+        u64::try_from(clamped).ok()
+    }
+
+    /// The loaded stop of a row nearest after an exact time, over every tile:
+    /// the earlier of the next tick and the next span.
+    fn nearest_after(&self, division: u64, time: &Ratio, inclusive: bool) -> Option<StopRef<'_>> {
+        let tick = self
+            .all()
+            .filter_map(|tile| tile.tick_after(division, time, inclusive))
+            .min_by(|left, right| left.time().cmp(right.time()));
+        let span = self
+            .all()
+            .filter_map(|tile| tile.span_after(division, time, inclusive))
+            .min_by(|left, right| left.start.cmp(&right.start));
+        match (tick, span) {
+            (Some(tick), Some(span)) if span.start < *tick.time() => Some(StopRef::Span(span)),
+            (Some(tick), _) => Some(StopRef::Tick(tick)),
+            (None, span) => span.map(StopRef::Span),
+        }
+    }
+
+    /// The loaded stop of a row nearest before an exact time, over every tile.
+    fn nearest_before(&self, division: u64, time: &Ratio, inclusive: bool) -> Option<StopRef<'_>> {
+        let tick = self
+            .all()
+            .filter_map(|tile| tile.tick_before(division, time, inclusive))
+            .max_by(|left, right| left.time().cmp(right.time()));
+        let span = self
+            .all()
+            .filter_map(|tile| tile.span_before(division, time, inclusive))
+            .max_by(|left, right| left.start.cmp(&right.start));
+        match (tick, span) {
+            (Some(tick), Some(span)) if span.start > *tick.time() => Some(StopRef::Span(span)),
+            (Some(tick), _) => Some(StopRef::Tick(tick)),
+            (None, span) => span.map(StopRef::Span),
+        }
+    }
+
+    /// The neighbouring stop of a row after an exact time (FD N1): strict, or
+    /// with `inclusive` a stop at the time itself counts (a status stop's
+    /// anchor). Ticks and spans of the loaded tiles are merged in time order.
+    /// `range_bars` is the first and last bar of the range. The walk starts at
+    /// the origin's own bar and goes toward the range end: the first bar not
+    /// held for the row, before the stop or, when there is none, before the
+    /// range end, is the answer as `Beyond`. A farther loaded stop is never
+    /// returned past a bar that is not held. When the walk reaches the range
+    /// end with nothing to find the answer is `RangeEnd`.
+    #[must_use]
+    pub fn stop_after(
+        &self,
+        division: u64,
+        time: &Ratio,
+        inclusive: bool,
+        range_bars: (u64, u64),
+    ) -> StopSearch<'_> {
+        let (_, last) = range_bars;
+        let Some(origin) = self.origin_bar(time, range_bars) else {
+            return StopSearch::RangeEnd;
+        };
+        let candidate = self.nearest_after(division, time, inclusive);
+        let until = candidate.as_ref().map_or(last, |stop| stop.bar().min(last));
+        if let Some(wanted_bar) = (origin..=until).find(|&bar| !self.holds(bar, division)) {
+            return StopSearch::Beyond { wanted_bar };
+        }
+        candidate.map_or(StopSearch::RangeEnd, StopSearch::Stop)
+    }
+
+    /// The neighbouring stop of a row before an exact time; the mirror image
+    /// of [`Self::stop_after`] (a span is ordered by its start), walking from
+    /// the origin's own bar toward the range start.
+    #[must_use]
+    pub fn stop_before(
+        &self,
+        division: u64,
+        time: &Ratio,
+        inclusive: bool,
+        range_bars: (u64, u64),
+    ) -> StopSearch<'_> {
+        let (first, _) = range_bars;
+        let Some(origin) = self.origin_bar(time, range_bars) else {
+            return StopSearch::RangeEnd;
+        };
+        let candidate = self.nearest_before(division, time, inclusive);
+        let until = candidate
+            .as_ref()
+            .map_or(first, |stop| stop.bar().max(first));
+        if let Some(wanted_bar) = (until..=origin)
+            .rev()
+            .find(|&bar| !self.holds(bar, division))
+        {
+            return StopSearch::Beyond { wanted_bar };
+        }
+        candidate.map_or(StopSearch::RangeEnd, StopSearch::Stop)
     }
 
     /// The divisions the engine lists for this position, from every tile that

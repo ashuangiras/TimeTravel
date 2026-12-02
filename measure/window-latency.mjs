@@ -49,6 +49,13 @@
 // coarser one; the smallest step seen is printed with the figures. Nothing here is
 // a gate and the script always exits 0 for a missed target. It writes nothing but
 // what it prints (scratch files of the browser go under target/measure-scratch/).
+//
+// Bolt 6 (NFR3.1, NFR4.4): this is also the re-run of U5's windows (b) and (c) and its time to
+// first visible ticks on the U6 build, with the same method. It reads
+// window.__ttInject.count() at the start and the end of every workload (and at the end of the
+// script) and stops with an error unless every reading is zero: it never arms an injection.
+// At the end it prints the figures in the rows of the B5 evidence
+// (docs/checkpoints/b5-u5-viewer-session-and-timeline.md) beside the B5 values.
 
 import { spawnSync } from "node:child_process";
 import { existsSync } from "node:fs";
@@ -70,6 +77,7 @@ import {
   percentile,
   q,
   readMarks,
+  requireNoInjection,
   setField,
   settle,
   treeRss,
@@ -222,7 +230,7 @@ function stageTable(result) {
   return lines.join("\n");
 }
 
-function printWorkload({ title, measured, request, runsText, result, startupMs, browser, step, notes, targetRow }) {
+function printWorkload({ title, measured, request, runsText, result, startupMs, browser, step, notes, targetRow, injection }) {
   const callValues = result.counted.map((run) => run.bridgeCall);
   process.stdout.write(
     `${renderReport({
@@ -245,6 +253,7 @@ function printWorkload({ title, measured, request, runsText, result, startupMs, 
       notes: [
         "p50 and p95 above are the bridge call as one whole (the worker round trip); every stage follows below; the native engine time is a separate baseline and is never subtracted from them",
         "Start-up is the worker startup (tt:worker-created to tt:worker-ready, a cold page load), reported apart from the warm figures",
+        `__ttInject.count() read ${injection[0]} at the start and ${injection[1]} at the end of this workload (zero: the measurement build's injection was neither armed nor fired; this script never arms it)`,
         ...notes,
       ],
     })}\n${stageTable(result)}\n\n`,
@@ -252,6 +261,47 @@ function printWorkload({ title, measured, request, runsText, result, startupMs, 
 }
 
 const nativeNote = (letter) => `native baseline (kept apart): cargo run --release -p timetravel-measure -- --case ${letter} (or run with --native)`;
+
+// ---------------------------------------------------------------------------
+// The U5 re-run beside the B5 baseline (Bolt 6, NFR3.1)
+// ---------------------------------------------------------------------------
+
+/**
+ * The B5 figures of docs/checkpoints/b5-u5-viewer-session-and-timeline.md ("Measured"),
+ * taken at commit b195010 before the review fixes, in headless Chrome. The reviewer did not
+ * reproduce them. They are quoted so this run reads directly beside them; they are not
+ * limits, and nothing here is judged against them.
+ */
+const B5 = {
+  typical: "15.8 / 16.4 ms",
+  full: "9.8 / 10.4 ms",
+  fullBytes: 1554942,
+  first: "18.2 / 19.1 ms",
+  firstBytes: 1531700,
+  ticksP95: "33.1, 50.4, 34.6 ms",
+  startup: "54.4 / 81.6 ms",
+};
+
+function comparisonWithB5(summary, startupList) {
+  const figure = (result, key, percent) => (result ? percentile(result.counted.map((run) => run[key]).filter((value) => typeof value === "number"), percent) : null);
+  const pair = (result, key) => (result ? `${fixed(figure(result, key, 50), 1)} / ${fixed(figure(result, key, 95), 1)} ms` : "not run");
+  const bytes = (result) => (result ? `${result.expected.bytes} bytes` : "not run");
+  const ticks = ["a", "b", "c"].map((name) => (summary[name] ? fixed(figure(summary[name], "toFirstTicks", 95), 1) : "not run")).join(", ");
+  const rows = [
+    ["Typical request (a), worker round trip p50 / p95", B5.typical, pair(summary.a, "bridgeCall")],
+    [`Full-budget window (b), 119 bars, round trip p50 / p95 (B5 ${B5.fullBytes} bytes; this run ${bytes(summary.b)})`, B5.full, pair(summary.b, "bridgeCall")],
+    [`First window of the 1,000-bar view (c), round trip p50 / p95 (B5 ${B5.firstBytes} bytes; this run ${bytes(summary.c)})`, B5.first, pair(summary.c, "bridgeCall")],
+    ["Trigger to first visible ticks p95: typical (a), full-budget (b), 1,000-bar (c)", B5.ticksP95, `${ticks} ms`],
+    [`Worker startup p50 / p95 (${startupList ? `${startupList.length} cold loads` : "not run"})`, B5.startup, startupList ? `${fixed(percentile(startupList, 50), 1)} / ${fixed(percentile(startupList, 95), 1)} ms` : "not run"],
+  ];
+  const counted = ["a", "b", "c"].map((name) => (summary[name] ? `(${name}) ${summary[name].counted.length} counted` : `(${name}) not run`)).join(", ");
+  return [
+    "Beside the B5 baseline (docs/checkpoints/b5-u5-viewer-session-and-timeline.md, section Measured): the U6 build, the same method of this script.",
+    "The B5 figures were taken at commit b195010, before B5's review fixes, in headless Chrome, and the reviewer did not reproduce them; this run is a headless-Chrome measurement the reviewer did not reproduce either. No figure is a gate and none is judged here; the native baselines stay apart and are never subtracted.",
+    `Runs this time: ${counted}.`,
+    ...rows.map(([name, before, now]) => `  ${name}\n      B5: ${before}    this run: ${now}`),
+  ].join("\n");
+}
 
 // ---------------------------------------------------------------------------
 // Worker startup, memory, native baseline
@@ -351,8 +401,13 @@ try {
   process.stdout.write(`Window latency, ${browser}\nClock step ${(step * 1000).toFixed(1)} microseconds. Machine: ${machineText()}\n\n`);
 
   let startupMs = null;
+  let startupList = null;
+  // The figures the B5 evidence reports, kept for the comparison table at the end.
+  const summary = {};
+  const injectionCheck = async (when) => requireNoInjection(page, when);
   if (wants("startup") || wants("a") || wants("b") || wants("c")) {
     const figures = await startupFigures(page, url, options.startupRuns);
+    startupList = figures;
     startupMs = percentile(figures, 50);
     process.stdout.write(
       `Worker startup, apart from the warm figures (tt:worker-created to tt:worker-ready, ${figures.length} cold page loads): p50 ${fixed(percentile(figures, 50), 1)} ms, p95 ${fixed(percentile(figures, 95), 1)} ms, min ${fixed(Math.min(...figures), 1)} ms, max ${fixed(Math.max(...figures), 1)} ms (the module download, the worker script load and WebAssembly instantiation; nothing is cached, the server sends no-cache headers)\n\n`,
@@ -361,6 +416,7 @@ try {
 
   if (wants("a")) {
     await openViewer(page, url);
+    const injectionA = [await injectionCheck("at the start of workload (a)")];
     const result = await workload(page, {
       warmup: options.warmupA,
       runs: options.runsA,
@@ -372,8 +428,11 @@ try {
         await page.click("update-grid-button");
       },
     });
+    injectionA.push(await injectionCheck("at the end of workload (a)"));
+    summary.a = result;
     const p95 = percentile(result.counted.map((run) => run.bridgeCall), 95);
     printWorkload({
+      injection: injectionA,
       title: "(a) the typical request: two bars, rows 2 to 6, 4/4 grouped 1+1+1+1, 120 quarter-note BPM, 48 kHz",
       measured: "the viewer's Update grid for the typical request: the worker round trip, the parse, apply and first draw of its window",
       request: "default settings, Update grid (bars 1 to 2, divisions 2 to 6)",
@@ -390,6 +449,7 @@ try {
   if (wants("b")) {
     await openViewer(page, url);
     await setField(page, "settings-bars-input", "1000");
+    const injectionB = [await injectionCheck("at the start of workload (b)")];
     const result = await workload(page, {
       warmup: options.warmupBC,
       runs: options.runsBC,
@@ -407,7 +467,10 @@ try {
         await page.evaluate(`(() => { window.__ttTriggerAt = performance.now(); window.__ttGridUpdatedAt = null; window.__ttMeasure.setView(${499 * BAR_FRAMES}, ${2 * BAR_FRAMES}); })()`);
       },
     });
+    injectionB.push(await injectionCheck("at the end of workload (b)"));
+    summary.b = result;
     printWorkload({
+      injection: injectionB,
       title: "(b) a full-budget window: rows 2 to 6, 4/4, 48 kHz, a 1,000-bar range, bars 442 to 560 (119 bars, 9,996 estimated positions)",
       measured: "the viewer's window fetch: the worker round trip, the parse, apply and first draw of a full-budget window, triggered by setting the view to bars 500 and 501 with the measurement hook",
       request: "startBar 442, barCount 119, divisions 2 to 6 (the request of measure/case-h-window-119-bars-rows-2-6.json)",
@@ -424,6 +487,7 @@ try {
   if (wants("c")) {
     await openViewer(page, url);
     await setField(page, "settings-bars-input", "1000");
+    const injectionC = [await injectionCheck("at the start of workload (c)")];
     const result = await workload(page, {
       warmup: options.warmupBC,
       runs: options.runsBC,
@@ -435,7 +499,10 @@ try {
         await page.click("update-grid-button");
       },
     });
+    injectionC.push(await injectionCheck("at the end of workload (c)"));
+    summary.c = result;
     printWorkload({
+      injection: injectionC,
       title: "(c) the first window of the 1,000-bar view: the click on Update grid (bars 1 to 119)",
       measured: "the viewer's Update grid for the 1,000-bar range: the worker round trip, the parse, apply and first draw of its first window; every row is a density band at Fit, so no tick is drawn",
       request: "bars to show 1,000, divisions 2 to 6; the window is bars 1 to 119 (the request of measure/case-i-first-window-1000-bar-view.json)",
@@ -461,6 +528,9 @@ try {
   }
 
   if (options.native) process.stdout.write(`${nativeBaseline()}\n\n`);
+  process.stdout.write(`${comparisonWithB5(summary, startupList)}\n\n`);
+  const injectionEnd = await injectionCheck("at the end of the script");
+  process.stdout.write(`__ttInject.count() read ${injectionEnd} on the last page at the end of the script (every workload above read zero at its start and its end).\n`);
   const problems = page.console.filter((entry) => entry.level === "error" || entry.level === "warning");
   if (problems.length > 0) process.stderr.write(`window-latency: the console held ${JSON.stringify(problems)}\n`);
 } finally {

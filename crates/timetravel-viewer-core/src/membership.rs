@@ -39,6 +39,28 @@ pub fn state_from_tile(tile: &Tile, position: &PositionKey, division: u64) -> Me
     }
 }
 
+/// Why a row's membership of the selected position is not known (FD S4, I3).
+/// Read from the read model each time it is needed, never stored.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum UncheckedReason {
+    /// No answer yet; one may still come.
+    NotYetChecked,
+    /// One bar of the row alone is over the request budget: it can never be
+    /// asked about here.
+    TooBigToAsk,
+    /// The check was asked and failed (read from the session's failed keys).
+    CheckFailed,
+}
+
+/// One row the engine's evidence does not cover, with the reason.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct UncheckedRow {
+    /// The division of the row.
+    pub division: u64,
+    /// Why it is unchecked.
+    pub reason: UncheckedReason,
+}
+
 /// The per-row statuses for the selected position (the session's `members`).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Members {

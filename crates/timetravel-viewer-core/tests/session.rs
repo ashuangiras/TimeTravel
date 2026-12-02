@@ -15,8 +15,8 @@ use common::{Setup, frames, window};
 use timetravel_contract::decode_request;
 use timetravel_viewer_core::{
     AddOutcome, Applied, Bridge, BridgeAnswer, Disposition, Effect, Event, Evidence, GridSession,
-    MembershipState, Message, MessageKind, Navigation, Outgoing, Press, ReadModel, RemoveOutcome,
-    RequestKind, SettingsDraft, TickRef, UpdateStart, WindowRequest, pin_request,
+    Hit, MembershipState, Message, MessageKind, Navigation, Outgoing, Press, ReadModel,
+    RemoveOutcome, RequestKind, SettingsDraft, TickRef, UpdateStart, WindowRequest, pin_request,
 };
 
 /// A bridge that gives scripted answers and records every request text.
@@ -675,16 +675,39 @@ fn u5_the_selection_verdict_uses_every_tile_that_holds_the_position() {
         .first()
         .map(|tick| tick.key().clone())
         .expect("the 1/2 tick at frame 12,000");
+    // U6: the click selects the tick; each removal is an event it decides on.
     let mut navigation = Navigation::default();
-    assert!(navigation.click_tick(0, &key, &page.session, &viewport));
+    navigation.click_hit(
+        &Hit::Tick {
+            division: 2,
+            tick: TickRef {
+                coordinate: key,
+                division: 2,
+            },
+        },
+        &page.session,
+        &viewport,
+    );
+    assert!(
+        navigation.selection().is_some(),
+        "the click selected the tick"
+    );
     for _ in 0..5 {
         let first = page.session.rows()[0];
         assert!(matches!(
             page.session.remove_row(first),
             RemoveOutcome::Removed { .. }
         ));
+        let change = navigation.on_event(
+            &Event::RowsRemoved {
+                division: first,
+                remaining: page.session.rows(),
+            },
+            &page.session,
+            &viewport,
+        );
         assert!(
-            !navigation.row_removed(0, &page.session, &viewport),
+            !change.cleared,
             "1/8 reaches frame 12,000 in its own tile: the selection stays"
         );
     }
@@ -1574,4 +1597,75 @@ fn u5_scenarios_12_and_21_evicting_the_tile_that_held_the_selected_tick_changes_
             .any(|line| line.contains("too much is open")),
         "the status says nothing about an eviction: {new_lines:?}"
     );
+}
+
+// ======================================================================================
+// Bolt 6: the two read-only accessors the navigation and the measurement build read
+// (PD "How the injection reaches the lifecycle"; scenarios 14, 52). Written before the
+// behaviour: against the stubs these fail.
+// ======================================================================================
+
+#[test]
+fn u6_a_plain_window_request_is_the_only_one_that_is_plain() {
+    // The planner's window is plain; the pinned selection tile's fetch is also of
+    // kind Window and is not; neither is an Update, a row fetch or a membership
+    // query.
+    let (mut page, live) = window_fetch_live();
+    assert_eq!(live.kind, RequestKind::Window);
+    assert!(live.is_plain_window(), "the planner's window fetch");
+    page.answer(live.id);
+
+    let mut pinned = Page::with_grid("2");
+    pinned.select(2, 12_000);
+    let pin = pinned.pump();
+    assert_eq!(pin[0].kind, RequestKind::Window);
+    assert!(
+        !pin[0].is_plain_window(),
+        "the pin fetch is a Window kind but not plain"
+    );
+
+    let mut update = Page::new();
+    update.session.begin_update(&SettingsDraft::default());
+    let sent = update.pump();
+    assert_eq!(sent[0].kind, RequestKind::Update);
+    assert!(!sent[0].is_plain_window());
+
+    let mut row = Page::with_grid("2");
+    assert_eq!(row.session.add_row("8"), AddOutcome::Added { fetch: true });
+    let fetch = row.pump();
+    assert_eq!(fetch[0].kind, RequestKind::Row);
+    assert!(!fetch[0].is_plain_window());
+
+    let (mut member, _) = selection_decided_by_one_row();
+    let query = member.pump();
+    assert_eq!(query[0].kind, RequestKind::Member);
+    assert!(!query[0].is_plain_window());
+}
+
+#[test]
+fn u6_the_ids_received_and_not_yet_applied_are_readable_between_receipt_and_apply() {
+    let (mut page, live) = window_fetch_live();
+    assert!(
+        page.session.received_unapplied().is_empty(),
+        "in the worker, not received"
+    );
+    let answer = page.real_answer(live.id);
+    let received = page.session.receive(live.id, answer);
+    assert_eq!(received.disposition, Disposition::Live);
+    assert_eq!(page.session.received_unapplied(), [live.id]);
+    // Parsing is a separate task: the answer is still held, so still listed.
+    assert!(page.session.parse(live.id));
+    assert_eq!(page.session.received_unapplied(), [live.id]);
+    assert_eq!(page.session.apply(live.id), Applied::TileStored);
+    assert!(page.session.received_unapplied().is_empty(), "applied");
+}
+
+#[test]
+fn u6_a_superseded_answer_is_never_listed_as_received() {
+    let (mut page, live) = window_fetch_live();
+    page.session.begin_update(&SettingsDraft::default());
+    let answer = page.real_answer(live.id);
+    let received = page.session.receive(live.id, answer);
+    assert_eq!(received.disposition, Disposition::Discarded);
+    assert!(page.session.received_unapplied().is_empty());
 }

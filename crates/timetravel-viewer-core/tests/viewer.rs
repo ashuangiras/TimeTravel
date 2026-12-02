@@ -100,6 +100,44 @@ fn viewer_update_grid_shows_the_two_bar_grid_in_fit_range() {
 }
 
 #[test]
+fn viewer_the_zoom_buttons_keep_the_focused_tick_where_it_is_as_the_plus_and_minus_keys_do() {
+    // The 1/2 tick at 12,000 is focused at Fit (pixel 75 of the track).
+    let mut buttons = opened_with_grid();
+    buttons.focus_gained();
+    press(&mut buttons, &[Key::Right]);
+    let x_before = canvas_point(&buttons, 0, 12_000).0;
+    buttons.zoom_in();
+    assert!(
+        (canvas_point(&buttons, 0, 12_000).0 - x_before).abs() < 1e-9,
+        "the focused tick keeps its pixel under Zoom in"
+    );
+    assert_ne!(
+        buttons.view_snapshot().expect("view").0,
+        Ratio::from_int(0),
+        "the left edge no longer stays fixed"
+    );
+    let mut keys = opened_with_grid();
+    keys.focus_gained();
+    press(&mut keys, &[Key::Right, Key::ZoomIn]);
+    assert_eq!(buttons.view_snapshot(), keys.view_snapshot());
+    buttons.zoom_out();
+    press(&mut keys, &[Key::ZoomOut]);
+    assert_eq!(buttons.view_snapshot(), keys.view_snapshot());
+    assert!((canvas_point(&buttons, 0, 12_000).0 - x_before).abs() < 1e-9);
+}
+
+#[test]
+fn viewer_the_zoom_buttons_with_nothing_focused_keep_the_left_edge_so_the_q9_walk_reaches_the_first_beat()
+ {
+    let mut viewer = opened_with_grid();
+    viewer.zoom_in();
+    assert_eq!(
+        viewer.view_snapshot(),
+        Some((Ratio::from_int(0), Ratio::from_int(96_000)))
+    );
+}
+
+#[test]
 fn viewer_zoom_before_there_is_a_grid_does_nothing() {
     let mut viewer = ViewerState::new();
     viewer.zoom_in();
@@ -406,4 +444,63 @@ fn viewer_a_trapped_bridge_keeps_the_grid_and_selection_and_latches_until_reload
     );
     click(&mut viewer, 3, 4_800);
     assert_eq!(frame_selected(&viewer).as_deref(), Some("4,800"));
+}
+
+// ---- Bolt 6, Step 5: the row label's description (FD F1) ---------------------------------
+// Written before the behaviour: against the stub these fail.
+
+const NO_TICK_IN_VIEW: &str =
+    "No tick of this row is in view. Press Left or Right to move along the row.";
+
+#[test]
+fn row_labels_a_loaded_row_with_no_tick_in_view_says_how_to_move_along_it() {
+    // The default grid, the view [1,000, 1,164) (scenario 43): every bar in view is
+    // loaded and shows ticks, but no tick of any row lies in view. The description
+    // is the row's current words, on screen and to a screen reader.
+    let mut viewer = opened_with_grid();
+    assert!(viewer.set_view(Ratio::from_int(1_000), Ratio::from_int(164)));
+    let labels = viewer.row_labels();
+    assert_eq!(labels.len(), 5);
+    for label in &labels {
+        assert_eq!(label.description, NO_TICK_IN_VIEW, "{}", label.text);
+        assert!(
+            !label.description.contains(['<', '>', '&', '`']),
+            "plain text"
+        );
+    }
+}
+
+#[test]
+fn row_labels_a_row_with_a_tick_in_view_keeps_an_empty_description() {
+    // At Fit every row shows its ticks; at [0, 24,000) the 1/2 row has the ticks at
+    // 0 and 12,000 in view, so it has no description either.
+    let mut viewer = opened_with_grid();
+    assert!(
+        viewer
+            .row_labels()
+            .iter()
+            .all(|label| label.description.is_empty())
+    );
+    assert!(viewer.set_view(Ratio::from_int(0), Ratio::from_int(24_000)));
+    assert!(
+        viewer
+            .row_labels()
+            .iter()
+            .all(|label| label.description.is_empty())
+    );
+}
+
+#[test]
+fn row_labels_the_no_tick_sentence_is_only_for_rows_that_show_ticks_in_every_bar() {
+    // A dense row keeps U5's words and does not gain the sentence.
+    let mut viewer = opened_with_grid();
+    viewer.settings.bars_to_show = "1000".to_owned();
+    viewer.submit(&mut RealBridge).expect("sent");
+    let labels = viewer.row_labels();
+    assert!(
+        labels
+            .iter()
+            .all(|label| label.description == "zoom in to see ticks"),
+        "{labels:?}"
+    );
 }

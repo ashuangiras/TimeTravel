@@ -10,6 +10,12 @@
 //! latches the bridge), **parsed** and **applied**, each started by its own
 //! `setTimeout(0)` so that a frame can run between them and none waits behind
 //! another.
+//!
+//! The frame's order (FD N3, N7): the width, the planner and the request it
+//! wants sent, `retry_pending` for a move that waits (always after the planner,
+//! so a press survives each stage of a load: planned, queued, running, received
+//! and not yet applied), `refresh_selection`, the queued blocked-move line as
+//! the last refresh of the board, and one draw.
 
 use std::cell::Cell;
 use std::time::Duration;
@@ -18,14 +24,54 @@ use leptos::html;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use timetravel_viewer_core::{
-    BridgeAnswer, Disposition, Outgoing, ViewerState, sanitize_track_width,
+    BridgeAnswer, Disposition, Outgoing, RetryOutcome, ViewerState, sanitize_track_width,
 };
 
 use crate::{bridge, draw};
 
+/// The page's call to the worker for one request. The shipped build calls the
+/// bridge with the request's text; the measurement build goes through the test
+/// injection, which acts only on an armed plain window request.
+#[cfg(not(feature = "measure"))]
+async fn call_worker(outgoing: &Outgoing) -> BridgeAnswer {
+    bridge::call_bridge(&outgoing.text).await
+}
+
+#[cfg(feature = "measure")]
+async fn call_worker(outgoing: &Outgoing) -> BridgeAnswer {
+    crate::inject::call(outgoing).await
+}
+
+/// How long the apply task of an answer waits after the parse task: nothing in
+/// the shipped build, a held apply in the measurement build.
+#[cfg(not(feature = "measure"))]
+const fn apply_wait(_id: u64) -> Duration {
+    Duration::ZERO
+}
+
+#[cfg(feature = "measure")]
+fn apply_wait(id: u64) -> Duration {
+    crate::inject::apply_wait(id)
+}
+
+/// The hover preview as the page shows it (FD H2, I4): the text and the
+/// pointer's place on the canvas in CSS pixels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HoverPreview {
+    /// The preview's words (a tick or a span, never anything else).
+    pub text: String,
+    /// The pointer's x on the canvas.
+    pub x: i32,
+    /// The pointer's y on the canvas.
+    pub y: i32,
+}
+
 /// What the scheduler remembers between frames.
 #[derive(Default)]
 struct Flags {
+    /// The pointer moved with no button down: the place it was last seen, asked
+    /// of the hit test once at the next frame (FD H2).
+    hover: Cell<Option<(i32, i32)>>,
     /// Something that is drawn has changed since the last draw.
     draw: Cell<bool>,
     /// The view has changed since the planner last ran.
@@ -34,6 +80,10 @@ struct Flags {
     frame: Cell<bool>,
     /// The canvas's width may have changed (a resize or the first layout).
     width: Cell<bool>,
+    /// An answer was received or applied since the last frame (applied, failed,
+    /// discarded, stale or trapped): a pending move is retried and the
+    /// selection is decided again (FD N3, S3).
+    retry: Cell<bool>,
 }
 
 /// The scheduler of one page. It is `Copy`: it holds handles only.
@@ -42,6 +92,7 @@ pub struct Scheduler {
     state: RwSignal<ViewerState>,
     canvas: NodeRef<html::Canvas>,
     flags: StoredValue<Flags, LocalStorage>,
+    hover: RwSignal<Option<HoverPreview>>,
 }
 
 impl Scheduler {
@@ -51,6 +102,48 @@ impl Scheduler {
             state,
             canvas,
             flags: StoredValue::new_local(Flags::default()),
+            hover: RwSignal::new(None),
+        }
+    }
+
+    /// The hover preview the page shows, if any. It lives apart from the
+    /// viewer's state, so showing or hiding it never redraws the timeline.
+    pub fn hover(self) -> RwSignal<Option<HoverPreview>> {
+        self.hover
+    }
+
+    /// The pointer moved over the canvas with no button down: the hit test is
+    /// asked once at the next animation frame, however many moves came (FD H2).
+    pub fn request_hover(self, x: i32, y: i32) {
+        self.flags.with_value(|flags| flags.hover.set(Some((x, y))));
+        self.ensure_frame();
+    }
+
+    /// The preview goes away (FD H2): the pointer left or pressed, or a key, a
+    /// wheel turn or a scroll came. Changes neither focus nor selection.
+    pub fn clear_hover(self) {
+        self.flags.with_value(|flags| flags.hover.set(None));
+        if self.hover.with_untracked(Option::is_some) {
+            self.hover.set(None);
+        }
+        self.state.update_untracked(|view| view.set_hover(None));
+    }
+
+    /// Asks the hit test about the place the pointer last was and shows the
+    /// words of a tick or a span there; any other hit shows nothing. The
+    /// viewer's state is not notified: nothing on the canvas changes.
+    fn show_hover(self, x: i32, y: i32) {
+        let text = self
+            .state
+            .try_update_untracked(|view| {
+                let hit = view.hit_at(f64::from(x), f64::from(y));
+                view.set_hover(Some(hit));
+                view.hover_text()
+            })
+            .flatten();
+        let next = text.map(|text| HoverPreview { text, x, y });
+        if self.hover.with_untracked(|shown| *shown != next) {
+            self.hover.set(next);
         }
     }
 
@@ -68,6 +161,14 @@ impl Scheduler {
         self.request_draw();
     }
 
+    /// An answer came back or was applied (or failed): at the next animation
+    /// frame a pending move is retried, after the planner, and the selection is
+    /// decided again (FD N3, S3).
+    fn request_retry(self) {
+        self.flags.with_value(|flags| flags.retry.set(true));
+        self.ensure_frame();
+    }
+
     fn ensure_frame(self) {
         let first = self.flags.with_value(|flags| !flags.frame.replace(true));
         if first {
@@ -75,28 +176,101 @@ impl Scheduler {
         }
     }
 
-    /// The animation frame: the planner once if the view changed, the request
-    /// it wants sent if the worker is free, then one draw if anything changed.
+    /// The animation frame (FD N3, N7; PD5), in this order: the width, the
+    /// planner and the request it wants sent, `retry_pending` (after the planner,
+    /// never before), `refresh_selection`, the queued blocked-move line as the
+    /// **last** refresh of the board, and one draw if anything changed.
     fn frame(self) {
-        let (mut plan, mut draw, width) = self.flags.with_value(|flags| {
+        let (mut plan, mut draw, width, answered) = self.flags.with_value(|flags| {
             flags.frame.set(false);
             (
                 flags.plan.replace(false),
                 flags.draw.replace(false),
                 flags.width.replace(false),
+                flags.retry.replace(false),
             )
         });
         if width && self.sync_width() {
             plan = true;
             draw = true;
         }
+        // The planner runs before every retry (FD N3), so an answer that comes
+        // while a move waits asks for the planner too.
+        if answered && self.move_pending() {
+            plan = true;
+        }
         if plan {
             self.state.update(ViewerState::view_changed);
             self.pump();
         }
+        if plan || answered {
+            draw |= self.retry_move();
+        }
+        if answered {
+            self.state.update(ViewerState::refresh_selection);
+            draw = true;
+        }
+        draw |= self.queued_line();
+        // The hover preview: one hit test per frame, with the view as it is now
+        // (FD H2). It draws nothing.
+        if let Some((x, y)) = self.flags.with_value(|flags| flags.hover.take()) {
+            self.show_hover(x, y);
+        }
         if draw {
             self.draw_now();
         }
+    }
+
+    /// Whether a move waits for a load.
+    fn move_pending(self) -> bool {
+        self.state
+            .with_untracked(|view| view.navigation().pending().is_some())
+    }
+
+    /// Retries the pending move, if there is one; every call ends in one
+    /// outcome (FD N3). Returns whether this frame must draw. `Completed`,
+    /// `Dropped` and `Exited` change what is shown, so they draw in this same
+    /// frame; `Advanced` re-targeted the move and revealed a nearer edge, so the
+    /// planner looks again at the next frame; `Waiting` changes nothing.
+    fn retry_move(self) -> bool {
+        if !self.move_pending() {
+            return false;
+        }
+        let outcome = self.state.try_update(ViewerState::retry_pending).flatten();
+        match outcome {
+            Some(RetryOutcome::Completed) => {
+                #[cfg(feature = "measure")]
+                crate::measure::move_completed();
+                // The completed move revealed its stop: what the planner wants
+                // may have changed, and it was told inside the viewer.
+                self.pump();
+                true
+            }
+            Some(RetryOutcome::Dropped | RetryOutcome::Exited) => true,
+            Some(RetryOutcome::Advanced) => {
+                #[cfg(feature = "measure")]
+                crate::measure::move_advanced();
+                self.pump();
+                self.flags.with_value(|flags| flags.plan.set(true));
+                self.ensure_frame();
+                true
+            }
+            Some(RetryOutcome::Waiting) | None => false,
+        }
+    }
+
+    /// Appends the queued blocked-move line to the message list, as the last
+    /// refresh of this frame's board (FD N7). Done without notifying the page
+    /// unless a line was added, so a frame with nothing queued changes nothing.
+    fn queued_line(self) -> bool {
+        let added = self
+            .state
+            .try_update_untracked(ViewerState::append_blocked_line)
+            .unwrap_or(false);
+        if added {
+            self.state.notify();
+        }
+        added
     }
 
     /// The canvas's width changed (a resize, or the first layout): the track
@@ -153,7 +327,7 @@ impl Scheduler {
         #[cfg(feature = "measure")]
         crate::measure::sent(outgoing.id, outgoing.kind);
         spawn_local(async move {
-            let answer = bridge::call_bridge(&outgoing.text).await;
+            let answer = call_worker(&outgoing).await;
             self.received(outgoing.id, answer);
         });
     }
@@ -176,6 +350,7 @@ impl Scheduler {
             bridge::log_bridge_failure(detail);
         }
         self.request_draw();
+        self.request_retry();
         self.pump();
         if received.disposition == Disposition::Live {
             set_timeout(move || self.parsed(id), Duration::ZERO);
@@ -196,13 +371,15 @@ impl Scheduler {
             self.state
                 .with_untracked(|view| view.session().parsed_positions(id)),
         );
-        set_timeout(move || self.applied(id), Duration::ZERO);
+        set_timeout(move || self.applied(id), apply_wait(id));
     }
 
     /// Task 3, apply: the staleness rules are checked again, the result is
     /// stored, the planner has run inside the session, and a draw follows at the
     /// next frame.
     fn applied(self, id: u64) {
+        #[cfg(feature = "measure")]
+        crate::inject::applying(id);
         self.state.update(|view| {
             view.answer_applied(id);
         });
@@ -210,6 +387,7 @@ impl Scheduler {
         self.state
             .with_untracked(|view| crate::measure::applied(id, view));
         self.request_draw();
+        self.request_retry();
         self.pump();
     }
 }

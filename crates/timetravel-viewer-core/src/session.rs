@@ -24,16 +24,18 @@ use timetravel_contract::{
 use crate::bridge_gate::{BridgeGate, RequestKind};
 use crate::estimate::range_extent;
 use crate::grid::{DisplayedGrid, PositionKey, Tick};
-use crate::membership::{Members, MembershipState};
-use crate::message::{LATCHED_ENGINE_FAILURE, Message};
+use crate::membership::{Members, MembershipState, UncheckedReason};
+use crate::message::{LATCHED_ENGINE_FAILURE, Message, texts};
 use crate::planner::{
-    Action, FetchKind, Plan, PlanInput, RequestMemory, RowPlan, WindowRequest, first_window,
-    member_request, pin_request, plan as plan_view,
+    Action, FetchKind, Plan, PlanInput, RequestMemory, RowPlan, RowSegment, RowState,
+    WindowRequest, first_window, member_request, pin_request, plan as plan_view,
 };
 use crate::ratio::Ratio;
 use crate::rows::{AddRefusal, RowList};
 use crate::settings::SettingsDraft;
-use crate::tiles::{Neighbour, TickRef, Tile, TileStore, UnavailableGroup};
+use crate::tiles::{
+    Neighbour, StopSearch, TickRef, Tile, TileStore, UnavailableGroup, UnavailableSpan,
+};
 use crate::viewport::Viewport;
 
 /// The track width, in CSS pixels, until the page reports the canvas's own.
@@ -158,6 +160,17 @@ pub struct Outgoing {
     pub text: String,
     /// What the answer is for, and the state it was sent under (W6).
     meta: Meta,
+}
+
+impl Outgoing {
+    /// Whether this is a plain window request: kind `Window` and not the pinned
+    /// selection tile's fetch, which is also of kind `Window` (FD N7; PD "How
+    /// the injection reaches the lifecycle"). A boolean, so no private type is
+    /// exposed.
+    #[must_use]
+    pub const fn is_plain_window(&self) -> bool {
+        matches!(self.meta.purpose, Purpose::Window { .. })
+    }
 }
 
 /// A live answer between receipt and apply: the bridge's answer as it came, or
@@ -340,6 +353,30 @@ pub trait ReadModel {
     fn range(&self) -> Option<(Ratio, Ratio)>;
     /// The exact bar length `L`, from a loaded tile.
     fn frames_per_bar(&self) -> Option<Ratio>;
+    /// The neighbouring stop of a row after an exact time (FD N1): strict for a
+    /// tick or span origin, `inclusive` for a status stop's anchor. One of
+    /// `Stop`, `Beyond { wanted_bar }`, `Blocked` and `RangeEnd`.
+    fn stop_after(&self, division: u64, time: &Ratio, inclusive: bool) -> StopSearch<'_>;
+    /// The neighbouring stop of a row before an exact time; the mirror image.
+    fn stop_before(&self, division: u64, time: &Ratio, inclusive: bool) -> StopSearch<'_>;
+    /// The loaded unavailable spans of a row that intersect `[from, to)`,
+    /// ascending, each with its bar, group, start, end and exact step.
+    fn spans_between(&self, division: u64, from: &Ratio, to: &Ratio) -> Vec<UnavailableSpan>;
+    /// The words of a row's state: with `Some(bar)` the segment of that bar
+    /// (none when the bar shows ticks or is not in the plan); with `None` the
+    /// row-level text of FD F1.
+    fn status_text(&self, division: u64, bar: Option<u64>) -> Option<String>;
+    /// Why a row's membership of a position is not known.
+    fn unchecked_reason(&self, position: &PositionKey, division: u64) -> UncheckedReason;
+    /// The current row-set number.
+    fn rowset(&self) -> u64;
+    /// The window-failure counter's value (FD N7).
+    fn failure_serial(&self) -> u64;
+    /// The greatest serial among window failures covering the bar for the row.
+    fn failure_covering(&self, division: u64, bar: u64) -> Option<u64>;
+    /// Whether a load that stores tiles and covers the bar for the row is
+    /// wanted, waiting, in flight or received and not yet applied (FD N3).
+    fn load_outstanding(&self, division: u64, bar: u64) -> bool;
 }
 
 /// The grid session: numbering, the displayed grid, the status line and the
@@ -1069,7 +1106,9 @@ impl GridSession {
                 self.apply_update_failure(error)
             }
             Purpose::Window { window } => {
-                self.memory.mark_failed(window.clone());
+                // Only a window failure raises the alert, so only a window
+                // failure takes a serial (FD N7).
+                self.memory.mark_window_failed(window.clone());
                 self.say(Message::ticks_not_loaded());
                 self.say_failure(error);
                 Applied::FetchFailed
@@ -1179,6 +1218,14 @@ impl GridSession {
     #[must_use]
     pub const fn gate(&self) -> &BridgeGate<Outgoing> {
         &self.gate
+    }
+
+    /// The ids of the live answers received and not yet applied, ascending: the
+    /// stage between the worker's answer and the apply task (PD4). Read only;
+    /// the gate gives the other stages (`in_worker`, `waiting_kind`).
+    #[must_use]
+    pub fn received_unapplied(&self) -> Vec<u64> {
+        self.received.keys().copied().collect()
     }
 
     /// The planner's plan for the given rows and memory, or `None` before the
@@ -1394,6 +1441,194 @@ impl ReadModel for GridSession {
 
     fn frames_per_bar(&self) -> Option<Ratio> {
         self.tiles.bar_length()
+    }
+
+    // ---- U6 additions (FD N1, N3, N7, F1, S4; LC50): read only over the tiles
+    // and the live plan, with the window-failure map the one new piece of state.
+
+    fn stop_after(&self, division: u64, time: &Ratio, inclusive: bool) -> StopSearch<'_> {
+        self.search(division, time, inclusive, true)
+    }
+
+    fn stop_before(&self, division: u64, time: &Ratio, inclusive: bool) -> StopSearch<'_> {
+        self.search(division, time, inclusive, false)
+    }
+
+    fn spans_between(&self, division: u64, from: &Ratio, to: &Ratio) -> Vec<UnavailableSpan> {
+        self.tiles.unavailable_spans(division, from, to)
+    }
+
+    fn status_text(&self, division: u64, bar: Option<u64>) -> Option<String> {
+        let plan = self.plan();
+        let row = plan.row(division)?;
+        if let Some(bar) = bar {
+            return segment_text(&segment_of(row, bar)?.state);
+        }
+        // The row-level text: the first segment that is not `Ticks`, else, when
+        // no tick or span of the row lies in view, the new sentence.
+        if let Some(text) = row
+            .segments
+            .iter()
+            .find_map(|segment| segment_text(&segment.state))
+        {
+            return Some(text);
+        }
+        let view = self.viewport.as_ref()?;
+        let far = view.origin().checked_add(view.visible_span())?;
+        let in_view = !self
+            .tiles
+            .visible_ticks(division, view.origin(), &far)
+            .is_empty()
+            || !self
+                .tiles
+                .unavailable_spans(division, view.origin(), &far)
+                .is_empty();
+        (!in_view).then(texts::no_tick_in_view)
+    }
+
+    fn unchecked_reason(&self, position: &PositionKey, division: u64) -> UncheckedReason {
+        let Some(groups) = self.groups() else {
+            return UncheckedReason::NotYetChecked;
+        };
+        match member_request(groups, position.bar(), division) {
+            None => UncheckedReason::TooBigToAsk,
+            Some(query) if self.memory.is_failed(&query) => UncheckedReason::CheckFailed,
+            Some(_) => UncheckedReason::NotYetChecked,
+        }
+    }
+
+    fn rowset(&self) -> u64 {
+        self.rows.rowset()
+    }
+
+    fn failure_serial(&self) -> u64 {
+        self.memory.failure_serial()
+    }
+
+    fn failure_covering(&self, division: u64, bar: u64) -> Option<u64> {
+        self.memory.failure_covering(division, bar)
+    }
+
+    fn load_outstanding(&self, division: u64, bar: u64) -> bool {
+        if self.latched.is_some() || self.tiles.holds(bar, division) {
+            return false;
+        }
+        let covers = |window: &WindowRequest| {
+            window.bar_count > 0
+                && window.first_bar <= bar
+                && bar <= window.last_bar()
+                && window.divisions.contains(&division)
+        };
+        // A request that stores tiles (a window or a row fetch, not the pinned
+        // tile or a membership query) and whose answer is still wanted.
+        let stores = |meta: &Meta| match &meta.purpose {
+            Purpose::Window { window } | Purpose::Row { window } => {
+                covers(window) && self.is_current(meta)
+            }
+            _ => false,
+        };
+        // Received and not yet applied.
+        if self.received.values().any(|(meta, _)| stores(meta)) {
+            return true;
+        }
+        // Running, and not superseded.
+        if let Some(running) = self.gate.in_worker()
+            && !running.superseded
+            && self.inflight.get(&running.id).is_some_and(stores)
+        {
+            return true;
+        }
+        // Queued in the waiting slot.
+        if self
+            .gate
+            .waiting()
+            .is_some_and(|queued| stores(&queued.meta))
+        {
+            return true;
+        }
+        // Planned: the live plan wants it, and the planner will queue it (it
+        // does nothing while an update is pending).
+        if self.update_pending() {
+            return false;
+        }
+        match self.plan().action {
+            Action::Fetch { kind, request } => {
+                covers(&request)
+                    && !(kind == FetchKind::Window
+                        && self.pin.is_some()
+                        && self.pin_window().as_ref() == Some(&request))
+            }
+            Action::Reuse => false,
+        }
+    }
+}
+
+/// The words of a segment's state; none for `Ticks`.
+fn segment_text(state: &RowState) -> Option<String> {
+    match state {
+        RowState::Ticks => None,
+        RowState::Dense => Some(texts::dense()),
+        RowState::Waiting => Some(texts::waiting()),
+        RowState::LoadFailed => Some(texts::load_failed()),
+        RowState::OverBudget { text, .. } => Some(text.clone()),
+    }
+}
+
+/// The segment of a row's plan that holds a bar.
+fn segment_of(row: &RowPlan, bar: u64) -> Option<&RowSegment> {
+    row.segments
+        .iter()
+        .find(|segment| segment.first_bar <= bar && bar <= segment.last_bar)
+}
+
+impl GridSession {
+    /// The neighbouring stop of a row, with `Blocked` decided from the live
+    /// plan (FD N1): the row is `Dense` in view (the blocking bar is the
+    /// origin's own), or the segment of the `wanted_bar` is `Dense`,
+    /// `LoadFailed` or `OverBudget`. A `Waiting` bar, or one outside the plan,
+    /// stays `Beyond`.
+    fn search(
+        &self,
+        division: u64,
+        time: &Ratio,
+        inclusive: bool,
+        forward: bool,
+    ) -> StopSearch<'_> {
+        let Some((first, count)) = self.range_bars() else {
+            return StopSearch::RangeEnd;
+        };
+        let range = (first, first.saturating_add(count.saturating_sub(1)));
+        let plan = self.plan();
+        let row = plan.row(division);
+        let dense = row.is_some_and(|row| {
+            row.segments
+                .iter()
+                .any(|segment| segment.state == RowState::Dense)
+        });
+        if dense && let Some(bar) = self.tiles.origin_bar(time, range) {
+            return StopSearch::Blocked { bar };
+        }
+        let found = if forward {
+            self.tiles.stop_after(division, time, inclusive, range)
+        } else {
+            self.tiles.stop_before(division, time, inclusive, range)
+        };
+        let StopSearch::Beyond { wanted_bar } = found else {
+            return found;
+        };
+        let blocks = row
+            .and_then(|row| segment_of(row, wanted_bar))
+            .is_some_and(|segment| {
+                matches!(
+                    segment.state,
+                    RowState::Dense | RowState::LoadFailed | RowState::OverBudget { .. }
+                )
+            });
+        if blocks {
+            StopSearch::Blocked { bar: wanted_bar }
+        } else {
+            found
+        }
     }
 }
 

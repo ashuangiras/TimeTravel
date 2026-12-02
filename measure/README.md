@@ -71,7 +71,7 @@ Next to each report it prints the whole-browser memory: the resident set size of
 
 ## 3. Window latency and the frame rate (the viewer's measurement build)
 
-Both scripts use the **measurement build** of the viewer: built from its own page, `crates/timetravel-viewer/index-measure.html`, which loads the measurement shim and worker (`bridge-loader-measure.js`, `bridge-worker-measure.js`) and the viewer built with `--features measure`. That build writes the ten `tt:` performance marks, has the hook `window.__ttMeasure` (`setView`, `view`, `memory`) and the draw count `data-draw-count`; the shipped viewer has none of them (`scripts/check.sh` proves it). `bash scripts/check.sh` builds both; to build only the measurement build:
+Both scripts use the **measurement build** of the viewer: built from its own page, `crates/timetravel-viewer/index-measure.html`, which loads the measurement shim and worker (`bridge-loader-measure.js`, `bridge-worker-measure.js`) and the viewer built with `--features measure`. That build writes the ten `tt:` performance marks of Bolt 5 and, from Bolt 6, six more (`tt:key-down`, `tt:move-started`, `tt:move-completed`, `tt:focus-frame`, `tt:inject-held`, `tt:inject-released`), has the hook `window.__ttMeasure` (`setView`, `view`, `memory` and, from Bolt 6, `gate`), the one-shot test injection `window.__ttInject` (section 5a) and the draw count `data-draw-count`; the shipped viewer has none of them (`scripts/check.sh` proves it). `bash scripts/check.sh` builds both; to build only the measurement build:
 
 ```bash
 trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html
@@ -118,6 +118,69 @@ It prints one PASS, FAIL or SKIP line per check with the method and what was see
 
 The checks of Step 20 (X1 to X6) are the correctness evidence of the monitoring design: network and storage on the page **and** the worker (`cdp.mjs` auto-attaches to the page's dedicated workers), the console on both, announcements and structure, **a real WebAssembly trap inside the real module worker** (X4: the server's `override` hook serves a test-only replacement of `bridge/timetravel_bridge.js`, with a JavaScript content type, whose `handleRequest` runs a hand-assembled `unreachable` module for tempo 77 and the real engine for everything else), a worker **start failure** (X5: the server answers 500 for the `.wasm` file), and the marks and the memory read of the measurement build (X6).
 
+## 5. Keyboard checks and measurements (U6)
+
+Bolt 6 adds the keyboard: the key table, the pending move, the reveal and the focus line. Its browser evidence comes in **two kinds of invocation that are never mixed**, both on the builds `bash scripts/check.sh` leaves in `dist/` (run it first, or build the two variants as in sections 3 and 4). Every script starts its own server on 127.0.0.1 and drives headless Chrome with real key events; none is part of `scripts/check.sh`.
+
+### 5a. Correctness runs (injection allowed): `browser-checks.mjs`
+
+```bash
+node measure/browser-checks.mjs                          # every check: keys, the focus line, announcement counts, scenario 36 on shipped controls, hover, the injection scenarios IJ1 to IJ9, network, storage, console
+node measure/browser-checks.mjs --only IJ1,IJ2,IJ3       # some checks (see the ids printed in the report)
+```
+
+The measurement build's `window.__ttInject` (`delayWindows`, `holdApplied`, `failNextWindow`, `clear`, `count`) is armed **only here**: it holds or fails the next plain window request so the pending move can be seen in its stages, and the checks read the held request **by its id** from the marks (`tt:inject-held`, `tt:response-received`) and `window.__ttMeasure.gate()` (`inFlight`, `waiting`, `receivedUnapplied`). The report ends with the injection scenario report: which stage each delay reached (running, queued, received but not applied) and which scenarios ran only as logic tests (17, 18, 19h and any the injection cannot reach). The Chrome version and run mode are recorded.
+
+The keyboard checks, by id (the full list with the scenario numbers is at the top of `browser-checks.mjs`). Checks marked *shipped* use the shipped build and no hook; the others read the view and marks from the measurement build (read only):
+
+| Ids | What they check |
+|-----|-----------------|
+| KB1, KB1b, KB2, KB3 | The exact key table with and without Shift, Ctrl, Meta and Alt (the page stops the default action only for a handled key); a held key is a new press each time and a composing key is not handled; keys typed in the Tempo and Add fields change nothing; the skip link and the first landing |
+| KB4, KB5, KB6 | The focus line once per landing (scenarios 1 to 4 and the Q9 path); a blocked move says why once (19a, 19f, 19g, 47); the unverified lines and the one announcement (26) |
+| SP1 (*shipped*), SP1b, SP2 (*shipped*), SP2b | The two-span walkthrough on shipped controls (four real `+` presses to 164.0625 frames, then Down five times, Right, Right, Left, Left; scenarios 36, 37); the same keys with the views read and compared with the exact arithmetic; a row with no tick in view and its status stop (43, 46) |
+| VK1, CL1, CL2 (*shipped*), SE1 (*shipped*), SE3 (*shipped*), SE2, SE2b | `+`, `=`, `-`, `0`, the keypad keys, Shift+arrows, Home and End (scenarios 7 to 12); keyboard entry reveals and pointer entry does not (33, 33b, 33d); a click on a span (40); the three selection outcomes after a removal (23, 24); focus and selection through an update (30 to 32); "Not checked yet" and "The check failed for" with U5's stubs (25, 27) |
+| PR1, ZB1 | Repairs after the first Bolt checkpoint: a press that ends without a pointer up (blur) leaves no stale pointer-entry flag, so the next Tab into the canvas reveals an off-screen stored focus (FD F5, F6); the Zoom in and Zoom out buttons keep the focused tick at the same pixel of the track as `+` and `-` do, and with nothing focused keep the left edge (FD Z1, AC7.3.2) |
+| HV1 (*shipped*), PM1, PM2, PM3 | The hover preview, hidden from assistive technology and removed by a key, a wheel turn, leave and a press (39); a pending move that waits and completes, and the cancelling actions (13 to 16, 20, 44), and a refused window (19, 19g), with U5's check stubs, the running stage only |
+| IJ1 to IJ9 | The injection (`delayWindows`, `holdApplied`, `failNextWindow`) by the held request id: the running, queued and received-but-unapplied stages, the nine cancelling actions at each, the refused window and its single alert, an older failure, plain-window eligibility, a status stop at the window edge and in an unheld bar, the range edge (scenarios 13, 14, 15, 16, 19, 19g, 19h(c), 20, 44, 48 to 52) |
+
+### 5b. Performance runs (a fresh page per run; injection never armed): three scripts
+
+A performance script **never arms an injection**: it reads `window.__ttInject.count()` right after its page is ready and again at the end of the run, and fails (exit code 1, a message on standard error) unless both readings are zero. Every figure is a **headless-Chrome measurement the reviewer did not reproduce**; the native baselines (below) are kept apart and are never subtracted from a browser figure; no target is asserted, the scripts print figures.
+
+```bash
+# Keyboard latency (NFR3.2 and NFR3.3). Loaded-data actions: tt:key-down to tt:focus-frame, p50 and p95 with the run counts.
+# A key press that waits for a window: five phases A to E from the marks of one run, re-targets and exits listed apart.
+node measure/keyboard-latency.mjs                        # the full counts: 40 presses of the rarest action of each class over 2 fresh pages, 50 waiting runs after 5, each on a fresh page
+node measure/keyboard-latency.mjs --quick                # a few of each, to prove the script works
+node measure/keyboard-latency.mjs --only loaded          # the actions on loaded data only
+node measure/keyboard-latency.mjs --only waiting         # the press that waits for a window only
+node measure/keyboard-latency.mjs --only lr,cross,rows,enter,zoom,shift,homeend   # some loaded classes
+#   options: --samples N --pages N --warmup N --waiting-runs N --waiting-warmup N --exit-wait MS --dist dist/viewer-measure
+
+# Workloads 5 and 6 (NFR4.1 to NFR4.3): active-interaction frame p50 and p95, frames over 16.7 ms, the repeat cadence and the idle window waits apart.
+node measure/frame-rate.mjs --workloads 5,6              # three runs of at least 600 frames each, each run on a fresh page
+node measure/frame-rate.mjs --workloads 5,6 --rounds 1 --min-frames 120   # a short run, to prove the script works
+# U5's four workloads, re-run on the U6 build beside the B5 baseline (the same command as in section 3b; the default is 1, 2, 3, 4a, 4b)
+node measure/frame-rate.mjs
+
+# U5's windows (b) and (c), time to first visible ticks and worker startup, re-run on the U6 build; it ends with a table in the rows of
+# docs/checkpoints/b5-u5-viewer-session-and-timeline.md with the B5 values beside this run's
+node measure/window-latency.mjs                          # the full counts (add --native for the native baseline, kept apart)
+node measure/window-latency.mjs --quick                  # a few runs of each, to prove the script works
+```
+
+**Keyboard latency, how a figure is read.** A *fresh page* is a new document load of the viewer in the same headless Chrome process (new JavaScript, new viewer state, a new module worker). On loaded data every press waits until the request gate is idle and two animation frames have passed, then a random 0 to 17 ms, so the key reaches the page at a random phase of the display frame. The figure is `tt:focus-frame` minus `tt:key-down` of the same press (the browser's own key dispatch before the page's handler is not in it); frames between them are counted from the page's animation-frame timestamps; a press that changes nothing is listed as a no-op, one that unexpectedly waited as waited. The press that waits sets up a 1,000-bar range with the first window (bars 1 to 119) loaded, the focus on the last 1/2 tick of bar 119 by the keyboard, and presses Right once per fresh page. The phases are A `tt:key-down` to `tt:move-started`, B `tt:move-started` to `tt:request-wanted`, C `tt:request-wanted` to `tt:applied` (with C1 wanted to sent, C2 the worker round trip, C3 parse, C4 apply), D `tt:applied` to `tt:move-completed`, E `tt:move-completed` to `tt:focus-frame`; the key handler's own `pump()` follows `tt:move-started`, so B is close to zero for a waiting arrow and the planner's work shows in A; the script reports A, B and A+B (before the response) and the total including the wait. On this page a window is 119 bars wide, so one Right press needs one window and a re-target is not expected; re-targeted runs and exits, if any, are listed apart.
+
+**Workloads 5 and 6.** Workload 5 holds Right (60 key downs at a 33 ms cadence, the 21st crosses the first window boundary), then Left (60, the return), resetting the cache with Update grid before every repetition; the cadence the page saw is printed. Workload 6 zooms the default two-bar grid by keyboard, anchored on the selected 1/6 tick (frame 4,000), one key press per animation frame, from Fit to the single-frame floor, `0`, back up and `0`. A frame inside a window wait while the key is held counts as active interaction (reported); only frames inside a wait with no key held and nothing to do are *idle window wait*, reported apart.
+
+### 5c. Native timing of the new searches (no browser)
+
+```bash
+cargo test -p timetravel-viewer-core --release --test search_timing -- --ignored --nocapture
+```
+
+A release-mode, `#[ignore]`d test (so `cargo test` is unchanged) over a full cache of 12 rows (the two lightest and ten of the finest, eight tiles and one pinned tile): `stop_after`, `stop_before` (a stop in the same tile, across a tile boundary, the `Beyond { wanted_bar }` walk), `spans_between`, and over a live session the neighbour search with the plan's decision, `status_text`, `load_outstanding` and `failure_covering`. It prints min, p50, p95 and max in nanoseconds from 1,000 timed runs after 100 warm-ups, and the commit it was built from (read from git at run time; a note says when the crates folder had uncommitted changes). A baseline with no target and no assertion on time; it is never subtracted from a browser figure.
+
 ## Serving the viewer
 
 ```bash
@@ -144,8 +207,9 @@ trunk serve --offline          # http://127.0.0.1:8080/ (127.0.0.1 only, set in 
 | `cases.txt`, `case-*.json` | The measurement cases a to i and their requests (read by the native programs and the page) |
 | `crates/timetravel-measure/src/cli_measure.rs` | The end-to-end measurement of the `timetravel` executable (section 1b) |
 | `page-report.mjs` | Runs the page headless and prints its report |
-| `window-latency.mjs` | The window-latency script: workloads a, b, c, worker startup, memory (section 3a) |
-| `frame-rate.mjs` | The frame-rate script: the four workloads and U1's baseline (section 3b) |
-| `viewer-driver.mjs` | What the two scripts above share: opening the measurement build, rows, marks, memory reads |
+| `window-latency.mjs` | The window-latency script: workloads a, b, c, worker startup, memory (section 3a); also U6's re-run beside the B5 figures (section 5b) |
+| `frame-rate.mjs` | The frame-rate script: the four workloads and U1's baseline (section 3b); workloads 5 and 6 of U6 (section 5b) |
+| `keyboard-latency.mjs` | The keyboard-latency script of U6: key to frame on loaded data and the five phases of a press that waits for a window (section 5b) |
+| `viewer-driver.mjs` | What the scripts above share: opening the measurement build, rows, marks, memory reads, the injection counter, the skip link |
 | `browser-checks.mjs` | The browser checks |
 | `cdp.mjs`, `bidi.mjs`, `browsers.mjs` | The Chrome and Firefox drivers and the choice between them; `cdp.mjs` also attaches to the page's dedicated workers so their requests and console output are seen |

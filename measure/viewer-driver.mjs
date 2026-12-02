@@ -50,7 +50,7 @@ export const INIT_SCRIPT = `(() => {
   window.__ttRecorder = recorder;
   const frame = (time) => { if (recorder.on) recorder.frames.push(time); requestAnimationFrame(frame); };
   requestAnimationFrame(frame);
-  for (const type of ["pointerdown", "pointermove", "pointerup", "wheel"]) {
+  for (const type of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown"]) {
     window.addEventListener(type, () => { if (recorder.on) recorder.events.push(performance.now()); }, true);
   }
 })()`;
@@ -138,6 +138,36 @@ export const readMarks = (page, since = 0) =>
   page.evaluate(`performance.getEntriesByType("mark").filter((m) => m.name.startsWith("tt:") && m.startTime >= ${since}).map((m) => ({ name: m.name, at: m.startTime, detail: m.detail }))`);
 
 export const pageNow = (page) => page.evaluate("performance.now()");
+
+/**
+ * The measurement build's injection counter (window.__ttInject.count(): arms and
+ * consumptions since the page loaded, never reset by clear()). A performance run must
+ * read zero at its start and at its end (PD "How the measurement build's injection
+ * reaches the lifecycle", NFR4.4); no performance script ever arms an injection.
+ */
+export async function injectionCount(page) {
+  const value = await page.evaluate('typeof window.__ttInject === "object" && typeof window.__ttInject.count === "function" ? window.__ttInject.count() : null');
+  if (typeof value !== "number") throw new Error("this build has no __ttInject; build the measurement build (see measure/README.md), dist/viewer-measure may be stale");
+  return value;
+}
+
+/** Reads the counter and throws unless it is zero; `when` says which reading this is. */
+export async function requireNoInjection(page, when) {
+  const count = await injectionCount(page);
+  if (count !== 0) throw new Error(`the injection counter read ${count} ${when}; a performance run needs zero (it is discarded)`);
+  return count;
+}
+
+/** Moves the keyboard focus to the timeline the way a person does: the skip link, then Enter. */
+export async function skipToTimeline(page) {
+  await page.evaluate(`${q("skip-link")}.focus()`);
+  await page.press("Enter");
+  await sleep(100);
+}
+
+/** Waits until the request gate is empty: nothing in the worker, nothing waiting, nothing received and not applied. */
+export const gateIdle = (page, timeout = 15000) =>
+  page.waitFor(`(() => { const g = window.__ttMeasure.gate(); return g.inFlight === null && g.waiting === false && g.receivedUnapplied.length === 0; })()`, { label: "the request gate to be idle", timeout });
 
 /** The smallest step performance.now() shows in this page, in milliseconds (the clock's resolution). */
 export function clockStep(page) {

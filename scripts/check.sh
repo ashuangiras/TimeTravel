@@ -29,8 +29,9 @@
 # output does not contain the draw-count attribute, which belongs to the
 # test-and-measurement build only (nor the test-only guard_check module). From
 # U5, that search covers every measurement-only name (the hook, the bridge-memory
-# accessor, the two measurement JavaScript files, `engineMs` and the ten `tt:`
-# marks), the measurement variant is built from index-measure.html, and each name
+# accessor, the two measurement JavaScript files, `engineMs` and the `tt:`
+# marks; from U6 also the injection hook and the keyboard marks), the
+# measurement variant is built from index-measure.html, and each name
 # is proved present in dist/viewer-measure. Step 3
 # also checks that the shipped command line build holds only the `timetravel`
 # program (the stderr helper is a test target) and that the viewer crate has no
@@ -273,13 +274,15 @@ lint() {
 
 # The measurement-only names (SC8, NFR4.4): the draw-count attribute, the
 # hook, the bridge-memory accessor, the two measurement JavaScript files, the
-# worker's `engineMs` field and each of the ten performance marks, written out
+# worker's `engineMs` field, each of the performance and keyboard marks and,
+# from U6, the injection hook `__ttInject` with its members `delayWindows`,
+# `failNextWindow` and `holdApplied`, written out
 # by full name (not the generic words `setView` or `memory`). They exist only in
 # the test-and-measurement build (the `measure` feature, off by default, and the
 # files index-measure.html loads). The shipped viewer must not contain any of
 # them anywhere in its built files (dist/viewer), and the measurement build must
 # contain every one, or the search proves nothing.
-MEASURE_NAMES="__ttMeasure __ttBridgeMemoryBytes bridge-loader-measure bridge-worker-measure data-draw-count engineMs tt:request-wanted tt:request-sent tt:response-received tt:parsed tt:applied tt:first-draw tt:draw-start tt:draw-end tt:worker-created tt:worker-ready"
+MEASURE_NAMES="__ttMeasure __ttBridgeMemoryBytes bridge-loader-measure bridge-worker-measure data-draw-count engineMs tt:request-wanted tt:request-sent tt:response-received tt:parsed tt:applied tt:first-draw tt:draw-start tt:draw-end tt:worker-created tt:worker-ready __ttInject delayWindows failNextWindow holdApplied tt:key-down tt:move-started tt:move-completed tt:focus-frame tt:inject-held tt:inject-released"
 SHIPPED_DIST="dist/viewer"
 MEASURE_DIST="dist/viewer-measure"
 # The page the measurement variant is built from: a copy of index.html that

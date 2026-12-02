@@ -13,37 +13,45 @@ use leptos::ev;
 use leptos::html;
 use leptos::prelude::*;
 use timetravel_viewer_core::{
-    AddOutcome, COUNTS_OPTIONS, GROUPING_OPTIONS, Hit, Key, Layout, METER_OPTIONS, MessageBoard,
-    NOTHING_SELECTED, RemoveFocus, RemoveOutcome, SettingsDraft, SettingsField, ViewerState,
+    AddOutcome, COUNTS_OPTIONS, FocusSource, GROUPING_OPTIONS, Hit, KeyPress, Layout,
+    METER_OPTIONS, MessageBoard, RemoveFocus, RemoveOutcome, SettingsDraft, SettingsField,
+    TIMELINE_INSTRUCTIONS, ViewerState,
 };
 use wasm_bindgen::JsCast;
 
 use crate::pointer::Pointer;
-use crate::scheduler::Scheduler;
+use crate::scheduler::{HoverPreview, Scheduler};
+
+/// The hover preview's distance from the pointer and its widest size, in CSS
+/// pixels (the same width as `.hover-preview` in style.css).
+const HOVER_OFFSET: f64 = 14.0;
+const HOVER_WIDTH: f64 = 340.0;
 
 /// The id of the alert region, which an invalid field points to.
 const ALERT_AREA_ID: &str = "alert-area";
 
-/// The instructions the canvas's accessible description points at (the design
-/// names the keys of Bolt 6, + - 0, Shift and Home or End, which U6 adds: this
-/// text says only what works now).
-const TIMELINE_INSTRUCTIONS: &str = "Rows of ticks, in the order of the row labels. Press Left, Right, Up or Down to move between ticks, and Enter to select the focused tick. With a mouse, drag to pan, scroll to zoom at the pointer, and use the bar under the rows to move.";
+/// The focus line when nothing is focused (FD I2): the one text written to the
+/// live region without a landing, because a focus that was cleared must not
+/// leave the line describing a stop that no longer holds it.
+const NO_FOCUS_LINE: &str = "Keyboard focus: none";
 
 /// The heading of the single-frame inset (FD T7).
 const SINGLE_FRAME_HEADING: &str = "Single-frame zoom";
 
-fn key_of(event: &ev::KeyboardEvent) -> Option<Key> {
-    // Shortcut keys and panning belong to U6; only the plain keys act here.
-    if event.ctrl_key() || event.alt_key() || event.meta_key() || event.shift_key() {
-        return None;
-    }
-    match event.key().as_str() {
-        "ArrowLeft" => Some(Key::Left),
-        "ArrowRight" => Some(Key::Right),
-        "ArrowUp" => Some(Key::Up),
-        "ArrowDown" => Some(Key::Down),
-        "Enter" => Some(Key::Enter),
-        _ => None,
+/// A key press as the core reads it (FD K1): the `key` value, the modifiers, an
+/// input method composing text, and whether it is an auto-repeat. The core
+/// decides whether it is handled; the page stops the browser's default action
+/// only when it was.
+fn press_of(event: &ev::KeyboardEvent) -> KeyPress {
+    let key = event.key();
+    KeyPress {
+        composing: event.is_composing() || key == "Process",
+        key,
+        shift: event.shift_key(),
+        ctrl: event.ctrl_key(),
+        meta: event.meta_key(),
+        alt: event.alt_key(),
+        repeat: event.repeat(),
     }
 }
 
@@ -295,34 +303,91 @@ fn StatusLines(state: RwSignal<ViewerState>) -> impl IntoView {
     }
 }
 
+/// The inspector (FD I1 to I3): the selected tick's lines or the empty text, the
+/// unverified lines under them, and the focus line, the one live region of this
+/// panel. All text goes in as text nodes (NFR10.9).
+///
+/// The focus line is written only when the focus lands on a different stop or
+/// the selected state of the focused tick changes (FD I2, A1), which is what
+/// `Navigation::landings` counts, and when the focus was cleared; a load, an
+/// eviction, a view change or a pending move never rewrites it. The selected
+/// tick and unverified lines are a fixed region (132 CSS pixels) that scrolls
+/// inside itself, so selecting never resizes the page.
 #[component]
 fn Inspector(state: RwSignal<ViewerState>) -> impl IntoView {
     let readout = Memo::new(move |_| state.with(ViewerState::readout));
+    let empty_text =
+        Memo::new(move |_| state.with(|view| view.navigation().notice().inspector_empty_text()));
+    let landings = Memo::new(move |_| state.with(|view| view.navigation().landings()));
+    let shown = RwSignal::new(readout.with_untracked(|readout| readout.focus_line.clone()));
+    let last_landings = StoredValue::new(landings.get_untracked());
+    Effect::new(move |_| {
+        let now = landings.get();
+        let line = readout.with(|readout| readout.focus_line.clone());
+        let landed = last_landings.get_value() != now;
+        last_landings.set_value(now);
+        if (landed || line == NO_FOCUS_LINE) && shown.get_untracked() != line {
+            shown.set(line);
+        }
+    });
     view! {
         <section class="inspector" aria-labelledby="inspector-heading" data-testid="inspector">
             <h2 id="inspector-heading">"Selected tick"</h2>
-            {move || match readout.get().selected {
-                None => view! { <p data-testid="inspector-empty">{NOTHING_SELECTED}</p> }.into_any(),
-                Some(tick) => {
+            <div class="inspector-body" data-testid="inspector-body">
+                {move || {
+                    let readout = readout.get();
+                    let unverified = readout.unverified.clone();
+                    let lines = match readout.selected {
+                        Some(tick) => {
+                            view! {
+                                <dl class="readout">
+                                    <dt>"Position"</dt>
+                                    <dd data-testid="inspector-position">{tick.bar_beat}</dd>
+                                    <dt>"Exact position"</dt>
+                                    <dd data-testid="inspector-exact-position">
+                                        {tick.exact_position}
+                                    </dd>
+                                    <dt>"Elapsed from origin"</dt>
+                                    <dd data-testid="inspector-elapsed">{tick.elapsed}</dd>
+                                    <dt>"Frame"</dt>
+                                    <dd class="frame" data-testid="inspector-frame">{tick.frame}</dd>
+                                    <dt>"Shared by"</dt>
+                                    <dd data-testid="inspector-shared-by">{tick.shared_by}</dd>
+                                </dl>
+                            }
+                                .into_any()
+                        }
+                        None if unverified.is_empty() => {
+                            view! { <p data-testid="inspector-empty">{empty_text.get()}</p> }
+                                .into_any()
+                        }
+                        None => ().into_any(),
+                    };
+                    let unverified = (!unverified.is_empty())
+                        .then(|| {
+                            view! {
+                                <div class="unverified" data-testid="inspector-unverified">
+                                    {unverified
+                                        .into_iter()
+                                        .map(|line| {
+                                            view! {
+                                                <p data-testid="inspector-unverified-line">
+                                                    {line}
+                                                </p>
+                                            }
+                                        })
+                                        .collect_view()}
+                                </div>
+                            }
+                        });
                     view! {
-                        <dl class="readout">
-                            <dt>"Position"</dt>
-                            <dd data-testid="inspector-position">{tick.bar_beat}</dd>
-                            <dt>"Exact position"</dt>
-                            <dd data-testid="inspector-exact-position">{tick.exact_position}</dd>
-                            <dt>"Elapsed from origin"</dt>
-                            <dd data-testid="inspector-elapsed">{tick.elapsed}</dd>
-                            <dt>"Frame"</dt>
-                            <dd class="frame" data-testid="inspector-frame">{tick.frame}</dd>
-                            <dt>"Shared by"</dt>
-                            <dd data-testid="inspector-shared-by">{tick.shared_by}</dd>
-                        </dl>
+                        {lines}
+                        {unverified}
                     }
-                        .into_any()
-                }
-            }}
+                }}
+            </div>
             <p id="inspector-focus-line" aria-live="polite" data-testid="inspector-focus-line">
-                {move || readout.get().focus_line}
+                {move || shown.get()}
             </p>
         </section>
     }
@@ -389,13 +454,48 @@ fn Timeline(
 ) -> impl IntoView {
     let layout = Memo::new(move |_| state.with(ViewerState::layout));
     let at_floor = Memo::new(move |_| state.with(ViewerState::at_floor));
+    // Whether a press on the canvas is what is giving it the browser focus: the
+    // focus event follows the press, and only a keyboard entry may reveal a
+    // stored focus (FD F6). A press ends at pointer up, pointer cancel or lost
+    // capture, and a blur ends it too (a press that never saw its pointer up).
+    let pressing = StoredValue::new_local(false);
     let on_keydown = move |event: ev::KeyboardEvent| {
-        let Some(key) = key_of(&event) else { return };
-        if state.try_update(|view| view.key(key)).unwrap_or(false) {
+        #[cfg(feature = "measure")]
+        let (seq, before) = (
+            crate::measure::key_down(),
+            state.with_untracked(crate::measure::press_signature),
+        );
+        let press = press_of(&event);
+        // The core decides (FD K1); the default action is stopped only for a
+        // handled key, so Ctrl, Meta and Alt shortcuts, Tab and every other key
+        // keep their ordinary meaning.
+        if state
+            .try_update(|view| view.key_press(&press))
+            .unwrap_or(false)
+        {
             event.prevent_default();
+            // The press is finished, or its move is pending (measurement only).
+            // Marked before the request is pumped, so `tt:request-wanted`, which
+            // `pump` marks, follows it (PD: A key handling, B wait for the planner).
+            #[cfg(feature = "measure")]
+            state.with_untracked(|view| crate::measure::press_finished(seq, &before, view));
             // A selection pins its bar's tile (W4): send what the session asks.
             scheduler.pump();
+            // A reveal or a recorded move changes the view and what is wanted:
+            // the planner looks once at the next frame, and a move that waits
+            // is retried after it (N2, N3).
+            scheduler.request_plan();
         }
+    };
+    let on_focus = move |_| {
+        let source = if pressing.get_value() {
+            FocusSource::Pointer
+        } else {
+            FocusSource::Keyboard
+        };
+        state.update(|view| view.focus_gained_by(source));
+        scheduler.pump();
+        scheduler.request_plan();
     };
     view! {
         <p id="timeline-instructions" class="timeline-instructions" data-testid="timeline-instructions">
@@ -413,16 +513,36 @@ fn Timeline(
                 data-testid="timeline-canvas"
                 style=move || format!("height:{}px", layout.get().height())
                 on:keydown=on_keydown
-                on:pointerdown=move |event| pointer.down(&event)
+                on:pointerdown=move |event| {
+                    pressing.set_value(true);
+                    pointer.down(&event);
+                }
                 on:pointermove=move |event| pointer.moved(&event)
-                on:pointerup=move |event| pointer.up(&event)
-                on:pointercancel=move |event| pointer.cancel(&event)
-                on:lostpointercapture=move |event| pointer.cancel(&event)
-                on:focus=move |_| state.update(ViewerState::focus_gained)
-                on:blur=move |_| state.update(ViewerState::focus_lost)
+                on:pointerleave=move |_| pointer.leave()
+                on:pointerup=move |event| {
+                    pressing.set_value(false);
+                    pointer.up(&event);
+                }
+                on:pointercancel=move |event| {
+                    pressing.set_value(false);
+                    pointer.cancel(&event);
+                }
+                on:lostpointercapture=move |event| {
+                    pressing.set_value(false);
+                    pointer.cancel(&event);
+                }
+                on:focus=on_focus
+                on:blur=move |_| {
+                    // A press that ended without a pointer up (a drag out of the
+                    // window, a lost capture) must not make the next entry look
+                    // like a pointer entry (FD F5, F6).
+                    pressing.set_value(false);
+                    state.update(ViewerState::focus_lost);
+                }
             >
                 "The timeline is drawn on a canvas. The selected tick is described in the Selected tick section below."
             </canvas>
+            <HoverPreviewView hover=scheduler.hover() layout />
             <Show when=move || at_floor.get()>
                 <h3
                     class="inset-heading"
@@ -433,6 +553,39 @@ fn Timeline(
                 </h3>
             </Show>
         </div>
+    }
+}
+
+/// The hover preview (FD H2, I4): one small element beside the canvas, hidden from
+/// assistive technology, never a live region and never a target of the pointer.
+/// The text goes in as a text node. It shows only what is also reachable without
+/// hover (the inspector, the focus line and the row's description).
+#[component]
+fn HoverPreviewView(hover: RwSignal<Option<HoverPreview>>, layout: Memo<Layout>) -> impl IntoView {
+    let style = move || {
+        hover.with(|shown| {
+            shown.as_ref().map_or_else(String::new, |shown| {
+                let width = layout.get().width();
+                let (x, y) = (f64::from(shown.x), f64::from(shown.y));
+                // Beside the pointer, on the side that has room.
+                if x + HOVER_OFFSET + HOVER_WIDTH > width {
+                    format!(
+                        "right:{}px;top:{}px",
+                        width - x + HOVER_OFFSET,
+                        y + HOVER_OFFSET
+                    )
+                } else {
+                    format!("left:{}px;top:{}px", x + HOVER_OFFSET, y + HOVER_OFFSET)
+                }
+            })
+        })
+    };
+    view! {
+        <Show when=move || hover.with(Option::is_some)>
+            <div class="hover-preview" aria-hidden="true" data-testid="hover-preview" style=style>
+                {move || hover.with(|shown| shown.as_ref().map(|shown| shown.text.clone()))}
+            </div>
+        </Show>
     }
 }
 
@@ -515,6 +668,9 @@ pub fn App() -> impl IntoView {
     Effect::new(move |_| scheduler.request_width_check());
     // The listener lives as long as the page does.
     let _resize = window_event_listener(ev::resize, move |_| scheduler.request_width_check());
+    // A scroll of the page or any key press takes the hover preview away (FD H2).
+    let _scroll = window_event_listener(ev::scroll, move |_| scheduler.clear_hover());
+    let _key = window_event_listener(ev::keydown, move |_| scheduler.clear_hover());
     // The handler the timeline publishes every click's hit to (contract H2): until
     // Bolt 6 it is U1's click through the interim port, then whatever the
     // selection needs from the engine is sent.
@@ -572,10 +728,12 @@ pub fn App() -> impl IntoView {
             data-testid="skip-link"
             on:click=move |event: ev::MouseEvent| {
                 event.prevent_default();
-                focus_testid("main-landmark");
+                // K3: the timeline takes the browser focus, and the stop focus
+                // lands by F6 (the canvas's focus handler, as for Tab).
+                focus_testid("timeline-canvas");
             }
         >
-            "Skip to main content"
+            "Skip to timeline"
         </a>
         <header>
             <h1>"TimeTravel"</h1>

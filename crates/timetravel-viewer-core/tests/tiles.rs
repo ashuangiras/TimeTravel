@@ -270,3 +270,30 @@ fn a_tick_is_found_by_the_engines_own_coordinate() {
         Some(frames(4_800))
     );
 }
+
+// ---- Bolt 6, Step 2: stops (FD F1, N1) --------------------------------------------------
+
+#[test]
+fn u6_a_stop_names_its_position_and_bar_whether_it_is_a_tick_or_a_span() {
+    use timetravel_viewer_core::StopRef;
+    let store = Setup::seven_eight().store(&[window(1, 1, &[1_000])]);
+    let spans = store.unavailable_spans(1_000, &frames(0), &frames(2_625));
+    let span = StopRef::Span(spans[1].clone());
+    assert_eq!((span.position().clone(), span.bar()), (frames(750), 1));
+    let ticks = store.visible_ticks(1_000, &frames(1_500), &frames(1_501));
+    let tick = StopRef::Tick(ticks[0]);
+    assert_eq!((tick.position().clone(), tick.bar()), (frames(1_500), 1));
+}
+
+#[test]
+fn u6_the_strict_neighbour_functions_of_u5_are_unchanged_and_the_stop_search_is_separate() {
+    // `tick_after` and `tick_before` stay strict and tick-only (U1's keys used
+    // them); the four-answer search is `stop_after` and `stop_before`.
+    let store = Setup::standard().store(&[window(1, 2, &FIVE)]);
+    let after = store.tick_after(2, &frames(12_000));
+    assert!(matches!(after, Neighbour::Tick(tick) if *tick.time() == frames(24_000)));
+    assert!(matches!(
+        store.stop_after(2, &frames(12_000), false, (1, 2)),
+        timetravel_viewer_core::StopSearch::Stop(_)
+    ));
+}

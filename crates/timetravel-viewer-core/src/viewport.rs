@@ -286,6 +286,149 @@ impl Viewport {
         self.shift(delta)
     }
 
+    /// The reveal margin `m = margin_px × span ÷ track` as an exact ratio
+    /// (FD "Margin"); `None` for a track of 0 px or on overflow.
+    #[must_use]
+    pub fn margin(&self, margin_px: u32) -> Option<Ratio> {
+        if self.track_width == 0 {
+            return None;
+        }
+        Ratio::from_int(i128::from(margin_px))
+            .checked_mul(&self.visible_span)?
+            .checked_div(&Ratio::from_int(i128::from(self.track_width)))
+    }
+
+    /// The margin band `[origin + m, origin + span − m]` and `m`; `None` on
+    /// overflow or for a track of 0 px.
+    fn band(&self, margin_px: u32) -> Option<(Ratio, Ratio, Ratio)> {
+        let margin = self.margin(margin_px)?;
+        let low = self.origin.checked_add(&margin)?;
+        let high = self
+            .origin
+            .checked_add(&self.visible_span)?
+            .checked_sub(&margin)?;
+        Some((low, high, margin))
+    }
+
+    /// Whether an exact time lies in the range (the range start up to its end).
+    /// A time outside it is never revealed: no stop is there, and a clamp would
+    /// move the view for nothing.
+    fn in_range(&self, time: &Ratio) -> bool {
+        self.range_end()
+            .is_some_and(|end| *time >= self.range_start && *time <= end)
+    }
+
+    /// The origin that reveals a tick (FD N4): the present one when the point is
+    /// inside the band, else the one that puts it on the nearest band edge.
+    /// Not yet clamped. `None` on overflow or a point outside the range.
+    fn origin_revealing(&self, point: &Ratio, margin_px: u32) -> Option<Ratio> {
+        if !self.in_range(point) {
+            return None;
+        }
+        let (low, high, margin) = self.band(margin_px)?;
+        if *point < low {
+            point.checked_sub(&margin)
+        } else if *point > high {
+            point.checked_sub(&self.visible_span)?.checked_add(&margin)
+        } else {
+            Some(self.origin.clone())
+        }
+    }
+
+    /// Reveals a point (FD N4): no pan when it is inside the margin band
+    /// `[origin + m, origin + span − m]`, else the minimal pan that puts it on
+    /// the nearest band edge. One exact change, clamped at the range edges, no
+    /// change of zoom. Returns whether the view changed.
+    pub fn reveal(&mut self, point: &Ratio, margin_px: u32) -> bool {
+        let Some(origin) = self.origin_revealing(point, margin_px) else {
+            return false;
+        };
+        let span = self.visible_span.clone();
+        self.change(&origin, &span)
+    }
+
+    /// The origin that reveals a span (FD N4); see [`Self::reveal_span`].
+    fn origin_revealing_span(
+        &self,
+        start: &Ratio,
+        end: &Ratio,
+        margin_px: u32,
+        forward: bool,
+    ) -> Option<Ratio> {
+        if !self.in_range(start) || !self.in_range(end) {
+            return None;
+        }
+        let (low, high, margin) = self.band(margin_px)?;
+        let fits = end.checked_sub(start)? <= high.checked_sub(&low)?;
+        let start_at_low = || start.checked_sub(&margin);
+        let end_at_high = || end.checked_sub(&self.visible_span)?.checked_add(&margin);
+        if fits {
+            // The whole span inside the band, by the least pan.
+            if *start < low {
+                start_at_low()
+            } else if *end > high {
+                end_at_high()
+            } else {
+                Some(self.origin.clone())
+            }
+        } else if forward {
+            if *start >= low && *start <= high {
+                Some(self.origin.clone())
+            } else {
+                start_at_low()
+            }
+        } else if *end >= low && *end <= high {
+            Some(self.origin.clone())
+        } else {
+            end_at_high()
+        }
+    }
+
+    /// Reveals a span `[start, end]` moving `forward` or backward (FD N4): the
+    /// whole span if it fits inside the band; else, forward, no pan when its
+    /// start is inside the band, otherwise its start goes to `origin + m`;
+    /// backward the mirror image with its end at `origin + span − m`.
+    pub fn reveal_span(
+        &mut self,
+        start: &Ratio,
+        end: &Ratio,
+        margin_px: u32,
+        forward: bool,
+    ) -> bool {
+        let Some(origin) = self.origin_revealing_span(start, end, margin_px, forward) else {
+            return false;
+        };
+        let span = self.visible_span.clone();
+        self.change(&origin, &span)
+    }
+
+    /// A keyboard zoom step anchored on an exact point (FD Z1): if the anchor
+    /// is outside `[origin, origin + span)` the view is first revealed to it
+    /// (margin `margin_px`) and then zoomed around it, as **one** change; if the
+    /// zoom cannot change (the floor, or Fit) nothing at all changes, not even
+    /// the reveal. Returns whether the view changed.
+    pub fn zoom_keyboard(&mut self, anchor: &Ratio, zoom: Zoom, margin_px: u32) -> bool {
+        let mut trial = self.clone();
+        if !trial.contains(anchor) {
+            trial.reveal(anchor, margin_px);
+            if !trial.contains(anchor) {
+                // The anchor cannot be brought into view (overflow, outside the
+                // range): no keyboard zoom around it.
+                return false;
+            }
+        }
+        let span_before = trial.visible_span.clone();
+        trial.zoom_at(anchor, zoom);
+        if trial.visible_span == span_before {
+            // The zoom could not change the span (the floor or Fit): the reveal
+            // alone is not a zoom, so nothing at all changes.
+            return false;
+        }
+        let changed = trial != *self;
+        *self = trial;
+        changed
+    }
+
     /// Moves the view to the range start, keeping the span (T6).
     pub fn home(&mut self) -> bool {
         let (origin, span) = (self.range_start.clone(), self.visible_span.clone());

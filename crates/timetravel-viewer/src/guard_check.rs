@@ -21,7 +21,7 @@
 use std::cell::RefCell;
 
 use timetravel_viewer::bridge;
-use timetravel_viewer_core::{Key, ViewerState};
+use timetravel_viewer_core::{FocusSource, Key, KeyPress, ViewerState};
 use wasm_bindgen::prelude::wasm_bindgen;
 
 thread_local! {
@@ -86,14 +86,15 @@ pub fn zoom_in() -> String {
     snapshot()
 }
 
-/// The timeline gains the keyboard focus.
+/// The timeline gains the keyboard focus (Tab or the skip link, FD F6).
 #[wasm_bindgen(js_name = focusTimeline)]
 pub fn focus_timeline() -> String {
-    VIEWER.with_borrow_mut(ViewerState::focus_gained);
+    VIEWER.with_borrow_mut(|viewer| viewer.focus_gained_by(FocusSource::Keyboard));
     snapshot()
 }
 
-/// A key on the timeline: `Left`, `Right`, `Up`, `Down` or `Enter`.
+/// A key on the timeline: `Left`, `Right`, `Up`, `Down` or `Enter`, pressed as
+/// the page presses it (a `KeyPress` with no modifier, FD K1).
 #[wasm_bindgen(js_name = pressKey)]
 pub fn press_key(name: &str) -> String {
     let key = match name {
@@ -104,6 +105,6 @@ pub fn press_key(name: &str) -> String {
         "Enter" => Key::Enter,
         other => wasm_bindgen::throw_str(&format!("guard_check: no key named {other}")),
     };
-    VIEWER.with_borrow_mut(|viewer| viewer.key(key));
+    VIEWER.with_borrow_mut(|viewer| viewer.key_press(&KeyPress::of(key)));
     snapshot()
 }

@@ -5,8 +5,13 @@ use timetravel_contract::fixtures::parse_grid_fixture;
 use timetravel_contract::{ContractError, WholeNumber, decode_request, encode_request};
 use timetravel_viewer_core::{
     AddRefusal, Message, MessageKind, OverBudgetKind, Ratio, SelectionNotice, SettingsDraft,
-    SettingsField, texts,
+    SettingsField, TIMELINE_INSTRUCTIONS, UncheckedReason, UncheckedRow, texts,
 };
+
+/// A row the engine's evidence does not cover, with the reason.
+fn unchecked(division: u64, reason: UncheckedReason) -> UncheckedRow {
+    UncheckedRow { division, reason }
+}
 
 fn fixture_request(name: &str) -> String {
     let path = format!(
@@ -417,7 +422,11 @@ fn text_the_row_messages() {
         "Selection cleared. No row shown reaches the selected tick."
     );
     assert_eq!(
-        Message::selection_unverified(&[24, 2490]).line(),
+        Message::selection_unverified(&[
+            unchecked(24, UncheckedReason::NotYetChecked),
+            unchecked(2490, UncheckedReason::NotYetChecked)
+        ])
+        .line(),
         "Selection kept. Not yet checked whether 1/24 beat, 1/2490 beat reaches the selected tick."
     );
     assert_eq!(
@@ -563,6 +572,239 @@ fn text_m2_the_inspectors_empty_text_follows_the_selection_notice() {
         "Nothing selected yet. The row for the selected tick was removed."
     );
     assert_eq!(SelectionNotice::default(), SelectionNotice::None);
+}
+
+// ---- Bolt 6, Step 5: the texts U6 supplies (FD F1, I3, N7; NFR10.2) ---------------------
+// Written before the behaviour: against the stubs these fail.
+
+/// A text that is shown or spoken is plain text: no markup characters, one line.
+fn assert_plain(text: &str) {
+    assert!(!text.is_empty(), "a text was not written");
+    assert!(
+        !text.contains(['<', '>', '&', '`', '\n', '\r', '"']),
+        "plain text only: {text:?}"
+    );
+}
+
+#[test]
+fn text_i3_the_unverified_status_lines_are_pinned_one_by_one() {
+    assert_eq!(
+        texts::unverified_first_line(),
+        "Unverified selection: no shown row is known to reach this position."
+    );
+    assert_eq!(texts::row_names(&[2496]), "1/2496 beat");
+    assert_eq!(
+        texts::row_names(&[3, 5, 2496]),
+        "1/3 beat, 1/5 beat, 1/2496 beat"
+    );
+    assert_eq!(
+        texts::unverified_not_checked_yet(&[2496]),
+        "Not checked yet: 1/2496 beat."
+    );
+    assert_eq!(
+        texts::unverified_not_checked_yet(&[3, 5]),
+        "Not checked yet: 1/3 beat, 1/5 beat."
+    );
+    assert_eq!(
+        texts::unverified_cannot_be_checked(&[24_000]),
+        "Cannot be checked here: 1/24000 beat. One bar of such a row has too many ticks for the viewer to ask the engine about it on its own (the viewer's limit is 10,000 positions in one request)."
+    );
+    assert_eq!(
+        texts::unverified_check_failed(&[2496]),
+        "The check failed for: 1/2496 beat."
+    );
+}
+
+#[test]
+fn text_i3_the_over_budget_wording_promises_no_answer_and_the_not_yet_wording_is_only_for_pending_rows()
+ {
+    let over_budget = texts::unverified_cannot_be_checked(&[24_000]);
+    for promise in [
+        "yet",
+        "soon",
+        "will",
+        "wait",
+        "pending",
+        "later",
+        "try again",
+    ] {
+        assert!(
+            !over_budget.to_lowercase().contains(promise),
+            "never says an answer is coming: {over_budget:?} ({promise})"
+        );
+    }
+    let failed = texts::unverified_check_failed(&[2496]);
+    assert!(
+        !failed.to_lowercase().contains("yet"),
+        "a failed check is not 'not yet': {failed:?}"
+    );
+    assert!(texts::unverified_not_checked_yet(&[3]).contains("yet"));
+}
+
+#[test]
+fn text_i3_the_inspector_lines_follow_the_notice_in_the_order_of_the_table() {
+    // Scenario 25: only a row not yet checked.
+    let pending = SelectionNotice::Unverified {
+        rows: vec![unchecked(2496, UncheckedReason::NotYetChecked)],
+    };
+    assert_eq!(
+        pending.unverified_lines(),
+        [
+            "Unverified selection: no shown row is known to reach this position.",
+            "Not checked yet: 1/2496 beat."
+        ]
+    );
+    // Scenario 26: a row too big to ask.
+    let too_big = SelectionNotice::Unverified {
+        rows: vec![unchecked(24_000, UncheckedReason::TooBigToAsk)],
+    };
+    assert_eq!(
+        too_big.unverified_lines(),
+        [
+            texts::unverified_first_line(),
+            texts::unverified_cannot_be_checked(&[24_000])
+        ]
+    );
+    // Scenario 27: the failed check replaces "not yet".
+    let failed = SelectionNotice::Unverified {
+        rows: vec![unchecked(2496, UncheckedReason::CheckFailed)],
+    };
+    assert_eq!(
+        failed.unverified_lines(),
+        [
+            texts::unverified_first_line(),
+            "The check failed for: 1/2496 beat.".to_owned()
+        ]
+    );
+    // Mixed: one sentence per reason, each row in one sentence only, the rows of a
+    // sentence ascending and joined with ", ".
+    let mixed = SelectionNotice::Unverified {
+        rows: vec![
+            unchecked(5, UncheckedReason::CheckFailed),
+            unchecked(3, UncheckedReason::NotYetChecked),
+            unchecked(24_000, UncheckedReason::TooBigToAsk),
+            unchecked(7, UncheckedReason::NotYetChecked),
+        ],
+    };
+    assert_eq!(
+        mixed.unverified_lines(),
+        [
+            texts::unverified_first_line(),
+            texts::unverified_not_checked_yet(&[3, 7]),
+            texts::unverified_cannot_be_checked(&[24_000]),
+            texts::unverified_check_failed(&[5]),
+        ]
+    );
+    // Every other notice has no unverified lines.
+    for notice in [
+        SelectionNotice::None,
+        SelectionNotice::RowRemoved,
+        SelectionNotice::SettingsChanged,
+    ] {
+        assert!(notice.unverified_lines().is_empty(), "{notice:?}");
+    }
+}
+
+#[test]
+fn text_i3_the_announcement_when_the_unverified_state_begins() {
+    // Only rows not yet checked: U5's own wording stays (scenario 25).
+    assert_eq!(
+        Message::selection_unverified(&[unchecked(2496, UncheckedReason::NotYetChecked)]).line(),
+        "Selection kept. Not yet checked whether 1/2496 beat reaches the selected tick."
+    );
+    // Scenario 26: a row that can never be asked.
+    assert_eq!(
+        Message::selection_unverified(&[unchecked(24_000, UncheckedReason::TooBigToAsk)]).line(),
+        "Selection kept as unverified. Cannot be checked here: 1/24000 beat."
+    );
+    // A failed check.
+    assert_eq!(
+        Message::selection_unverified(&[unchecked(2496, UncheckedReason::CheckFailed)]).line(),
+        "Selection kept as unverified. The check failed for: 1/2496 beat."
+    );
+    // Mixed reasons: one short sentence for each, in the order of the inspector.
+    let mixed = Message::selection_unverified(&[
+        unchecked(5, UncheckedReason::CheckFailed),
+        unchecked(3, UncheckedReason::NotYetChecked),
+        unchecked(24_000, UncheckedReason::TooBigToAsk),
+    ]);
+    assert_eq!(
+        mixed.line(),
+        "Selection kept as unverified. Not checked yet: 1/3 beat. Cannot be checked here: 1/24000 beat. The check failed for: 1/5 beat."
+    );
+    assert!(!mixed.is_alert(), "polite, once");
+    assert_eq!(mixed.kind(), MessageKind::Status);
+}
+
+#[test]
+fn text_n7_a_blocked_move_says_why_in_u5s_own_words_as_a_polite_status() {
+    let dense = Message::blocked_move(2, &texts::dense());
+    assert_eq!(dense.line(), "1/2 beat row. zoom in to see ticks");
+    assert_eq!(dense.kind(), MessageKind::Status);
+    assert!(!dense.is_alert(), "the polite region, never the alert");
+    assert!(!dense.is_clearing());
+    assert_eq!(
+        Message::blocked_move(2, &texts::load_failed()).line(),
+        "1/2 beat row. Ticks could not be loaded for these bars."
+    );
+    assert_eq!(
+        Message::blocked_move(24_000, &texts::too_big_on_its_own(24_000, 96_000)).line(),
+        format!(
+            "1/24000 beat row. {}",
+            texts::too_big_on_its_own(24_000, 96_000)
+        )
+    );
+    assert_eq!(
+        Message::blocked_move(2, &texts::too_much_open()).line(),
+        "1/2 beat row. Not loaded: too much is open at this zoom. Zoom in or out."
+    );
+}
+
+#[test]
+fn text_f1_a_loaded_row_with_no_tick_in_view_has_its_own_status_sentence() {
+    assert_eq!(
+        texts::no_tick_in_view(),
+        "No tick of this row is in view. Press Left or Right to move along the row."
+    );
+}
+
+#[test]
+fn text_i3_the_inspector_empty_texts_are_unchanged_and_an_unverified_notice_is_not_empty() {
+    let standard = "Nothing selected yet. Select a tick on the timeline, or move focus to the timeline and press Enter.";
+    let unverified = SelectionNotice::Unverified {
+        rows: vec![unchecked(2496, UncheckedReason::NotYetChecked)],
+    };
+    assert_eq!(unverified.inspector_empty_text(), standard);
+    assert_eq!(
+        SelectionNotice::RowRemoved.inspector_empty_text(),
+        "Nothing selected yet. The row for the selected tick was removed."
+    );
+}
+
+#[test]
+fn text_a3_the_canvas_instruction_text_lists_the_keys_and_says_spans_are_stops() {
+    // Pinned by this one test (FD "Work outside the code"): it replaces the
+    // Chrome check X3's length check as the pin.
+    assert_eq!(
+        TIMELINE_INSTRUCTIONS,
+        "Rows of ticks, in the order of the row labels. Press Left, Right, Up or Down to move between ticks and unavailable spans, which are stops too, and Enter to select the focused tick. Press plus or minus to zoom in or out around the focused tick, 0 to fit the whole range, Shift with Left or Right to pan, and Home or End to go to the start or end of the range. With a mouse, drag to pan, scroll to zoom at the pointer, and use the bar under the rows to move."
+    );
+    assert_plain(TIMELINE_INSTRUCTIONS);
+}
+
+#[test]
+fn text_nfr10_2_every_new_text_is_plain_text_and_repeats_nothing_a_person_typed() {
+    assert_plain(&texts::no_tick_in_view());
+    assert_plain(&texts::unverified_first_line());
+    assert_plain(&texts::unverified_not_checked_yet(&[3, 5]));
+    assert_plain(&texts::unverified_check_failed(&[3]));
+    // The over-budget sentence carries an apostrophe and parentheses but no markup.
+    let long = texts::unverified_cannot_be_checked(&[24_000]);
+    assert!(!long.contains(['<', '>', '&', '`', '\n']), "{long:?}");
+    assert_plain(&Message::blocked_move(2, &texts::dense()).line());
+    assert_plain(
+        &Message::selection_unverified(&[unchecked(24_000, UncheckedReason::TooBigToAsk)]).line(),
+    );
 }
 
 #[test]

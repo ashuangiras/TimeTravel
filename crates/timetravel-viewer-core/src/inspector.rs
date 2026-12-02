@@ -5,8 +5,11 @@
 //! group digits, to join words and to write the elapsed time's decimal in
 //! milliseconds from the engine's exact fraction of a second.
 
-use crate::grid::Tick;
-use crate::navigation::Navigation;
+use crate::drawing_plan::FocusMark;
+use crate::grid::{PositionKey, Tick};
+use crate::hit::Hit;
+use crate::message::{SelectionNotice, texts};
+use crate::navigation::{Evidence, Navigation};
 use crate::ratio::Ratio;
 use crate::session::ReadModel;
 
@@ -29,8 +32,12 @@ pub struct TickReadout {
 /// What the inspector shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Readout {
-    /// The selected tick; `None` shows the "Nothing selected yet" text.
+    /// The selected tick; `None` shows the empty text of the notice.
     pub selected: Option<TickReadout>,
+    /// The unverified lines (FD I3), under the tick's lines: empty unless the
+    /// selection is unverified. Built from the read model each time, so a
+    /// failed check changes "Not checked yet" to "The check failed" at once.
+    pub unverified: Vec<String>,
     /// The keyboard-focus line, always in text.
     pub focus_line: String,
 }
@@ -66,7 +73,10 @@ fn frame_text(tick: &Tick) -> String {
     }
 }
 
-fn frame_phrase(tick: &Tick) -> String {
+/// The frame of a tick in a sentence: `frame 4,800`, or `between frames 3,428
+/// and 3,429` (never a rounded frame). Used by the focus line and the hover
+/// preview.
+pub(crate) fn frame_phrase(tick: &Tick) -> String {
     match tick.position().frames.as_slice() {
         [only] => format!("frame {}", group_digits(only)),
         _ => frame_text(tick).to_lowercase(),
@@ -128,45 +138,114 @@ fn tick_readout(tick: &Tick, reaching: &[u64]) -> TickReadout {
     }
 }
 
-fn focus_line(model: &dyn ReadModel, navigation: &Navigation) -> String {
-    let focused = navigation.focus().and_then(|focus| {
-        let division = *model.rows().get(focus.row)?;
-        let tick = model.tick(&focus.key)?;
-        Some((division, tick, focus))
-    });
-    let Some((division, tick, focus)) = focused else {
-        return "Keyboard focus: none".to_owned();
-    };
-    let selected = navigation
-        .selection()
-        .is_some_and(|selection| selection.key == focus.key);
-    let hint = if selected {
-        "selected, shown as [X]"
-    } else {
-        "press Enter to select it"
-    };
-    format!(
-        "Keyboard focus: 1/{division} beat tick, {} ({hint})",
-        frame_phrase(tick)
-    )
+/// The selected tick's lines, from the engine's own tick (FD I1); `None` when
+/// the tick is not loaded.
+pub(crate) fn selected_readout(
+    model: &dyn ReadModel,
+    position: &PositionKey,
+) -> Option<TickReadout> {
+    let tick = model.tick(position)?;
+    Some(tick_readout(tick, &model.membership(tick.key())))
 }
 
-/// Describes the selection and the keyboard focus. With no grid the focus line
-/// still reads "none".
+/// The keyboard-focus line (FD I2): a pure function of the focus snapshot and
+/// of whether the focused tick is the selected one, so a load, an eviction or a
+/// view change never alters it. `Keyboard focus: none` with no focus.
+#[must_use]
+fn focus_line(navigation: &Navigation) -> String {
+    let Some(focus) = navigation.focus() else {
+        return "Keyboard focus: none".to_owned();
+    };
+    let selected = match &focus.stop {
+        FocusMark::Tick(tick) => navigation
+            .selection()
+            .is_some_and(|selection| selection.position == tick.coordinate),
+        FocusMark::Span { .. } | FocusMark::Status { .. } => false,
+    };
+    match &focus.stop {
+        FocusMark::Tick(_) => {
+            let hint = if selected {
+                "selected, shown as [X]"
+            } else {
+                "press Enter to select it"
+            };
+            format!("Keyboard focus: {} ({hint})", focus.snapshot.text)
+        }
+        FocusMark::Span { .. } | FocusMark::Status { .. } => {
+            format!("Keyboard focus: {}", focus.snapshot.text)
+        }
+    }
+}
+
+/// The unverified lines (FD I3), built from the read model each time: from the
+/// rows the engine's evidence leaves unchecked now, so a failed check changes
+/// "Not checked yet" to "The check failed" as soon as it is applied. With no
+/// evidence (no loaded tile holds the position) the rows of the last decision.
+fn unverified_lines(model: &dyn ReadModel, navigation: &Navigation) -> Vec<String> {
+    if !navigation
+        .selection()
+        .is_some_and(|selection| selection.unverified)
+    {
+        return Vec::new();
+    }
+    match navigation.evidence(model) {
+        Some(Evidence::Unchecked(rows)) => SelectionNotice::Unverified { rows }.unverified_lines(),
+        Some(Evidence::Reaches | Evidence::NoneReach) => Vec::new(),
+        None => navigation.notice().unverified_lines(),
+    }
+}
+
+/// Describes the selection and the keyboard focus (FD I1 to I3). With no grid
+/// the focus line still reads "none". The focus line is a pure function of the
+/// focus snapshot and of whether the focused tick is the selected one.
 #[must_use]
 pub fn readout(model: Option<&dyn ReadModel>, navigation: &Navigation) -> Readout {
     let Some(model) = model else {
         return Readout {
             selected: None,
+            unverified: Vec::new(),
             focus_line: "Keyboard focus: none".to_owned(),
         };
     };
     let selected = navigation
         .selection()
-        .and_then(|selection| model.tick(&selection.key))
-        .map(|tick| tick_readout(tick, &model.membership(tick.key())));
+        .and_then(|selection| selected_readout(model, &selection.position));
     Readout {
         selected,
-        focus_line: focus_line(model, navigation),
+        unverified: unverified_lines(model, navigation),
+        focus_line: focus_line(navigation),
+    }
+}
+
+/// The hover preview's text (FD I4): for a tick `1/5 beat tick: Bar 1, beat 1,
+/// 1/5 of a beat, frame 4,800`; for a span `Bar {bar}, beat group {n}.` and then
+/// the explanation of the span. `None` for every other hit.
+#[must_use]
+pub fn hover_text(model: &dyn ReadModel, hit: &Hit) -> Option<String> {
+    match hit {
+        Hit::Tick { division, tick } => {
+            let found = model.tick(&tick.coordinate)?;
+            Some(format!(
+                "1/{division} beat tick: {}, {}",
+                bar_beat(found),
+                frame_phrase(found)
+            ))
+        }
+        Hit::Span {
+            division,
+            bar,
+            group,
+        } => {
+            let step = model
+                .spans(*division)
+                .into_iter()
+                .find(|known| known.group == *group)?
+                .frames_per_step;
+            Some(format!(
+                "Bar {bar}, beat group {group}. {}",
+                texts::unavailable(*division, &step)
+            ))
+        }
+        Hit::RowLabel { .. } | Hit::None => None,
     }
 }
