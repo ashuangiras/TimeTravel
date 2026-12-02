@@ -8,29 +8,66 @@
 
 #![forbid(unsafe_code)]
 
+mod board;
+mod bridge_gate;
+mod drawing_plan;
+mod estimate;
 mod grid;
+mod hit;
 mod inspector;
 mod layout;
+mod membership;
 mod message;
 mod navigation;
+mod planner;
 mod ratio;
+mod rows;
 mod session;
 mod settings;
+mod tiles;
 mod viewer;
 mod viewport;
 
+pub use board::MessageBoard;
+pub use bridge_gate::{BridgeGate, Completion, InWorker, Offer, RequestKind, Sent};
+pub use drawing_plan::{DrawingInput, DrawingPlan, Shape, drawing_plan};
+pub use estimate::{
+    BUDGET, LeftOut, OverBudgetKind, RowFit, bar_base_cost, bar_cost, bar_of, estimate, fit_rows,
+    range_extent, row_cost, window_width,
+};
 pub use grid::{
     DisplayedGrid, GridReadError, PositionKey, ROW_DIVISIONS, Row, RulerBar, RulerBeat, Tick, rows,
 };
+pub use hit::{
+    DRAG_THRESHOLD_PX, Gesture, GestureEnd, HIT_TOLERANCE_PX, Hit, HitInput, WheelStep,
+    canvas_hit_test, sanitize_drag, sanitize_press, sanitize_track_width, sanitize_wheel,
+};
 pub use inspector::{Readout, TickReadout, readout};
-pub use layout::{Layout, RulerMark, RulerMarks, ruler_marks};
-pub use message::{LATCHED_ENGINE_FAILURE, Message, MessageKind, NO_GRID_YET, NOTHING_SELECTED};
-pub use navigation::{CLICK_TOLERANCE_PX, Key, Navigation, Selection, TickFocus, hit_test};
+pub use layout::{Layout, RulerMark, RulerMarks, ruler_marks, tile_ruler_marks};
+pub use membership::{Members, MembershipState, state_from_tile};
+pub use message::{
+    LATCHED_ENGINE_FAILURE, Message, MessageKind, NO_GRID_YET, NOTHING_SELECTED, SelectionNotice,
+    texts,
+};
+pub use navigation::{
+    CLICK_TOLERANCE_PX, Evidence, Key, Navigation, Selection, TickFocus, hit_test,
+};
+pub use planner::{
+    Action, FetchKind, Plan, PlanInput, RequestMemory, RowPlan, RowSegment, RowState,
+    WindowRequest, first_window, is_eligible, member_request, pin_request, plan,
+};
 pub use ratio::Ratio;
-pub use session::{Answered, Bridge, BridgeAnswer, Effect, GridSession, Press, Submission};
+pub use rows::{AddRefusal, MAX_DIVISION, MAX_ROWS, RemoveFocus, RowList, focus_after_remove};
+pub use session::{
+    AddOutcome, Answered, Applied, Bridge, BridgeAnswer, Disposition, Effect, Event, GridSession,
+    Outgoing, Press, ReadModel, Received, RemoveOutcome, Submission, UpdateStart,
+};
 pub use settings::{
     COUNTS_OPTIONS, CountsOption, GROUPING_OPTIONS, GroupingOption, METER_OPTIONS, MeterOption,
     SettingsDraft, SettingsField, SettingsProblem,
 };
-pub use viewer::ViewerState;
-pub use viewport::Viewport;
+pub use tiles::{
+    Eviction, MAX_TILES, Neighbour, TickRef, Tile, TileStore, UnavailableGroup, UnavailableSpan,
+};
+pub use viewer::{RowLabel, ViewerState};
+pub use viewport::{Scrollbar, Viewport, Zoom};

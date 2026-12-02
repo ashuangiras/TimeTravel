@@ -198,7 +198,7 @@ Priority: Must have. Requirements: FR7.3, NFR6. [UQ5]
 
 Acceptance criteria:
 - **AC7.2.1** (first slice) Given the grid is shown, when I look at the timeline, then a pinned ruler of bars and beats and rows for the 1/2, 1/3, 1/4, 1/5 and 1/6 of a beat are shown, each labeled as a fraction of a beat, and the 1/2 tick at frame 12,000 sits at the same horizontal position on every row that reaches it (1/2, 1/4 and 1/6).
-- **AC7.2.2** Given the rows, when I add the division 7 and remove the division 3, then the 1/7 row appears and the 1/3 row disappears; when I try to add -1 or 1.5, then it is refused with a plain-language message and the rows do not change.
+- **AC7.2.2** Given the rows, when I add the division 7 and remove the division 3, then the 1/7 row appears and the 1/3 row disappears; when I try to add -1 or 1.5, then it is refused with a plain-language message and the rows do not change. Given a selected tick, when I remove a row, then the selection is cleared only if the engine's own membership says that no remaining row reaches the selected position; if no remaining row reaches it but some could not be checked, the selection is kept with an explicit unverified status that names those rows and is decided again when their membership is known (the inspector wording is U6's); a fetch, an eviction or a failed check alone never clears it. [amended 2026-12-02, U5 Code Generation, with FR7.9]
 - **AC7.2.3** Given a division that is finer than one frame in some beat groups of an irregular meter, when the row is shown, then those spans are marked unavailable by text or a pattern and not by colour alone, they are explained, and the explanation can be reached by keyboard as well as by pointer.
 
 ### US7.3 Pan and zoom from overview to single frames
@@ -238,7 +238,7 @@ Priority: Must have. Requirements: FR7.9, FR7.10, FR7.11, NFR6. [UQ5]
 Acceptance criteria:
 - **AC7.5.1** Given a tick is selected and an update is pending or has failed, when the state is shown, then the previous grid stays visible, dimmed and labelled in text "Previous result", the tick is still selected and the inspector still describes it, and the loading or error message is announced as text.
 - **AC7.5.2** Given a Start bar or Bars to show of 0, when I choose Update grid, then focus is on the first invalid field, the message names the rule and the previous grid is still visible.
-- **AC7.5.3** Given a successful update with changed settings or a changed range, when the new grid appears, then nothing is selected and the inspector says so.
+- **AC7.5.3** Given a successful update with changed settings or a changed range, when the new grid appears, then nothing is selected and the inspector says so. A row removal is not a change of settings or range; its selection rule, including the retained-as-unverified outcome, is in AC7.2.2. [amended 2026-12-02, U5 Code Generation]
 - **AC7.5.4** Given two Update grid requests submitted one after the other, when the earlier request's result arrives after the later one's, then the viewer still shows the later request's result and status.
 - **AC7.5.5** Given the viewer has just opened, when I look at it, then the settings hold the pre-filled values, the timeline is empty, nothing is selected and no "Previous result" label is shown.
 - **AC7.5.6** Given the first update, with no earlier grid, is pending or fails, when the state is shown, then the timeline stays empty, a text message announces loading or the error, and no "Previous result" label is shown.

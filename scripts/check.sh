@@ -27,7 +27,11 @@
 # From B1 checkpoint 4, step 3 also builds the viewer with Trunk (the bridge as
 # its own WebAssembly module, then the viewer's) and checks that the shipped
 # output does not contain the draw-count attribute, which belongs to the
-# test-and-measurement build only (nor the test-only guard_check module). Step 3
+# test-and-measurement build only (nor the test-only guard_check module). From
+# U5, that search covers every measurement-only name (the hook, the bridge-memory
+# accessor, the two measurement JavaScript files, `engineMs` and the ten `tt:`
+# marks), the measurement variant is built from index-measure.html, and each name
+# is proved present in dist/viewer-measure. Step 3
 # also checks that the shipped command line build holds only the `timetravel`
 # program (the stderr helper is a test target) and that the viewer crate has no
 # default feature.
@@ -267,40 +271,83 @@ lint() {
   fi
 }
 
-# The draw count is an attribute that exists only in the test-and-measurement
-# build (the `measure` feature, off by default). The shipped viewer must not
-# contain its name anywhere in its built files (dist/viewer).
-DRAW_COUNT_ATTRIBUTE="data-draw-count"
+# The measurement-only names (SC8, NFR4.4): the draw-count attribute, the
+# hook, the bridge-memory accessor, the two measurement JavaScript files, the
+# worker's `engineMs` field and each of the ten performance marks, written out
+# by full name (not the generic words `setView` or `memory`). They exist only in
+# the test-and-measurement build (the `measure` feature, off by default, and the
+# files index-measure.html loads). The shipped viewer must not contain any of
+# them anywhere in its built files (dist/viewer), and the measurement build must
+# contain every one, or the search proves nothing.
+MEASURE_NAMES="__ttMeasure __ttBridgeMemoryBytes bridge-loader-measure bridge-worker-measure data-draw-count engineMs tt:request-wanted tt:request-sent tt:response-received tt:parsed tt:applied tt:first-draw tt:draw-start tt:draw-end tt:worker-created tt:worker-ready"
 SHIPPED_DIST="dist/viewer"
 MEASURE_DIST="dist/viewer-measure"
+# The page the measurement variant is built from: a copy of index.html that
+# loads the measurement variants of the shim and the worker. Trunk writes it
+# out as the site root with --html-output index.html.
+MEASURE_PAGE="crates/timetravel-viewer/index-measure.html"
 
-# Builds the viewer with Trunk: the engine's bridge module is built separately
-# by the pre-build hook in Trunk.toml, then the viewer's own module. --offline
-# makes Trunk skip its update check and refuse to download any tool.
-build_viewer() {
-  trunk build --release --offline --locked || return 1
-  for built in index.html bridge-loader.js bridge-loader-core.js bridge/timetravel_bridge.js bridge/timetravel_bridge_bg.wasm; do
-    if [ ! -f "$SHIPPED_DIST/$built" ]; then
-      echo "check: the shipped viewer is missing $SHIPPED_DIST/$built" >&2
+# Every file a built viewer folder must hold: the shipped page and its worker,
+# or the measurement page with its measurement shim and worker.
+require_built_files() {
+  # $1 folder, $2 label, the rest the file names (local: this script's other
+  # functions, run_step among them, keep their own variables of the same names)
+  local folder="$1" label="$2" built
+  shift 2
+  for built in "$@"; do
+    if [ ! -f "$folder/$built" ]; then
+      echo "check: the $label is missing $folder/$built" >&2
       return 1
     fi
   done
+}
+
+# Searches a built folder for every measurement-only name: with `absent` none
+# may be found (the shipped viewer, listing the files that hold it); with
+# `present` each must be found (the measurement build, the control that proves
+# the search).
+check_measure_names() {
+  # $1 folder, $2 absent or present
+  local folder="$1" want="$2" bad=0 marker_name
+  for marker_name in $MEASURE_NAMES; do
+    if grep -rqaF -- "$marker_name" "$folder"; then
+      if [ "$want" = "absent" ]; then
+        echo "check: the shipped viewer contains $marker_name (it belongs to the measurement build only):" >&2
+        grep -rlaF -- "$marker_name" "$folder" >&2
+        bad=1
+      fi
+    elif [ "$want" = "present" ]; then
+      echo "check: the measurement build does not contain $marker_name, so the shipped-output check cannot be trusted." >&2
+      bad=1
+    fi
+  done
+  return "$bad"
+}
+
+# Builds the viewer with Trunk: the engine's bridge module is built separately
+# by the pre-build hook in Trunk.toml, then the viewer's own module. --offline
+# makes Trunk skip its update check and refuse to download any tool. The
+# measurement variant is built from its own page (index-measure.html) with
+# `--html-output index.html`, so dist/viewer-measure has the measurement page as
+# its index.html; the same command is in the Trunk.toml header and in
+# measure/README.md.
+build_viewer() {
+  trunk build --release --offline --locked || return 1
+  require_built_files "$SHIPPED_DIST" "shipped viewer" index.html bridge-loader.js bridge-loader-core.js bridge-client-core.js bridge-worker.js bridge-worker-core.js bridge/timetravel_bridge.js bridge/timetravel_bridge_bg.wasm || return 1
   # The measurement variant is built as the control for the check below: it
-  # must contain the attribute, or the check proves nothing.
-  trunk build --release --offline --locked --features measure --dist "$MEASURE_DIST" || return 1
-  if ! grep -rqa "$DRAW_COUNT_ATTRIBUTE" "$MEASURE_DIST"; then
-    echo "check: the measurement build does not contain $DRAW_COUNT_ATTRIBUTE, so the shipped-output check cannot be trusted." >&2
+  # must contain every name, or the check proves nothing.
+  trunk build --release --offline --locked --features measure --dist "$MEASURE_DIST" --html-output index.html "$MEASURE_PAGE" || return 1
+  require_built_files "$MEASURE_DIST" "measurement build" index.html bridge-loader-measure.js bridge-loader-core.js bridge-client-core.js bridge-worker-measure.js bridge-worker-core.js bridge/timetravel_bridge.js bridge/timetravel_bridge_bg.wasm || return 1
+  if ! grep -qF "bridge-loader-measure.js" "$MEASURE_DIST/index.html"; then
+    echo "check: $MEASURE_DIST/index.html is not the measurement page (it does not load bridge-loader-measure.js)." >&2
     return 1
   fi
+  check_measure_names "$MEASURE_DIST" present || return 1
   # Build the shipped variant last, so dist/viewer is what the check judges and
   # what `trunk serve` shows.
   trunk build --release --offline --locked || return 1
-  if grep -rqa "$DRAW_COUNT_ATTRIBUTE" "$SHIPPED_DIST"; then
-    echo "check: the shipped viewer contains $DRAW_COUNT_ATTRIBUTE (it belongs to the measurement build only):" >&2
-    grep -rla "$DRAW_COUNT_ATTRIBUTE" "$SHIPPED_DIST" >&2
-    return 1
-  fi
-  echo "  shipped viewer ($SHIPPED_DIST) does not contain $DRAW_COUNT_ATTRIBUTE; the measurement build does"
+  check_measure_names "$SHIPPED_DIST" absent || return 1
+  echo "  shipped viewer ($SHIPPED_DIST) contains none of the measurement names ($MEASURE_NAMES); the measurement build contains every one"
   # The test-only guard-check module (an example target of the viewer crate)
   # must not be shipped, in any file or file name.
   if grep -rqa "guard_check" "$SHIPPED_DIST" || find "$SHIPPED_DIST" -name '*guard_check*' | grep -q .; then

@@ -1,26 +1,52 @@
-// The frame-rate script (NFR4.1, NFR4.2, NFR3.8). Run from the repository root:
+// The frame-rate script (NFR4.1, NFR4.2, NFR4.3, NFR3.8). Run from the repository
+// root after bash scripts/check.sh has built dist/viewer-measure:
 //
-//   trunk build --release --offline --features measure --dist dist/viewer-measure
-//   node measure/frame-rate.mjs [--rounds N] [--dist dist/viewer-measure] [--browser chrome|firefox]
+//   node measure/frame-rate.mjs                      the four workloads of NFR4.1, three runs each
+//   node measure/frame-rate.mjs --workloads 1,4b     some of them (1, 2, 3, 4a, 4b)
+//   node measure/frame-rate.mjs --rounds 1 --min-frames 120     a short run, to prove the script works
+//   node measure/frame-rate.mjs --baseline [--rounds N]         U1's three Zoom in presses (NFR4.3)
+//   options: --dist dist/viewer-measure   (the measurement build; built from index-measure.html,
+//            see measure/README.md: trunk build --release --offline --locked --features measure
+//            --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html)
 //
-// It serves the MEASUREMENT build of the viewer on 127.0.0.1 (a free port, for
-// the length of the run), opens it in headless Chrome, presses Update grid, then
-// applies the three Zoom in presses one at a time with real mouse events.
+// It serves the MEASUREMENT build of the viewer on 127.0.0.1 (a free port, for the
+// length of the run), opens it in headless Chrome and drives it with REAL pointer and
+// wheel events over the DevTools protocol. All four workloads use the same event rate:
+// one input event is dispatched per animation frame (the script awaits the next frame
+// before each event), and one wheel notch is one event of deltaY +-100 followed by 20 idle
+// frames. A run is the gesture sequence of the workload repeated until at least
+// --min-frames (600) frames are recorded; each workload is run --rounds (3) times and every
+// run is listed.
 //
-// For each press it notes the time of the press (the page's own click event),
-// waits until the timeline's read-only draw count (data-draw-count, which only
-// the measurement build carries) increases, and counts the animation frames from
-// the press to the first frame after that increase. Idle time between presses is
-// never counted. It reports, per press, the frames, the milliseconds from press
-// to redraw and the frame rate computed from them, then the same overall, in the
-// fixed report layout (measure/report.js), with the browser version.
+//   (1) default grid: two bars, rows 2 to 6. 3 notches in at the track centre, a drag of
+//       100 events right then 100 left at 6 px an event, 3 notches out.
+//   (2) 1,000-bar range, rows 2 to 6. 9 notches in at the track centre, a drag of 100 right
+//       and 100 left at 6 px, 9 notches out; windows load during the gesture.
+//   (3) the heaviest Fit view: two bars and 12 rows with the 12 largest divisions d for which
+//       the Fit step is at least 4 px, track / (8 d) >= 4, that is d_max = floor(track / 32)
+//       and the rows d_max - 11 to d_max (computed from the recorded track width and printed).
+//       1 notch in at the centre, a drag of 50 events right, 100 left and 50 right at 6 px, 1
+//       notch out.
+//   (4) the close-up at the single-frame floor: (4a) from a two-bar range, notches in at the
+//       pixel where frame 4,000 lies at Fit, round(4000 / 192000 x track); (4b) from a
+//       1,000-bar range, at x = 0, the range start; as many notches in as the floor needs
+//       (found by the script and printed), a drag of 100 events left then 100 right at 4 px,
+//       then the same number of notches out.
 //
-// A single press yields only a frame or two, so the per-press figure depends on
-// where in a frame the press fell; the overall figure is the baseline. Neither
-// is a gate and the script always exits 0 for a missed target. With --rounds N it
-// repeats Fit range and the three presses N times and pools every press.
+// WHAT IS COUNTED. A frame is the interval between two consecutive requestAnimationFrame
+// timestamps. The ACTIVE-INTERACTION figures count every frame from the first event of the
+// sequence to 20 frames after its last event, EXCEPT idle window wait: a frame lying wholly
+// between tt:request-wanted and the tt:applied that leaves nothing wanted, with no event
+// dispatched in it and none of the three response tasks (tt:response-received, tt:parsed,
+// tt:applied, and the tt:first-draw of the draw that follows) in it. A frame in which a
+// response is received, parsed, applied or drawn IS counted, and is marked as such when it is
+// slow. The FULL GESTURE INCLUDING IDLE WAIT is reported beside it, labelled, with the idle
+// wait itself as its own figure and the frames in which an event was dispatched alone. The
+// viewer's own draw time (tt:draw-end - tt:draw-start) is reported beside them.
+// Chrome's version, the run mode (headless), the window, the device pixel ratio and the track
+// width are printed. Native baseline and browser timings are never subtracted from one another.
+// Nothing here is a gate; the script always exits 0 for a missed target.
 
-import { arch, cpus, platform } from "node:os";
 import { existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 
@@ -28,28 +54,282 @@ import { browserKind, launchBrowser } from "./browsers.mjs";
 import { sleep } from "./cdp.mjs";
 import { renderReport } from "./report.js";
 import { repositoryRoot, startServer } from "./serve.mjs";
+import {
+  INIT_SCRIPT,
+  LABEL,
+  describeRun,
+  fixed,
+  machineText,
+  openViewer,
+  pageNow,
+  percentile,
+  readMarks,
+  setField,
+  setRows,
+  settle,
+  updateGrid,
+} from "./viewer-driver.mjs";
 
-const IDLE_BETWEEN_PRESSES_MS = 600;
-const PRESSES = 3;
+const FRAME_MS = 16.7;
+// Chrome without cross-origin isolation rounds performance.now() and the animation-frame
+// timestamps to 0.1 ms, so frames at the display's own 16.67 ms cadence show as 16.6 to 16.8
+// ms and some count as "over 16.7 ms". The count of frames over 20 ms (a vsync actually
+// missed) is printed beside it, so the figure is not mistaken for dropped frames.
+const MISSED_VSYNC_MS = 20;
+const IDLE_FRAMES_AFTER_NOTCH = 20;
+const RESPONSE_TASK_MARKS = new Set(["tt:response-received", "tt:parsed", "tt:applied", "tt:first-draw"]);
 
 function parseArguments(argv) {
-  const options = { rounds: 1, dist: join(repositoryRoot, "dist", "viewer-measure") };
+  const options = { rounds: null, minFrames: 600, dist: join(repositoryRoot, "dist", "viewer-measure"), workloads: ["1", "2", "3", "4a", "4b"], baseline: false };
   for (let index = 0; index < argv.length; index += 1) {
-    if (argv[index] === "--rounds") options.rounds = Number.parseInt(argv[++index], 10);
-    else if (argv[index] === "--dist") options.dist = resolve(argv[++index]);
-    else if (argv[index] === "--browser") index += 1; // read by browsers.mjs
-    else throw new Error(`unknown argument ${argv[index]}`);
+    const name = argv[index];
+    if (name === "--rounds") options.rounds = Number.parseInt(argv[++index], 10);
+    else if (name === "--min-frames") options.minFrames = Number.parseInt(argv[++index], 10);
+    else if (name === "--dist") options.dist = resolve(argv[++index]);
+    else if (name === "--workloads") options.workloads = argv[++index].split(",");
+    else if (name === "--baseline") options.baseline = true;
+    else if (name === "--browser") index += 1; // read by browsers.mjs
+    else throw new Error(`unknown argument ${name}`);
   }
+  options.rounds ??= options.baseline ? 1 : 3;
   if (!Number.isInteger(options.rounds) || options.rounds < 1) throw new Error("--rounds must be a positive whole number");
+  if (!Number.isInteger(options.minFrames) || options.minFrames < 1) throw new Error("--min-frames must be a positive whole number");
+  const known = ["1", "2", "3", "4a", "4b"];
+  const unknown = options.workloads.filter((name) => !known.includes(name));
+  if (unknown.length > 0) throw new Error(`unknown workload ${unknown}; the workloads are ${known}`);
   return options;
 }
 
-// Installed once in the page. arm(testId) returns at once; the probe it makes
-// settles when the next click on that button has been drawn.
-const PROBE = `(() => {
+const options = parseArguments(process.argv.slice(2));
+if (!existsSync(join(options.dist, "index.html"))) {
+  process.stderr.write(
+    `frame-rate: ${options.dist} is missing. Run bash scripts/check.sh, or build the measurement variant:\n  trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html\n`,
+  );
+  process.exit(1);
+}
+
+// ---------------------------------------------------------------------------
+// Real input, one event per animation frame
+// ---------------------------------------------------------------------------
+
+class Input {
+  constructor(page, rect) {
+    this.page = page;
+    this.rect = rect;
+  }
+
+  nextFrame() {
+    return this.page.evaluate("new Promise((done) => requestAnimationFrame(() => done(true)))");
+  }
+
+  async idleFrames(count) {
+    for (let frame = 0; frame < count; frame += 1) await this.nextFrame();
+  }
+
+  mouse(type, x, y, buttons = 0, extra = {}) {
+    return this.page.send("Input.dispatchMouseEvent", { type, x: this.rect.x + x, y: this.rect.y + y, button: buttons ? "left" : "none", buttons, ...extra });
+  }
+
+  /** One wheel notch (one event of deltaY, then idle frames). */
+  async notch(x, y, deltaY) {
+    await this.nextFrame();
+    await this.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: this.rect.x + x, y: this.rect.y + y, deltaX: 0, deltaY });
+    await this.idleFrames(IDLE_FRAMES_AFTER_NOTCH);
+  }
+
+  /** One drag: the press, a move per frame for each segment ({ count, dx } at y), the release. */
+  async drag(x, y, segments) {
+    await this.nextFrame();
+    await this.mouse("mouseMoved", x, y);
+    await this.nextFrame();
+    await this.mouse("mousePressed", x, y, 1, { clickCount: 1 });
+    let at = x;
+    for (const { count, dx } of segments) {
+      for (let event = 0; event < count; event += 1) {
+        await this.nextFrame();
+        at += dx;
+        await this.mouse("mouseMoved", at, y, 1);
+      }
+    }
+    await this.nextFrame();
+    await this.mouse("mouseReleased", at, y, 0, { button: "left", clickCount: 1 });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// The workloads
+// ---------------------------------------------------------------------------
+
+/** Wheel notches in at (x, y) until the view is at the floor; the number it took (at most 40). */
+async function notchesToFloor(page, input, x, y) {
+  for (let notches = 1; notches <= 40; notches += 1) {
+    await input.notch(x, y, -100);
+    const view = JSON.parse(await page.evaluate("window.__ttMeasure.view()"));
+    if (view.atFloor) return notches;
+  }
+  throw new Error("the view did not reach the floor in 40 notches");
+}
+
+async function setupViewer(page, url, { bars }) {
+  const layout = await openViewer(page, url);
+  if (bars !== 2) await setField(page, "settings-bars-input", String(bars));
+  await updateGrid(page);
+  await settle(page);
+  return layout;
+}
+
+/** What a workload needs: its setup, its sequence and the numbers it prints. */
+async function prepareWorkload(page, url, name) {
+  const y = 100;
+  if (name === "1" || name === "2") {
+    const layout = await setupViewer(page, url, { bars: name === "1" ? 2 : 1000 });
+    const notches = name === "1" ? 3 : 9;
+    const cx = LABEL + layout.track / 2;
+    return {
+      layout,
+      title: name === "1" ? "(1) default grid: two bars, rows 2 to 6" : "(2) 1,000-bar range, rows 2 to 6 (windows load during the gesture)",
+      details: `${notches} notches in at the track centre (x = ${cx}), a drag of 100 events right then 100 left at 6 px, ${notches} notches out`,
+      async sequence(input) {
+        for (let notch = 0; notch < notches; notch += 1) await input.notch(cx, y, -100);
+        await input.drag(cx, y, [{ count: 100, dx: 6 }, { count: 100, dx: -6 }]);
+        for (let notch = 0; notch < notches; notch += 1) await input.notch(cx, y, 100);
+      },
+    };
+  }
+  if (name === "3") {
+    const layout = await openViewer(page, url);
+    const dMax = Math.floor(layout.track / 32);
+    const rows = Array.from({ length: 12 }, (_, index) => dMax - 11 + index);
+    await updateGrid(page);
+    await setRows(page, rows);
+    await settle(page);
+    const cx = LABEL + layout.track / 2;
+    const sum = rows.reduce((a, b) => a + b, 0);
+    return {
+      layout,
+      title: "(3) the heaviest Fit view: two bars and 12 rows",
+      details: `track ${layout.track} px: d_max ${dMax}, rows 1/${rows[0]} to 1/${dMax} (sum ${sum}, ${4 * (1 + sum)} estimated positions a bar, about ${2 * 4 * sum} ticks at Fit); 1 notch in at the track centre, a drag of 50 events right, 100 left and 50 right at 6 px, 1 notch out`,
+      async sequence(input) {
+        await input.notch(cx, y, -100);
+        await input.drag(cx, y, [{ count: 50, dx: 6 }, { count: 100, dx: -6 }, { count: 50, dx: 6 }]);
+        await input.notch(cx, y, 100);
+      },
+    };
+  }
+  // (4a) and (4b): the close-up at the floor.
+  const wide = name === "4b";
+  const layout = await setupViewer(page, url, { bars: wide ? 1000 : 2 });
+  const x = wide ? LABEL : LABEL + Math.round((4000 / 192000) * layout.track);
+  const rect = (await page.centreOf("timeline-canvas")).rect;
+  const notches = await notchesToFloor(page, new Input(page, rect), x, y);
+  return {
+    layout,
+    title: wide ? "(4b) the close-up at the single-frame floor, from a 1,000-bar range" : "(4a) the close-up at the single-frame floor, from a two-bar range",
+    details: `${notches} notches in at x = ${x - LABEL} of the track (${wide ? "the range start" : "frame 4,000 at Fit"}), a drag of 100 events left then 100 right at 4 px, ${notches} notches out`,
+    async sequence(input) {
+      for (let notch = 0; notch < notches; notch += 1) await input.notch(x, y, -100);
+      await input.drag(LABEL + layout.track / 2, y, [{ count: 100, dx: -4 }, { count: 100, dx: 4 }]);
+      for (let notch = 0; notch < notches; notch += 1) await input.notch(x, y, 100);
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// One run and its analysis
+// ---------------------------------------------------------------------------
+
+async function runOnce(page, workload) {
+  await page.click("fit-range-button");
+  await settle(page, 250);
+  const rect = (await page.centreOf("timeline-canvas")).rect;
+  const input = new Input(page, rect);
+  const since = await pageNow(page);
+  await page.evaluate("(() => { const r = window.__ttRecorder; r.frames.length = 0; r.events.length = 0; r.on = true; })()");
+  let sequences = 0;
+  for (;;) {
+    await workload.sequence(input);
+    sequences += 1;
+    const { frames, events } = await page.evaluate("({ frames: window.__ttRecorder.frames.length, events: window.__ttRecorder.events.length })");
+    if (frames >= options.minFrames + IDLE_FRAMES_AFTER_NOTCH && events > 0) break;
+    if (sequences > 50) throw new Error("the sequence did not record enough frames in 50 repeats");
+  }
+  await input.idleFrames(IDLE_FRAMES_AFTER_NOTCH);
+  const recorded = await page.evaluate("(() => { const r = window.__ttRecorder; r.on = false; return { frames: r.frames.slice(), events: r.events.slice() }; })()");
+  const marks = await readMarks(page, since);
+  return { sequences, ...analyse(recorded.frames, recorded.events, marks) };
+}
+
+function analyse(frames, events, marks) {
+  const firstEvent = events[0];
+  const lastEvent = events.at(-1);
+  const at = (time) => {
+    for (let k = 1; k < frames.length; k += 1) if (frames[k] >= time) return k;
+    return frames.length - 1;
+  };
+  const startK = at(firstEvent);
+  const endK = Math.min(at(lastEvent) + IDLE_FRAMES_AFTER_NOTCH, frames.length - 1);
+  // The windows of idle wait: tt:request-wanted to the tt:applied that leaves nothing wanted.
+  const waits = [];
+  let open = null;
+  for (const mark of marks) {
+    if (mark.name === "tt:request-wanted" && open === null) open = mark.at;
+    else if (mark.name === "tt:applied" && mark.detail.outstanding === false && open !== null) {
+      waits.push({ from: open, to: mark.at });
+      open = null;
+    }
+  }
+  if (open !== null) waits.push({ from: open, to: frames[endK] });
+  const responseTimes = marks.filter((mark) => RESPONSE_TASK_MARKS.has(mark.name)).map((mark) => mark.at);
+  const inside = (time, from, to) => time > from && time <= to;
+  const rows = [];
+  for (let k = startK; k <= endK; k += 1) {
+    const from = frames[k - 1];
+    const to = frames[k];
+    const hasEvent = events.some((time) => inside(time, from, to));
+    const hasResponse = responseTimes.some((time) => inside(time, from, to));
+    const idleWait = !hasEvent && !hasResponse && waits.some((wait) => from >= wait.from && to <= wait.to);
+    rows.push({ ms: to - from, hasEvent, hasResponse, idleWait });
+  }
+  const active = rows.filter((row) => !row.idleWait);
+  const draws = [];
+  let started = null;
+  for (const mark of marks) {
+    if (mark.name === "tt:draw-start") started = mark.at;
+    else if (mark.name === "tt:draw-end" && started !== null) {
+      draws.push(mark.at - started);
+      started = null;
+    }
+  }
+  const slow = active.filter((row) => row.ms > FRAME_MS);
+  return {
+    full: rows.map((row) => row.ms),
+    active: active.map((row) => row.ms),
+    eventFrames: rows.filter((row) => row.hasEvent).map((row) => row.ms),
+    slow: slow.length,
+    slowWithResponse: slow.filter((row) => row.hasResponse).length,
+    missedVsync: active.filter((row) => row.ms > MISSED_VSYNC_MS).length,
+    idleFrames: rows.length - active.length,
+    waits: waits.map((wait) => wait.to - wait.from),
+    draws,
+    requests: marks.filter((mark) => mark.name === "tt:request-sent").length,
+    bytes: marks.filter((mark) => mark.name === "tt:response-received").reduce((sum, mark) => sum + (mark.detail.bytes ?? 0), 0),
+  };
+}
+
+const p = (values, percent) => fixed(percentile(values, percent), 1);
+
+function runRow(number, run) {
+  const waits = run.waits.length === 0 ? "none" : `${run.waits.length} wait(s), p50 ${p(run.waits, 50)} ms, p95 ${p(run.waits, 95)} ms`;
+  return `Run ${number}: ACTIVE INTERACTION (idle window wait excluded) p50 ${p(run.active, 50)} ms, p95 ${p(run.active, 95)} ms, ${run.slow} of ${run.active.length} frames over ${FRAME_MS} ms (${run.slowWithResponse} of the slow ones had a response received, parsed, applied or drawn in them; ${run.missedVsync} were over ${MISSED_VSYNC_MS} ms, a missed vsync); FULL GESTURE INCLUDING IDLE WAIT (${run.full.length} frames, ${run.idleFrames} idle-wait) p50 ${p(run.full, 50)} ms, p95 ${p(run.full, 95)} ms; frames with an event dispatched p50 ${p(run.eventFrames, 50)} ms, p95 ${p(run.eventFrames, 95)} ms (${run.eventFrames.length} frames); draw p50 ${p(run.draws, 50)} ms, p95 ${p(run.draws, 95)} ms (${run.draws.length} draws); idle window wait ${waits}; ${run.requests} request(s), ${run.bytes} response bytes; ${run.sequences} sequence(s)`;
+}
+
+// ---------------------------------------------------------------------------
+// U1's baseline (NFR4.3): the three Zoom in presses
+// ---------------------------------------------------------------------------
+
+const PRESS_PROBE = `(() => {
   const canvas = document.querySelector('[data-testid="timeline-canvas"]');
   const draws = () => Number(canvas.getAttribute("data-draw-count") ?? "0");
-  // The time of every animation frame, kept to show the display's own cadence around each press.
   window.__frames = [];
   const record = (time) => { window.__frames.push(time); requestAnimationFrame(record); };
   requestAnimationFrame(record);
@@ -62,13 +342,8 @@ const PROBE = `(() => {
       probe.pressedAt = performance.now();
       const tick = () => {
         probe.frames += 1;
-        if (draws() > probe.before) {
-          probe.redrawnAt = performance.now();
-          probe.after = draws();
-          probe.done = true;
-        } else {
-          requestAnimationFrame(tick);
-        }
+        if (draws() > probe.before) { probe.redrawnAt = performance.now(); probe.after = draws(); probe.done = true; }
+        else requestAnimationFrame(tick);
       };
       requestAnimationFrame(tick);
     }, { capture: true, once: true });
@@ -82,41 +357,18 @@ async function press(page, testId) {
   await page.waitFor("window.__probe.done", { timeout: 5000, label: `the redraw after ${testId}` });
   await sleep(150);
   const probe = await page.evaluate("window.__probe");
-  // The gaps between animation frames from 100 ms before the press to 100 ms after the redraw.
   const times = await page.evaluate(`window.__frames.filter((time) => time >= ${probe.pressedAt - 100} && time <= ${probe.redrawnAt + 100})`);
   const gaps = times.slice(1).map((time, index) => time - times[index]).sort((a, b) => a - b);
-  return {
-    frames: probe.frames,
-    ms: probe.redrawnAt - probe.pressedAt,
-    draws: probe.after - probe.before,
-    longestGap: gaps.at(-1) ?? null,
-    medianGap: gaps[Math.floor(gaps.length / 2)] ?? null,
-  };
+  return { frames: probe.frames, ms: probe.redrawnAt - probe.pressedAt, draws: probe.after - probe.before, longestGap: gaps.at(-1) ?? null, medianGap: gaps[Math.floor(gaps.length / 2)] ?? null };
 }
 
-const options = parseArguments(process.argv.slice(2));
-if (!existsSync(join(options.dist, "index.html"))) {
-  process.stderr.write(
-    `frame-rate: ${options.dist} is missing. Run: trunk build --release --offline --features measure --dist dist/viewer-measure\n`,
-  );
-  process.exit(1);
-}
-
-const { server, url } = await startServer({ mounts: [["/", options.dist]], isolated: false });
-const page = await launchBrowser(browserKind(), "frame-rate");
-try {
-  await page.navigate(url);
-  const ready = await page.waitFor("typeof timetravelBridge !== 'undefined' ? timetravelBridge.whenReady().then((x) => x === null) : false", { label: "the bridge" });
-  if (ready !== true) throw new Error("the bridge did not start");
-  await page.waitFor("document.querySelector('[data-testid=\"timeline-canvas\"]') !== null", { label: "the timeline" });
-  const hasCount = await page.evaluate(PROBE);
-  if (!hasCount) throw new Error("this build has no data-draw-count; build it with --features measure");
-
-  // Set-up, outside the zoom figures: Update grid shows the two-bar grid. It is also timed on its own, end to
-  // end (the bridge call, the viewer's conversion of the result, and the first draw), as extra information.
+async function baseline(page, url) {
+  const IDLE_BETWEEN_PRESSES_MS = 600;
+  const PRESSES = 3;
+  await openViewer(page, url);
+  if (!(await page.evaluate(PRESS_PROBE))) throw new Error("this build has no data-draw-count; build it with --features measure");
   const update = await press(page, "update-grid-button");
   await page.waitFor("document.querySelector('[data-testid=\"status-line\"]').textContent === 'Grid updated.'", { label: "Grid updated." });
-
   const presses = [];
   for (let round = 1; round <= options.rounds; round += 1) {
     if (round > 1) {
@@ -128,43 +380,85 @@ try {
       presses.push({ round, number, ...(await press(page, "zoom-in-button")) });
     }
   }
-
   const rate = (frames, ms) => (frames / ms) * 1000;
-  const gapText = (p) => (p.longestGap === null ? "no frame gap seen" : `animation-frame gaps around the press: longest ${p.longestGap.toFixed(1)} ms, median ${p.medianGap.toFixed(1)} ms`);
+  const gapText = (item) => (item.longestGap === null ? "no frame gap seen" : `animation-frame gaps around the press: longest ${item.longestGap.toFixed(1)} ms, median ${item.medianGap.toFixed(1)} ms`);
   const frameRows = presses.map(
-    (p) =>
-      `Press ${p.number}${options.rounds > 1 ? ` (round ${p.round})` : ""}: ${p.frames} frame${p.frames === 1 ? "" : "s"}, ${p.ms.toFixed(1)} ms from press to redraw, ${rate(p.frames, p.ms).toFixed(1)} FPS (${p.draws} draw${p.draws === 1 ? "" : "s"} counted); ${gapText(p)}`,
+    (item) => `Press ${item.number}${options.rounds > 1 ? ` (round ${item.round})` : ""}: ${item.frames} frame${item.frames === 1 ? "" : "s"}, ${item.ms.toFixed(1)} ms from press to redraw, ${rate(item.frames, item.ms).toFixed(1)} FPS (${item.draws} draw${item.draws === 1 ? "" : "s"} counted); ${gapText(item)}`,
   );
-  const totalFrames = presses.reduce((sum, p) => sum + p.frames, 0);
-  const totalMs = presses.reduce((sum, p) => sum + p.ms, 0);
+  const totalFrames = presses.reduce((sum, item) => sum + item.frames, 0);
+  const totalMs = presses.reduce((sum, item) => sum + item.ms, 0);
   frameRows.push(`Overall: ${totalFrames} frames in ${totalMs.toFixed(1)} ms, ${rate(totalFrames, totalMs).toFixed(1)} FPS`);
-  frameRows.push(
-    `Update grid, for information and not counted above: ${update.frames} frame${update.frames === 1 ? "" : "s"}, ${update.ms.toFixed(1)} ms from the press, through the bridge call and the viewer's conversion of the result, to the first frame after the redraw`,
-  );
+  frameRows.push(`Update grid, for information and not counted above: ${update.frames} frame${update.frames === 1 ? "" : "s"}, ${update.ms.toFixed(1)} ms from the press to the first frame after the redraw, the whole round trip through the worker`);
+  return { frameRows, fps: rate(totalFrames, totalMs), runs: presses.length };
+}
 
-  const browserLabel = await page.label();
-  process.stdout.write(
-    `${renderReport({
-      measured: `viewer redraw after each of ${PRESSES} Zoom in presses (two-bar overview to the first beat), from the press to the first animation frame after the draw count rises`,
-      request: "the viewer's default settings (120 quarter-note BPM, 4/4 grouped 1+1+1+1, 48 kHz, start bar 1, 2 bars, divisions 2 to 6) after Update grid",
-      machine: `${cpus()[0]?.model ?? "CPU not reported"} (${platform()} ${arch()}, ${cpus().length} logical processors)`,
-      browser: `${browserLabel} (headless, driven with real mouse events)`,
-      build: "viewer measurement build (--features measure, release, dist/viewer-measure)",
-      clock: "performance.now() in the page; frames counted with requestAnimationFrame",
-      runs: `${presses.length} Zoom in presses in ${options.rounds} round${options.rounds === 1 ? "" : "s"}, ${IDLE_BETWEEN_PRESSES_MS} ms idle before each (idle time excluded)`,
-      startup: null,
-      p50: null,
-      p95: null,
-      frameRows,
-      fps: rate(totalFrames, totalMs),
-      fpsRule: "met when the overall rate is at least 60 FPS",
-      notes: [
-        "each press is one discrete step, so this is an early baseline; continuous pan and zoom is measured when it exists (U5, U6)",
-        "a press yields one or two frames, so frames divided by milliseconds is bounded by how soon after the press the next animation frame falls, not by how fast the viewer can draw; the animation-frame gaps show whether any frame was dropped around the press",
-        "the engine is not called by zoom; the figure is the viewer's own redraw, kept separate from the engine's p95",
-      ],
-    })}\n`,
-  );
+// ---------------------------------------------------------------------------
+// Run
+// ---------------------------------------------------------------------------
+
+const { server, url } = await startServer({ mounts: [["/", options.dist]], isolated: false });
+const page = await launchBrowser(browserKind(), "frame-rate");
+try {
+  await page.addInitScript(INIT_SCRIPT);
+  const layout = await openViewer(page, url);
+  const browser = await describeRun(page, layout);
+
+  if (options.baseline) {
+    const result = await baseline(page, url);
+    process.stdout.write(
+      `${renderReport({
+        measured: "viewer redraw after each of 3 Zoom in presses (two-bar overview to the first beat), from the press to the first animation frame after the draw count rises (U1's method, NFR4.3), now with the engine in a worker",
+        request: "the viewer's default settings (120 quarter-note BPM, 4/4 grouped 1+1+1+1, 48 kHz, start bar 1, 2 bars, divisions 2 to 6) after Update grid",
+        machine: machineText(),
+        browser,
+        build: "viewer measurement build (--features measure, release, dist/viewer-measure)",
+        clock: "performance.now() in the page; frames counted with requestAnimationFrame",
+        runs: `${result.runs} Zoom in presses in ${options.rounds} round${options.rounds === 1 ? "" : "s"}, 600 ms idle before each (idle time excluded)`,
+        startup: null,
+        p50: null,
+        p95: null,
+        frameRows: result.frameRows,
+        fps: result.fps,
+        fpsRule: "met when the overall rate is at least 60 FPS",
+        notes: [
+          "each press is one discrete step, so this is U1's baseline method repeated for comparison (NFR4.3), not the four workloads",
+          "a press yields one or two frames, so frames divided by milliseconds is bounded by how soon after the press the next animation frame falls, not by how fast the viewer can draw",
+          "the engine is not called by zoom; the figure is the viewer's own redraw, kept separate from the engine's p95",
+        ],
+      })}\n`,
+    );
+  } else {
+    process.stdout.write(`Frame rate, four workloads of NFR4.1, ${browser}\nMachine: ${machineText()}\nEach workload: ${options.rounds} run(s), each at least ${options.minFrames} frames; one input event per animation frame, 20 idle frames after each wheel notch; active-interaction figures exclude idle window wait, full-gesture figures are labelled and include it.\n\n`);
+    for (const name of options.workloads) {
+      const workload = await prepareWorkload(page, url, name);
+      const runs = [];
+      for (let round = 1; round <= options.rounds; round += 1) runs.push(await runOnce(page, workload));
+      const pooledActive = runs.flatMap((run) => run.active);
+      const totalMs = pooledActive.reduce((sum, ms) => sum + ms, 0);
+      const fps = (pooledActive.length / totalMs) * 1000;
+      process.stdout.write(
+        `${renderReport({
+          measured: `${workload.title}: pan and zoom with real pointer and wheel events (${workload.details})`,
+          request: `4/4, 120 quarter-note BPM, 48 kHz; track ${workload.layout.track} px; sequence repeated until at least ${options.minFrames} frames`,
+          machine: machineText(),
+          browser,
+          build: "viewer measurement build (--features measure, release, dist/viewer-measure), the engine in a module Web Worker",
+          clock: "requestAnimationFrame timestamps in the page; marks from performance.now()",
+          runs: `${runs.length} run(s) of this workload, all listed; ${runs.reduce((sum, run) => sum + run.active.length, 0)} active-interaction frames measured in all`,
+          startup: null,
+          p50: null,
+          p95: null,
+          frameRows: [...runs.map((run, index) => runRow(index + 1, run)), `All runs together (active interaction): p50 ${p(pooledActive, 50)} ms, p95 ${p(pooledActive, 95)} ms over ${pooledActive.length} frames, ${runs.reduce((sum, run) => sum + run.slow, 0)} over ${FRAME_MS} ms`],
+          fps,
+          fpsRule: "met when the active-interaction frames, pooled over the runs, come at 60 FPS or more (frames divided by their total time)",
+          notes: [
+            "the 60 FPS target is separate from the 50 ms engine target, from window latency and from memory (NFR4.3); none is derived from another and none is a gate",
+            "a frame is marked as caused by a response when a tt:response-received, tt:parsed, tt:applied or tt:first-draw mark falls in it; such frames are counted, never excluded",
+          ],
+        })}\n\n`,
+      );
+    }
+  }
   const problems = page.console.filter((entry) => entry.level === "error" || entry.level === "warning");
   if (problems.length > 0) process.stderr.write(`frame-rate: the console held ${JSON.stringify(problems)}\n`);
 } finally {

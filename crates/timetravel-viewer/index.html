@@ -10,7 +10,12 @@
     <!-- The bridge module (the engine) is built separately by
          scripts/build-bridge-module.sh and copied here as its own module. -->
     <link data-trunk rel="copy-dir" href="../../target/viewer-bridge" data-target-path="bridge" />
+    <!-- The bridge runs in a module worker. These files are copied unhashed,
+         because the page's script and the worker import each other by name. -->
     <link data-trunk rel="copy-file" href="bridge-loader.js" />
+    <link data-trunk rel="copy-file" href="bridge-client-core.js" />
+    <link data-trunk rel="copy-file" href="bridge-worker.js" />
+    <link data-trunk rel="copy-file" href="bridge-worker-core.js" />
     <link data-trunk rel="copy-file" href="bridge-loader-core.js" />
     <!-- data-wasm-opt="0" turns the wasm-opt pass off: Trunk would otherwise
          download the wasm-opt tool on a release build, and the build needs no

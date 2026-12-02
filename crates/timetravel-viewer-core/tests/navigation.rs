@@ -3,18 +3,18 @@
 
 mod common;
 
-use common::two_bar_grid;
-use timetravel_viewer_core::{CLICK_TOLERANCE_PX, DisplayedGrid, Key, Navigation, Ratio, Viewport};
+use common::{TileModel, two_bar_model};
+use timetravel_viewer_core::{CLICK_TOLERANCE_PX, Key, Navigation, Ratio, ReadModel, Viewport};
 
 const TRACK: f64 = 520.0;
 
-fn overview() -> (DisplayedGrid, Viewport) {
-    let grid = two_bar_grid();
-    let viewport = Viewport::fit(&grid);
-    (grid, viewport)
+/// The two-bar fixture loaded as one tile (the `grid` of these tests is the read
+/// model over it) and shown whole.
+fn overview() -> (TileModel, Viewport) {
+    two_bar_model()
 }
 
-fn close_up() -> (DisplayedGrid, Viewport) {
+fn close_up() -> (TileModel, Viewport) {
     let (grid, mut viewport) = overview();
     for _ in 0..3 {
         viewport.zoom_in();
@@ -23,19 +23,18 @@ fn close_up() -> (DisplayedGrid, Viewport) {
 }
 
 /// The row and frame the tick focus rests on.
-fn focus_at(navigation: &Navigation, grid: &DisplayedGrid) -> Option<(usize, i128)> {
+fn focus_at(navigation: &Navigation, grid: &TileModel) -> Option<(usize, i128)> {
     let focus = navigation.focus()?;
-    let index = grid.find(&focus.key)?;
-    Some((focus.row, grid.ticks()[index].time().floor()))
+    let tick = grid.tick(&focus.key)?;
+    Some((focus.row, tick.time().floor()))
 }
 
-fn selected_frame(navigation: &Navigation, grid: &DisplayedGrid) -> Option<i128> {
+fn selected_frame(navigation: &Navigation, grid: &TileModel) -> Option<i128> {
     let selection = navigation.selection()?;
-    let index = grid.find(&selection.key)?;
-    Some(grid.ticks()[index].time().floor())
+    Some(grid.tick(&selection.key)?.time().floor())
 }
 
-fn press(navigation: &mut Navigation, keys: &[Key], grid: &DisplayedGrid, viewport: &Viewport) {
+fn press(navigation: &mut Navigation, keys: &[Key], grid: &TileModel, viewport: &Viewport) {
     for &key in keys {
         assert!(navigation.key(key, grid, viewport), "{key:?} is handled");
     }

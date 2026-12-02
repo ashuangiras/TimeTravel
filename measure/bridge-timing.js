@@ -8,7 +8,7 @@
 // report layout with the browser's name and version.
 //
 // Query options (all optional):
-//   ?case=a..g   which measurement case of measure/cases.txt (default a)
+//   ?case=a..i   which measurement case of measure/cases.txt (default a)
 //   ?bridge=wide load the forced-wide bridge measurement build (served from
 //                target/bridge-measure/pkg/ as /bridge-wide/); case b only
 //   ?autorun=1   start at once

@@ -1,0 +1,15 @@
+{
+  "stage": "code-generation",
+  "unit": "u5-viewer-session-and-timeline",
+  "version": 1,
+  "writes": [
+    { "path": "README.md" },
+    { "path": "Trunk.toml" },
+    { "path": "crates/timetravel-viewer-core/" },
+    { "path": "crates/timetravel-viewer/" },
+    { "path": "crates/timetravel-measure/" },
+    { "path": "measure/" },
+    { "path": "scripts/" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

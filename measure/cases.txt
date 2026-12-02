@@ -1,6 +1,9 @@
-# The measurement cases a to g of NFR3.4: one line per case, read by the native
-# timing program (crates/timetravel-measure) and by the browser measurement page
-# (measure/bridge-timing.js), so both time exactly the same requests.
+# The measurement cases a to i: one line per case, read by the native timing
+# program (crates/timetravel-measure) and by the browser measurement page
+# (measure/bridge-timing.js), so both time exactly the same requests. Cases a to g
+# are NFR3.4's (U2); h and i are NFR3.2's two window workloads (U5): the native
+# baseline for the window the viewer sends. A baseline only: the native time is
+# reported beside the browser's figures and never subtracted from them.
 #
 # letter|request file (in this folder)|expected outcome kind|warm-up runs|measured runs|what it is
 a|case-a-typical.json|grid-result|100|500|typical request: two bars, 120 BPM, 4/4 grouped 1+1+1+1, 48 kHz, divisions 2 to 6
@@ -10,3 +13,5 @@ d|case-d-ruler-10000-bars-4-4.json|grid-result|10|50|ruler only: 10,000 bars of 
 e|case-e-largest-ruler-32-4.json|grid-result|10|50|largest ruler: 10,000 bars of 32/4 as 32 single beats, no divisions (320,000 entries)
 f|case-f-combined-maximum-division-5.json|grid-result|10|50|combined maximum: 10,000 bars of 4/4, 48 kHz, division 5 (200,000 positions)
 g|case-g-refused-for-size-division-6.json|error|20|100|refused for size: case f with division 6 (240,000 positions, nothing expanded)
+h|case-h-window-119-bars-rows-2-6.json|grid-result|10|50|full-budget window (NFR3.2 b): rows 2 to 6, 4/4, 48 kHz, bars 442 to 560 (119 bars, 9,996 estimated positions)
+i|case-i-first-window-1000-bar-view.json|grid-result|10|50|first window of the 1,000-bar view (NFR3.2 c): the same request for bars 1 to 119, the window Update grid sends

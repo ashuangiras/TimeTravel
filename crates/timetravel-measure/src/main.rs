@@ -1,7 +1,8 @@
 //! The native timing program (NFR3.2, NFR3.4, NFR3.5, NFR3.8).
 //!
 //! Times the whole text-in, text-out path of the public engine entry for the
-//! measurement cases a to g of NFR3.4 (`measure/cases.txt` lists them, and the
+//! measurement cases a to g of NFR3.4 and the two window cases h and i of NFR3.2
+//! (`measure/cases.txt` lists them, and the
 //! browser measurement page reads the same list): decode the request text, run
 //! `EngineApi`, serialize the result text. A fixed number of warm-up calls are
 //! discarded, then a fixed number of measured calls are each timed with the
@@ -237,7 +238,7 @@ fn parse_arguments(arguments: &[String]) -> Result<Selection, String> {
         [flag, letter, once] if flag == "--case" && once == "--once" => {
             Ok(Selection::Once(letter.clone()))
         }
-        _ => Err("usage: timetravel-measure [--case <letter a to g> [--once] | --all]".to_owned()),
+        _ => Err("usage: timetravel-measure [--case <letter a to i> [--once] | --all]".to_owned()),
     }
 }
 
@@ -390,7 +391,7 @@ mod tests {
     }
 
     #[test]
-    fn the_case_list_in_the_repository_names_cases_a_to_g_with_files_that_exist() {
+    fn the_case_list_in_the_repository_names_cases_a_to_i_with_files_that_exist() {
         let list = fs::read_to_string(
             PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../..")
@@ -399,7 +400,7 @@ mod tests {
         .expect("measure/cases.txt is readable");
         let cases = parse_cases(&list).expect("the case list parses");
         let letters: Vec<&str> = cases.iter().map(|case| case.letter.as_str()).collect();
-        assert_eq!(letters, ["a", "b", "c", "d", "e", "f", "g"]);
+        assert_eq!(letters, ["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
         for case in &cases {
             let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
                 .join("../../measure")

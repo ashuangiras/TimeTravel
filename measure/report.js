@@ -37,9 +37,11 @@ function milliseconds(value) {
  *   fpsRule      how the frame-rate target was judged
  *   notes        array of text lines
  *
- * Optional, for the measurement cases a to g: caseRow, wideRow, responseRow,
+ * Optional, for the measurement cases a to i: caseRow, wideRow, responseRow,
  * memoryRow (text rows) and targetApplies (false for every case but the typical
- * request: the 50 ms target is judged for that one only).
+ * request: the 50 ms target is judged for that one only); targetRow, a complete
+ * text for the 50 ms row, used by the window-latency script to report its
+ * figure beside the line without judging it.
  */
 export function renderReport(report) {
   const lines = [
@@ -72,6 +74,10 @@ export function renderReport(report) {
   }
   if (report.p95 === null) {
     lines.push("Target 50 ms (engine speed, p95): not measured by this tool");
+  } else if (report.targetRow) {
+    // A report that sets the line beside the target without judging it (the
+    // worker round trip of the viewer, which is not the approved path).
+    lines.push(report.targetRow);
   } else if (report.targetApplies === false) {
     lines.push("Target 50 ms (engine speed, p95): applies to the typical request only; this case is a recorded baseline");
   } else {

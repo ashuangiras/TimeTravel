@@ -2,9 +2,14 @@
 #
 #   trunk build --release --offline         the shipped viewer, into dist/viewer
 #   trunk serve --offline                    serve it on 127.0.0.1 only
-#   trunk build --release --offline --features measure --dist dist/viewer-measure
-#                                    the test-and-measurement variant, which
-#                                    also carries the draw count
+#   trunk build --release --offline --locked --features measure \
+#       --dist dist/viewer-measure --html-output index.html \
+#       crates/timetravel-viewer/index-measure.html
+#                                    the test-and-measurement variant, built
+#                                    from its own page (which loads the
+#                                    measurement shim and worker) and served as
+#                                    the site root; it carries the draw count,
+#                                    the performance marks and the hook
 #
 # `--offline` skips Trunk's check for a newer Trunk and refuses to download any
 # tool: the build uses the wasm-bindgen installed by scripts/setup-tools.sh.

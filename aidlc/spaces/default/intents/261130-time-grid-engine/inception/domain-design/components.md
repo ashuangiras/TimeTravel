@@ -568,8 +568,11 @@ components:
       Where focus lands after Up or Down follows the agreed rule (the tick at the same exact position, else
       the first visible tick, else the row's label or status). When a new grid or row set is committed it
       reconciles focus and selection: a successful update with changed settings or a changed range clears
-      both; a row change keeps the selection while a remaining row still reaches it, otherwise clears it
-      (REQ FR7.9, DQ5). Reach is decided from the engine's membership lists, not recomputed (DQ6).
+      both; a row change keeps the selection while a remaining row still reaches it, clears it only when
+      the engine's own membership says no remaining row reaches it, and otherwise (none known to reach it
+      but some rows could not be checked) retains it with an explicit unverified status that names those
+      rows, to be decided again when their membership is known; a fetch, an eviction or a failed check
+      alone never clears it (REQ FR7.9, DQ5). Reach is decided from the engine's membership lists, not recomputed (DQ6).
     responsibilities:
       - Focus, selection and their reconciliation
       - Keyboard shortcuts, where they apply, and turning them into pan and zoom calls
@@ -790,6 +793,7 @@ Every component is a separate block for at least one of: a distinct concern, a d
 - Open for later stages, all with the project owner, collected in the table at the top of this document: the bar-count limit N (browser design, within Functional Design); the integer-frame rule and rounding, the wire format, the numeric limits and the numeric command line exit codes (contract design). The half-open range-membership rule is settled and separate from that rounding. [REQ] [DQ1] [DQ9]
 - The wire format must preserve enough information for TimelineView to subtract an exact viewport origin from an exact position before converting to pixels; this is a constraint on the wire format, which stays open. [DQ9]
 - Carried to Functional Design from the refined mockups review: Update grid stays enabled and focused while a request is pending and only the latest submission may update the result or status; one row change is processed at a time and row changes pause while a grid update is pending; in recorded mode a row change needs a matching recorded response and, if none matches, the current grid is kept and the mismatch is reported (GridSession, RecordedResponses and Messages carry this); FR7.9 and AC7.2.2 are clarified together so that removing a row clears the selection only if no remaining row reaches the selected position. These shape GridSession and Navigation but are not decided here. [RMK] [DQ9]
+- Amended 2026-12-02 (U5 Code Generation, with FR7.9 and AC7.2.2): Navigation's reconciliation after a row removal has a third outcome. It clears the selection only when the engine's own membership says no remaining row reaches it, and retains it with an explicit unverified status naming the rows that could not be checked when none is known to reach it but some could not be checked. GridSession (U5) supplies the engine's membership for the selected position; Navigation (U6) decides. [REQ FR7.9] [US AC7.2.2]
 - Confirmed by the owner in DQ9: `SettingsDraft` (owned by SettingsForm), `Message` (owned by Messages), `BeatSpan` (TimelineDefinition), `Division` (GridGenerator) and `ContractVersion` (GridContract) are logical model concepts; their Rust representation is decided later. [DQ9]
 - The 4 CSS pixel density threshold is a proposal confirmed when the viewer is built; the performance measurement setup belongs to NFR Requirements. [REQ NFR3] [REQ NFR4]
 - The cross-surface checks (REQ FR6.5) are automated from the first slice as part of the test suite and use RecordedResponses; the local pre-merge check and the 80% engine coverage floor apply to the engine components. [TP] [REQ NFR8]

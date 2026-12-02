@@ -8,7 +8,9 @@
 #     example target of the viewer crate: the viewer's own bridge guard and
 #     viewer logic compiled for WebAssembly. Trunk never builds it and dist/
 #     never holds it.
-# Then scripts/wasm-guard-check.mjs loads both and runs the scenarios.
+# Then scripts/wasm-guard-check.mjs loads both and runs the cases, together with
+# the three import-free JavaScript cores of the page (the loader core, the
+# bridge client core and the worker core), each loaded from its text.
 #
 # Offline once the tools and crates are installed (NFR9.2). Run by
 # scripts/check.sh step 4, and usable by hand.
@@ -43,4 +45,7 @@ wasm-bindgen --target nodejs --no-typescript --out-name timetravel_bridge \
 wasm-bindgen --target nodejs --no-typescript --out-name guard_check \
   --out-dir "$out/guard" "target/$RUST_WASM_TARGET/debug/examples/guard_check.wasm"
 
-node scripts/wasm-guard-check.mjs "$out/guard" "$out/bridge" crates/timetravel-viewer/bridge-loader-core.js
+node scripts/wasm-guard-check.mjs "$out/guard" "$out/bridge" \
+  crates/timetravel-viewer/bridge-loader-core.js \
+  crates/timetravel-viewer/bridge-client-core.js \
+  crates/timetravel-viewer/bridge-worker-core.js

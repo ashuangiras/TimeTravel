@@ -56,6 +56,38 @@ pub struct PositionKey {
     fraction: Ratio,
 }
 
+impl PositionKey {
+    /// A coordinate from the engine's own bar, beat span and fraction of the
+    /// span (U5 tiles and tests name ticks by it; the viewer never converts a
+    /// coordinate to a position).
+    #[must_use]
+    pub const fn new(bar: u64, span: u64, fraction: Ratio) -> Self {
+        Self {
+            bar,
+            span,
+            fraction,
+        }
+    }
+
+    /// The bar number.
+    #[must_use]
+    pub const fn bar(&self) -> u64 {
+        self.bar
+    }
+
+    /// The beat-span number within the bar.
+    #[must_use]
+    pub const fn span(&self) -> u64 {
+        self.span
+    }
+
+    /// The exact fraction of the span.
+    #[must_use]
+    pub const fn fraction(&self) -> &Ratio {
+        &self.fraction
+    }
+}
+
 /// One tick, held once however many rows reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tick {
@@ -143,7 +175,7 @@ fn read(numerator: &str, denominator: &str, what: &str) -> Result<Ratio, GridRea
         .ok_or_else(|| GridReadError(format!("The result's {what} cannot be read.")))
 }
 
-fn read_fraction(fraction: &Fraction, what: &str) -> Result<Ratio, GridReadError> {
+pub(crate) fn read_fraction(fraction: &Fraction, what: &str) -> Result<Ratio, GridReadError> {
     read(&fraction.numerator, &fraction.denominator, what)
 }
 
@@ -156,7 +188,7 @@ fn read_point(frame: &str, remainder: &Fraction, what: &str) -> Result<Ratio, Gr
     })
 }
 
-fn read_ruler(result: &GridResult) -> Result<Vec<RulerBar>, GridReadError> {
+pub(crate) fn read_ruler(result: &GridResult) -> Result<Vec<RulerBar>, GridReadError> {
     result
         .bars
         .iter()
@@ -181,7 +213,7 @@ fn read_ruler(result: &GridResult) -> Result<Vec<RulerBar>, GridReadError> {
         .collect()
 }
 
-fn read_tick(position: &Position) -> Result<Tick, GridReadError> {
+pub(crate) fn read_tick(position: &Position) -> Result<Tick, GridReadError> {
     let coordinate = &position.coordinate;
     Ok(Tick {
         key: PositionKey {

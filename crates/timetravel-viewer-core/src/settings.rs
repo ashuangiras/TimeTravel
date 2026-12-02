@@ -1,12 +1,15 @@
 //! `SettingsDraft`: what is typed into the settings bar, and the one request
-//! it builds (BR7.1, BR7.2).
+//! it builds (BR7.1, BR7.2; FD S1 to S3b).
 //!
-//! Only Start bar, Bars to show and Sample rate are checked here, by one fixed
-//! spelling rule: after leading and trailing spaces are removed, one or more
-//! ASCII digits and nothing else. Digits of any length are kept as an exact
-//! whole-number token and never narrowed. Everything else (the tempo, the note,
-//! the meter, the grouping, the values) is sent as typed and judged by the
-//! engine (the tempo text is not even trimmed).
+//! Only Start bar, Bars to show and Sample rate are checked here, in the order
+//! of the settings bar. Each is read by one fixed spelling rule: after leading
+//! and trailing spaces are removed, one or more ASCII digits and nothing else.
+//! Digits of any length are kept as an exact whole-number token and never
+//! narrowed. Start bar is then 1 to 1,000,000 and Bars to show 1 to 1,000, and
+//! the whole range stays at or below bar 1,000,000 (a viewer limit, S3b); the
+//! Sample rate's value is the engine's to judge. Everything else (the tempo,
+//! the note, the meter, the grouping, the values) is sent as typed and judged
+//! by the engine (the tempo text is not even trimmed).
 
 use timetravel_contract::{ContractVersion, GridRequest, Meter, Tempo, WholeNumber};
 
@@ -135,26 +138,63 @@ impl SettingsField {
     }
 }
 
+/// The largest Start bar (the contract's limit).
+const MAX_START_BAR: u64 = 1_000_000;
+
+/// The largest Bars to show (N = 1,001; FD S3).
+const MAX_BARS_TO_SHOW: u64 = 1_000;
+
+/// Which rule a field broke (FD S2, S3, S3b), which picks the message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SettingsRule {
+    /// Not digits (every field), or 0 (Start bar and Bars to show).
+    NotAWholeNumber,
+    /// More than the field's largest value.
+    TooLarge,
+    /// S3b: the range would end above bar 1,000,000.
+    PastLastBar,
+}
+
 /// A whole-number field that cannot be read: no request is made.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsProblem {
     field: SettingsField,
+    rule: SettingsRule,
 }
 
 impl SettingsProblem {
-    /// The field that failed.
+    /// The field that failed: where focus goes (S1).
     #[must_use]
     pub const fn field(&self) -> SettingsField {
         self.field
     }
 
-    /// The plain-language line, naming the field (BR7.2).
+    /// The plain-language line, naming the field and the rule (BR7.2, S2, S3,
+    /// S3b). It never repeats what was typed.
     #[must_use]
     pub fn text(&self) -> String {
-        format!(
-            "Settings problem. {} must be a whole number, written with digits only.",
-            self.field.label()
-        )
+        match (self.field, self.rule) {
+            (SettingsField::StartBar, SettingsRule::TooLarge) => {
+                "Start bar can be at most 1,000,000.".to_owned()
+            }
+            (SettingsField::BarsToShow, SettingsRule::TooLarge) => {
+                "Bars to show can be at most 1,000.".to_owned()
+            }
+            (
+                SettingsField::StartBar | SettingsField::BarsToShow,
+                SettingsRule::NotAWholeNumber,
+            ) => {
+                format!("{} needs a whole number of 1 or more.", self.field.label())
+            }
+            (_, SettingsRule::PastLastBar) => {
+                "This viewer shows bars up to 1,000,000. Lower Bars to show or Start bar."
+                    .to_owned()
+            }
+            (SettingsField::SampleRate, _) => format!(
+                "Settings problem. {} must be a whole number, written with digits only.",
+                self.field.label()
+            ),
+        }
     }
 }
 
@@ -246,17 +286,32 @@ impl SettingsDraft {
             .is_some()
     }
 
-    /// Builds the one request for Update grid, or names the first unreadable
-    /// whole-number field in the order of the settings bar (BR7.2).
+    /// Builds the request for Update grid with the given rows (U1, R1): the
+    /// checks S1 to S3b in the order of the settings bar, and the divisions are
+    /// `rows` in the order given.
     ///
     /// # Errors
-    /// A [`SettingsProblem`] when Sample rate, Start bar or Bars to show is not
-    /// one or more ASCII digits.
-    pub fn build_request(&self) -> Result<GridRequest, SettingsProblem> {
-        let read = |text: &str, field| read_whole_number(text).ok_or(SettingsProblem { field });
+    /// The first [`SettingsProblem`] in the order of the settings bar.
+    pub fn build_request_for(&self, rows: &[u64]) -> Result<GridRequest, SettingsProblem> {
+        let read = |text: &str, field| {
+            read_whole_number(text).ok_or(SettingsProblem {
+                field,
+                rule: SettingsRule::NotAWholeNumber,
+            })
+        };
         let sample_rate = read(&self.sample_rate, SettingsField::SampleRate)?;
         let start_bar = read(&self.start_bar, SettingsField::StartBar)?;
+        let start = checked_range(&start_bar, SettingsField::StartBar, MAX_START_BAR)?;
         let bar_count = read(&self.bars_to_show, SettingsField::BarsToShow)?;
+        let count = checked_range(&bar_count, SettingsField::BarsToShow, MAX_BARS_TO_SHOW)?;
+        // S3b: the whole range stays at or below bar 1,000,000. Both values are
+        // within their limits here, so the sum cannot overflow.
+        if start + count - 1 > MAX_START_BAR {
+            return Err(SettingsProblem {
+                field: SettingsField::BarsToShow,
+                rule: SettingsRule::PastLastBar,
+            });
+        }
         Ok(GridRequest {
             version: ContractVersion::current(),
             tempo: Tempo {
@@ -278,12 +333,38 @@ impl SettingsDraft {
             sample_rate,
             start_bar,
             bar_count,
-            divisions: ROW_DIVISIONS
-                .iter()
-                .copied()
-                .map(WholeNumber::from)
-                .collect(),
+            divisions: rows.iter().copied().map(WholeNumber::from).collect(),
             frame_rounding: None,
         })
+    }
+
+    /// Builds the one request for Update grid with the five rows the viewer
+    /// opens with, or names the first invalid field in the order of the
+    /// settings bar (BR7.2).
+    ///
+    /// # Errors
+    /// A [`SettingsProblem`] for the first field that breaks its rule.
+    pub fn build_request(&self) -> Result<GridRequest, SettingsProblem> {
+        self.build_request_for(&ROW_DIVISIONS)
+    }
+}
+
+/// S2 and S3: the value is 1 or more and at most `largest`. Digits of any
+/// length are read exactly: a number too long for `u64` is over the limit.
+fn checked_range(
+    number: &WholeNumber,
+    field: SettingsField,
+    largest: u64,
+) -> Result<u64, SettingsProblem> {
+    match number.to_u64() {
+        Some(0) => Err(SettingsProblem {
+            field,
+            rule: SettingsRule::NotAWholeNumber,
+        }),
+        Some(value) if value <= largest => Ok(value),
+        _ => Err(SettingsProblem {
+            field,
+            rule: SettingsRule::TooLarge,
+        }),
     }
 }

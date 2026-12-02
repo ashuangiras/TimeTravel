@@ -73,6 +73,15 @@ export class ChromePage {
     this.pending = new Map();
     this.listeners = new Map();
     this.console = [];
+    // Every request the page and its dedicated workers made, as the DevTools
+    // Network domain reports them: { source: "page" | "worker", url, method }.
+    this.requests = [];
+    // The dedicated workers the page has started and this client is attached
+    // to, by session id: { url, type }. `workersSeen` counts every worker ever
+    // attached, so a check can tell "no worker was attached" (a gap) from "the
+    // worker made no request".
+    this.workers = new Map();
+    this.workersSeen = 0;
     this.sessionId = null;
     this.supportsEmulation = true;
     this.cannotRun = {};
@@ -91,6 +100,7 @@ export class ChromePage {
     await this.send("Page.enable");
     await this.send("Runtime.enable");
     await this.send("Log.enable");
+    await this.send("Network.enable");
     this.on("Runtime.consoleAPICalled", (event) => {
       this.console.push({
         source: "console",
@@ -104,6 +114,72 @@ export class ChromePage {
     this.on("Log.entryAdded", (event) => {
       this.console.push({ source: `log:${event.entry.source}`, level: event.entry.level, text: `${event.entry.text} ${event.entry.url ?? ""}`.trim() });
     });
+    this.on("Network.requestWillBeSent", (event) => {
+      this.requests.push({ source: "page", url: event.request.url, method: event.request.method });
+    });
+    // Auto-attach to the page's dedicated workers (flattened sessions), so the
+    // requests and console output of the bridge's worker are seen too. Each
+    // worker is held at its start until its domains are enabled, so its first
+    // requests (its own imports and the WebAssembly file) are not missed.
+    this.on("Target.attachedToTarget", (event) => {
+      this.workerAttached(event).catch(() => {});
+    });
+    this.on("Target.detachedFromTarget", (event) => {
+      this.workers.delete(event.sessionId);
+    });
+    await this.send("Target.setAutoAttach", { autoAttach: true, waitForDebuggerOnStart: true, flatten: true }, this.sessionId);
+  }
+
+  /** A target the page started (a dedicated worker) is attached: observe it, then let it run. */
+  async workerAttached({ sessionId, targetInfo, waitingForDebugger }) {
+    const record = { url: targetInfo.url, type: targetInfo.type };
+    try {
+      if (targetInfo.type === "worker") {
+        this.workers.set(sessionId, record);
+        this.workersSeen += 1;
+        await this.send("Runtime.enable", {}, sessionId);
+        await this.send("Network.enable", {}, sessionId);
+        // A worker target may not offer the Log domain; the console API and
+        // exceptions above are what the checks rely on.
+        await this.send("Log.enable", {}, sessionId).catch(() => {});
+      }
+    } finally {
+      if (waitingForDebugger) await this.send("Runtime.runIfWaitingForDebugger", {}, sessionId).catch(() => {});
+    }
+  }
+
+  /** What a worker session reports: its console, exceptions, log entries and requests. */
+  receiveFromTarget(message) {
+    const params = message.params ?? {};
+    switch (message.method) {
+      case "Runtime.consoleAPICalled":
+        this.console.push({ source: "worker-console", level: params.type, text: params.args.map((arg) => arg.value ?? arg.description ?? "").join(" ") });
+        break;
+      case "Runtime.exceptionThrown":
+        this.console.push({ source: "worker-exception", level: "error", text: params.exceptionDetails.text + " " + (params.exceptionDetails.exception?.description ?? "") });
+        break;
+      case "Log.entryAdded":
+        this.console.push({ source: `worker-log:${params.entry.source}`, level: params.entry.level, text: `${params.entry.text} ${params.entry.url ?? ""}`.trim() });
+        break;
+      case "Network.requestWillBeSent":
+        this.requests.push({ source: "worker", url: params.request.url, method: params.request.method });
+        break;
+      default:
+        break;
+    }
+  }
+
+  /**
+   * Evaluates an expression in the first attached dedicated worker. Returns
+   * `{ attached: false }` when no worker session is attached (the caller reports
+   * that as a gap, never as a pass), else `{ attached: true, value }`.
+   */
+  async evaluateInWorker(expression, { awaitPromise = true } = {}) {
+    const [sessionId] = [...this.workers.keys()];
+    if (!sessionId) return { attached: false };
+    const { result, exceptionDetails } = await this.send("Runtime.evaluate", { expression, awaitPromise, returnByValue: true }, sessionId);
+    if (exceptionDetails) throw new Error(`worker script failed: ${exceptionDetails.exception?.description ?? exceptionDetails.text}`);
+    return { attached: true, value: result.value };
   }
 
   receive(message) {
@@ -115,6 +191,12 @@ export class ChromePage {
       else waiting.resolve(message.result);
       return;
     }
+    // An event of a worker's own session; the page's session and the browser's
+    // events go to the listeners.
+    if (message.sessionId && message.sessionId !== this.sessionId) {
+      this.receiveFromTarget(message);
+      return;
+    }
     for (const listener of this.listeners.get(message.method) ?? []) listener(message.params);
   }
 
@@ -122,11 +204,14 @@ export class ChromePage {
     this.listeners.set(method, [...(this.listeners.get(method) ?? []), listener]);
   }
 
-  send(method, params = {}) {
+  send(method, params = {}, session = null) {
     const id = this.nextId;
     this.nextId += 1;
     const message = { id, method, params };
-    if (this.sessionId && !method.startsWith("Target.") && !method.startsWith("Browser.")) message.sessionId = this.sessionId;
+    // `session`: a worker's session id; `false` sends to the browser itself (the
+    // Storage domain lives there); by default the page's session.
+    if (session) message.sessionId = session;
+    else if (session !== false && this.sessionId && !method.startsWith("Target.") && !method.startsWith("Browser.")) message.sessionId = this.sessionId;
     return new Promise((resolveSend, rejectSend) => {
       this.pending.set(id, { resolve: resolveSend, reject: rejectSend, method });
       this.socket.send(JSON.stringify(message));
@@ -205,6 +290,35 @@ export class ChromePage {
   async clickCanvasAt(testId, canvasX, canvasY) {
     const { rect } = await this.centreOf(testId);
     await this.clickAt(rect.x + canvasX, rect.y + canvasY);
+  }
+
+  /**
+   * A real mouse drag on the canvas, in the canvas's own CSS pixels: press at
+   * `from`, move to `to` in `steps` moves, release there. `stop: true` leaves the
+   * button down (so a check can look at the view mid-gesture); `release()` is then
+   * returned to end it.
+   */
+  async dragCanvas(testId, from, to, { steps = 6, stop = false } = {}) {
+    const { rect } = await this.centreOf(testId);
+    const at = (x, y) => ({ x: rect.x + x, y: rect.y + y });
+    const start = at(from.x, from.y);
+    await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...start });
+    await this.send("Input.dispatchMouseEvent", { type: "mousePressed", ...start, button: "left", buttons: 1, clickCount: 1 });
+    for (let step = 1; step <= steps; step += 1) {
+      const point = at(from.x + ((to.x - from.x) * step) / steps, from.y + ((to.y - from.y) * step) / steps);
+      await this.send("Input.dispatchMouseEvent", { type: "mouseMoved", ...point, button: "left", buttons: 1 });
+    }
+    const end = at(to.x, to.y);
+    const release = () => this.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...end, button: "left", buttons: 0, clickCount: 1 });
+    if (stop) return release;
+    await release();
+    return null;
+  }
+
+  /** One real wheel notch at a point of the canvas (a negative deltaY scrolls up, zooming in). */
+  async wheelCanvasAt(testId, canvasX, canvasY, deltaY) {
+    const { rect } = await this.centreOf(testId);
+    await this.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: rect.x + canvasX, y: rect.y + canvasY, deltaX: 0, deltaY });
   }
 
   /** One real key press: a key name from the table above, or one character. */

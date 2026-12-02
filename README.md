@@ -2,7 +2,7 @@
 
 TimeTravel is an exact musical time-grid engine written in Rust. Given a tempo, a meter, a sample rate and a range of bars, it answers which sample frames the bars, beats and subdivision ticks fall on, keeping every position as an exact fraction. The same engine is reached three ways: as a Rust library, as the `timetravel` command line tool, and through a WebAssembly bridge that a small browser viewer uses to draw and inspect the grid.
 
-The walking skeleton (Bolt 1, unit U1) answered one timeline only: 120 quarter-note BPM, 4/4 grouped 1+1+1+1 at 48 kHz, from bar 1, with divisions 2 to 6. Since Bolt 2 (unit U2) the engine and the contract answer every valid request within the contract's limits: any tempo, any counted note with one dot, meters 1/1 to 32/32, beat groupings, sample rates, start bars, bar counts and divisions, with exact positions and the shared-position and unavailable-span rules. A request outside the rules is refused with a structured error (for example `invalid-field` with the rule `tempo-text` for a tempo such as `abc`, or `limit-exceeded` naming the limit); every request U1 answered gets the same answer. The command line tool and the bridge forward whatever the engine accepts; the viewer is unchanged in U2 and the later units widen it. U8 completes this documentation.
+The walking skeleton (Bolt 1, unit U1) answered one timeline only: 120 quarter-note BPM, 4/4 grouped 1+1+1+1 at 48 kHz, from bar 1, with divisions 2 to 6. Since Bolt 2 (unit U2) the engine and the contract answer every valid request within the contract's limits: any tempo, any counted note with one dot, meters 1/1 to 32/32, beat groupings, sample rates, start bars, bar counts and divisions, with exact positions and the shared-position and unavailable-span rules. A request outside the rules is refused with a structured error (for example `invalid-field` with the rule `tempo-text` for a tempo such as `abc`, or `limit-exceeded` naming the limit); every request U1 answered gets the same answer. The command line tool and the bridge forward whatever the engine accepts; the viewer is unchanged in U2 and the later units widen it. Since Bolt 5 (unit U5) the viewer is a real session and timeline (see "Serve the viewer"). U8 completes this documentation.
 
 ## Prerequisites
 
@@ -27,7 +27,7 @@ Installs the pinned Rust toolchain (1.93.1, with `rustfmt`, `clippy`, `llvm-tool
 scripts/check.sh
 ```
 
-Runs, in order, and stops at the first failure naming the step: 0 environment, 1 format, 2 lint (clippy warnings are errors), 2b the same lint for the engine with its `force-wide` test feature, 3 build (including the viewer; it also checks that the shipped viewer has no draw-count attribute and no test-only module, that the shipped command line build holds only the `timetravel` program, and that no shipped build contains the `force-wide` marker while a control build does), 3b dependency confinement (the big-integer crate is named only in the engine's exact-arithmetic file), 3c committed test-data size (at most 2,000,000 bytes) and presence, 4 tests (including the library, command line and WebAssembly agreement check, and `scripts/wasm-guard-check.sh`, which runs the viewer's bridge guard in Node against a real WebAssembly trap and real failed starts), 4b the engine tests with `force-wide`, 4c the cross-surface matrix (the 821-request matrix on the library, the real `timetravel` program and the compiled bridge, and the 24,000/24,001 check against the independent reference model; its time is printed separately), and 5 line coverage (at least 80% on the engine, `EngineApi`, the shared contract and the decoder). It prints each step's time and the total. It needs no network once the tools and crates are installed.
+Runs, in order, and stops at the first failure naming the step: 0 environment, 1 format, 2 lint (clippy warnings are errors), 2b the same lint for the engine with its `force-wide` test feature, 3 build (including the viewer and the measurement variant of it; it also checks that the shipped viewer has none of the measurement-only names (`__ttMeasure`, `__ttBridgeMemoryBytes`, `bridge-loader-measure`, `bridge-worker-measure`, `data-draw-count`, `engineMs` and the `tt:` marks) and no test-only module while `dist/viewer-measure` has every one, that the shipped command line build holds only the `timetravel` program, and that no shipped build contains the `force-wide` marker while a control build does), 3b dependency confinement (the big-integer crate is named only in the engine's exact-arithmetic file), 3c committed test-data size (at most 2,000,000 bytes) and presence, 4 tests (including the library, command line and WebAssembly agreement check, and `scripts/wasm-guard-check.sh`, which runs the viewer's bridge guard in Node against a real WebAssembly trap and real failed starts, and the two JavaScript cores of the worker arrangement (`bridge-client-core.js` and `bridge-worker-core.js`) through the case list of the infrastructure design), 4b the engine tests with `force-wide`, 4c the cross-surface matrix (the 821-request matrix on the library, the real `timetravel` program and the compiled bridge, and the 24,000/24,001 check against the independent reference model; its time is printed separately), and 5 line coverage (at least 80% on the engine, `EngineApi`, the shared contract and the decoder). It prints each step's time and the total. It needs no network once the tools and crates are installed.
 
 Step 4c runs two on-demand commands, which can also be run on their own (they are `#[ignore]`d, so `cargo test --workspace` does not run them; never add `--ignored` for the whole workspace, which would also run the fixture-writing tests):
 
@@ -62,7 +62,23 @@ A request may be at most 1,048,576 bytes and may nest JSON objects and arrays at
 trunk serve --offline
 ```
 
-Then open <http://127.0.0.1:8080/>. The server listens on 127.0.0.1 only (set in `Trunk.toml`). Press **Update grid**, then **Zoom in** three times to reach the first beat, and select the 1/6 tick (frame 4,000) and the 1/5 tick (frame 4,800) by click, or with Tab, the arrow keys and Enter. If the engine module cannot start, or a call into it traps, the page shows one `internal-failure` line ("The engine could not start in the browser. Reload the page to try again." or "The engine failed. Reload the page to try again."), keeps the grid and selection already shown, and stays in that state until the page is reloaded.
+Then open <http://127.0.0.1:8080/>. The server listens on 127.0.0.1 only (set in `Trunk.toml`). `trunk serve` builds a debug build into `dist/viewer`; `trunk build --release --offline --locked` builds the release build that `scripts/check.sh` checks. Press **Update grid**, then **Zoom in** three times to reach the first beat, and select the 1/6 tick (frame 4,000) and the 1/5 tick (frame 4,800) by click, or with Tab, the arrow keys and Enter. If the engine module cannot start, or a call into it traps, the page shows one `internal-failure` line ("The engine could not start in the browser. Reload the page to try again." or "The engine failed. Reload the page to try again."), keeps the grid and selection already shown, and stays in that state until the page is reloaded.
+
+What the viewer does since Bolt 5 (unit U5):
+
+- **Checked settings.** Start bar 1 to 1,000,000 and Bars to show 1 to 1,000 (the last bar of the range may not pass bar 1,000,000); the first invalid field gets focus and a message that names the rule, and nothing is sent. Update grid stays enabled while an update is pending, and only the latest update changes the result.
+- **Rows.** The default rows are 1/2 to 1/6 of a beat; **Add** and **Remove** change them (up to 12 rows, whole numbers of 1 to 1,000,000, no duplicates). A selection survives a row removal while the engine says a remaining row reaches it; if no remaining row is known to reach it but some could not be checked, it is kept and marked unverified.
+- **Pan and zoom.** Drag to pan, scroll the wheel to zoom around the pointer, use Zoom in, Zoom out, Fit range or the scrollbar, from the whole range down to single frames.
+- **Windows.** The viewer asks the engine for whole bars within a budget of 10,000 estimated positions per request, loads more as you pan, and draws a density band, an unavailable span or an explained "not loaded", "over budget" or "load failed" state where ticks are not shown.
+- **A Web Worker.** The engine runs in a module Web Worker (`bridge-worker.js`) behind the same bridge, so a long call does not freeze the page. Current Chrome is verified; module workers in Firefox and Safari are unverified.
+
+Keyboard navigation on the timeline (Tab to it, then the arrow keys and Enter) is unchanged from U1; the zoom, fit and panning shortcut keys are U6's and not built yet.
+
+The **measurement variant** of the viewer (the draw count, the performance marks and the `__ttMeasure` hook, used only by the `measure/` scripts and never shipped) is built from its own page:
+
+```bash
+trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html
+```
 
 ## Measurements, expected sizes and browser checks
 
@@ -74,6 +90,16 @@ cargo run --release -p timetravel-measure --features force-wide --target-dir tar
 bash scripts/build-bridge-module.sh && bash scripts/measure-bridge-wide.sh   # the two bridge builds
 node measure/page-report.mjs --cases a,b,c,d,e,f,g                      # through the bridge in headless Chrome
 ```
+
+**The viewer's Chrome checks and measurements (Bolt 5).** These drive the real viewer in headless Chrome and use the measurement build (`dist/viewer-measure`, built by `bash scripts/check.sh` or by the `trunk build ... --features measure` command above). They run at the Bolt checkpoint, **outside `bash scripts/check.sh`**, and start their own servers on 127.0.0.1. Their exact arguments are in `measure/README.md` (sections 3 and 4):
+
+```bash
+node measure/browser-checks.mjs      # correctness: scenarios, worker round trip, network, console, announcements, the real worker trap
+node measure/window-latency.mjs      # window latency, worker start-up, time to first visible ticks, memory
+node measure/frame-rate.mjs          # the four pan and zoom workloads (active-interaction and full-gesture figures)
+```
+
+Each prints the Chrome version and run mode, and every check as passed, failed or not run. The 50 ms and 60 FPS figures are measured targets, not gates. **Unverified until run by hand:** Firefox (including module-worker support and the three outstanding Firefox checks AX-15, AX-27/28 and AX-29), Safari and VoiceOver, pointer and wheel behaviour in Safari and Firefox, a real WebAssembly trap in a non-Node engine, and normal (non-headless) browser windows.
 
 **Expected sizes** (measured 2026-12-01 on an Apple M1 Pro, macOS 26.7.3, Rust 1.93.1 release builds, headless Chrome 158.0.8127.89; warm p95 after warm-up, 500 measured runs for case a and 50 for the others; baselines, not limits). The typical request answers in 0.10 ms natively and 0.25 ms through the bridge (target 50 ms: met). Results grow large near the limits: a result at the 200,000-position limit is about 54 to 60 MB of text, the largest ruler is about 55 MB, and the bridge then needs about 250 MiB of WebAssembly memory.
 
@@ -103,9 +129,9 @@ Every request that U1 answered gets the same answer from U2. `fixtures/compat/` 
 | `crates/timetravel-engine` | Exact arithmetic, timeline, range resolver, grid generator and `EngineApi` |
 | `crates/timetravel-cli` | The command line runner and the `timetravel` program |
 | `crates/timetravel-bridge` | The WebAssembly text entry (its own module) |
-| `crates/timetravel-viewer-core`, `crates/timetravel-viewer` | The viewer's logic (plain Rust, tested natively) and its Leptos interface on Canvas 2D; `bridge-loader.js` and `bridge-loader-core.js` load the bridge module; `src/guard_check.rs` is a test-only example target (never shipped) |
+| `crates/timetravel-viewer-core`, `crates/timetravel-viewer` | The viewer's logic (plain Rust, tested natively: settings, rows, windows and the planner, tiles, the viewport, the drawing plan) and its Leptos interface on Canvas 2D; `bridge-loader.js` and `bridge-loader-core.js` load the bridge module, `bridge-client-core.js` and `bridge-worker.js` with `bridge-worker-core.js` run the engine call in a module Web Worker, and the `*-measure.js` files and `index-measure.html` belong to the measurement build only; `src/guard_check.rs` is a test-only example target (never shipped) |
 | `crates/timetravel-measure` | The native timing program (cases a to g), `cli_measure` (the real `timetravel` executable, end to end) and `compat_observe`, the program that recorded U1's answers |
 | `fixtures/` | Grid fixtures (the recorded examples) and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix, and the request of the 24,000/24,001 check) |
 | `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts |
-| `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the frame-rate script and the browser checks |
+| `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the window-latency and frame-rate scripts and the browser checks |
 | `docs/checkpoints/` | The short evidence summary of each Bolt |

@@ -13,6 +13,8 @@ pub mod bridge;
 mod draw;
 #[cfg(feature = "measure")]
 mod measure;
+mod pointer;
+mod scheduler;
 
 pub use app::App;
 

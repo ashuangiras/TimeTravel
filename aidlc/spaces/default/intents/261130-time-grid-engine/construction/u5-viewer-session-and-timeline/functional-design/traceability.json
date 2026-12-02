@@ -1,0 +1,28 @@
+{
+  "stage": "functional-design",
+  "unit": "u5-viewer-session-and-timeline",
+  "upstream_ids": ["AC7.1.1", "AC7.2.1", "AC7.3.1", "AC7.1.2", "AC7.1.3", "AC7.2.2", "AC7.2.3", "AC7.3.2", "AC7.3.3", "AC7.3.4", "AC7.3.5", "AC7.3.6", "AC7.3.7", "AC7.5.1", "AC7.5.2", "AC7.5.3", "AC7.5.4", "AC7.5.5", "AC7.5.6", "AC7.5.7", "AC7.5.8"],
+  "coverage": [
+    { "id": "AC7.1.1", "status": "N/A", "target": "u1-walking-skeleton (first slice, verified in B1); U5 keeps the defaults and the first Update grid in functional-spec.md W-A, W-B and scenario 1" },
+    { "id": "AC7.2.1", "status": "N/A", "target": "u1-walking-skeleton (first slice, verified in B1); the rows become a list of up to 12 in functional-spec.md R1 to R3" },
+    { "id": "AC7.3.1", "status": "N/A", "target": "u1-walking-skeleton (first slice, verified in B1); the zoom floor and pointer zoom in functional-spec.md T3 to T7 keep it reachable" },
+    { "id": "AC7.1.2", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.1.3", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.2.2", "status": "OK", "target": "functional-spec.md", "note": "the selection rule is U6's; U5 reports RowsRemoved and the engine's membership (R4, scenarios 8 to 8d); the FR7.9 and AC7.2.2 amendment is listed under Work outside the code and was made in requirements.md and stories.md on 2026-12-02 (U5 Code Generation): the third outcome, retain as unverified" },
+    { "id": "AC7.2.3", "status": "OK", "target": "functional-spec.md", "note": "supporting item: U5 verifies the drawing and the texts at 7/8 grouped 2+2+3, 120 BPM, 1,500 Hz, division 1,000 by panning across the groups (scenarios 28 to 28d: two hatched spans, then the visible subset of group 3's 1,000 ticks), plus a 48 kHz regression for the too-big-on-its-own state (28e); U6 gives the final verification of the keyboard explanation" },
+    { "id": "AC7.3.2", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.3.3", "status": "N/A", "target": "u6-viewer-navigation-inspector (the keys and the focused tick); U5 exposes the zoom and fit operations in functional-spec.md T6" },
+    { "id": "AC7.3.4", "status": "N/A", "target": "u6-viewer-navigation-inspector (the keys); U5 exposes pan_quarter, home and end in functional-spec.md T6" },
+    { "id": "AC7.3.5", "status": "N/A", "target": "u6-viewer-navigation-inspector (the keys); U5 supplies the clamping in functional-spec.md T5" },
+    { "id": "AC7.3.6", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.3.7", "status": "N/A", "target": "u6-viewer-navigation-inspector (the keys are U6's and work only while the timeline has focus); U5 attaches no key handler (functional-spec.md T6)" },
+    { "id": "AC7.5.1", "status": "OK", "target": "functional-spec.md", "note": "supporting item: U5 builds the previous result and status (U4, T10, W6); U6 gives the final verification that the selection and inspector stay" },
+    { "id": "AC7.5.2", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.5.3", "status": "N/A", "target": "u6-viewer-navigation-inspector (decides the selection); U5 reports SettingsApplied { changed } in functional-spec.md U3; a row removal is not a settings change, and its selection rule (including retain as unverified) is the amended AC7.2.2 and FR7.9 (functional-spec.md R4, R4a)" },
+    { "id": "AC7.5.4", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.5.5", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.5.6", "status": "OK", "target": "functional-spec.md" },
+    { "id": "AC7.5.7", "status": "N/A", "target": "u6-viewer-navigation-inspector; U5 never clears a selection on a window fetch or eviction (functional-spec.md W4 and W7)" },
+    { "id": "AC7.5.8", "status": "OK", "target": "functional-spec.md" }
+  ]
+}

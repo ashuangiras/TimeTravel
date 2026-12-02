@@ -6,9 +6,11 @@
 //! bridge guard of `bridge.rs` (`call_bridge` and `log_bridge_failure`) and the
 //! very `ViewerState` the Leptos page holds, driven the way `app.rs` drives
 //! them (press Update grid, await the guarded bridge call, apply the answer).
-//! The JavaScript side supplies a `timetravelBridge` made by the real loader
-//! logic (`bridge-loader-core.js`) over a real WebAssembly module that really
-//! traps, or really fails to start.
+//! The JavaScript side supplies a promise-returning `timetravelBridge`: either
+//! the real loader logic (`bridge-loader-core.js`) wrapped directly, with no
+//! worker, over a real WebAssembly module that really traps or really fails to
+//! start, or the real client and worker cores (`bridge-client-core.js`,
+//! `bridge-worker-core.js`) joined by an in-process stand-in for the Worker.
 //!
 //! Each export returns a snapshot of the viewer as lines of `key=value`: the
 //! status line, whether the bridge is latched, the length of the displayed grid
@@ -31,9 +33,10 @@ fn snapshot() -> String {
         let status = viewer
             .status()
             .map_or_else(|| "none".to_owned(), |line| line.line());
-        let grid = viewer
-            .grid()
-            .map_or_else(|| "none".to_owned(), |grid| grid.range_length().to_string());
+        let grid = viewer.viewport().map_or_else(
+            || "none".to_owned(),
+            |viewport| viewport.range_length().to_string(),
+        );
         let selected = viewer
             .readout()
             .selected
@@ -61,16 +64,17 @@ pub fn reset_viewer() -> String {
 /// logged to the console by the guard and nowhere else.
 #[wasm_bindgen(js_name = updateGrid)]
 pub async fn update_grid(tempo: String) -> String {
-    let submission = VIEWER.with_borrow_mut(|viewer| {
+    let mut next = VIEWER.with_borrow_mut(|viewer| {
         viewer.settings.tempo = tempo;
         viewer.update_grid()
     });
-    if let Some(submission) = submission {
-        let answer = bridge::call_bridge(&submission.text).await;
-        let answered = VIEWER.with_borrow_mut(|viewer| viewer.receive(submission.sequence, answer));
+    while let Some(outgoing) = next {
+        let answer = bridge::call_bridge(&outgoing.text).await;
+        let answered = VIEWER.with_borrow_mut(|viewer| viewer.receive(outgoing.id, answer));
         if let Some(detail) = answered.console_detail {
             bridge::log_bridge_failure(&detail);
         }
+        next = VIEWER.with_borrow_mut(ViewerState::next_outgoing);
     }
     snapshot()
 }

@@ -4,7 +4,9 @@
 //! (bars, then beats) are pinned above the five rows. The same numbers drive
 //! drawing and hit testing.
 
-use crate::grid::{DisplayedGrid, ROW_DIVISIONS};
+use crate::grid::{DisplayedGrid, ROW_DIVISIONS, RulerBar};
+use crate::rows::MAX_ROWS;
+use crate::tiles::TileStore;
 use crate::viewport::Viewport;
 
 /// The canvas geometry, in CSS pixels.
@@ -18,6 +20,11 @@ pub struct Layout {
     pub ruler_line_height: f64,
     /// The height of each row.
     pub row_height: f64,
+    /// How many rows the canvas shows (0 to 12). The height follows it.
+    pub rows: usize,
+    /// Whether the single-frame inset (T7) is shown under the scrollbar strip:
+    /// at the floor only. The height follows it.
+    pub inset: bool,
 }
 
 impl Layout {
@@ -27,7 +34,47 @@ impl Layout {
         track_width: 720.0,
         ruler_line_height: 28.0,
         row_height: 36.0,
+        rows: ROW_DIVISIONS.len(),
+        inset: false,
     };
+
+    /// The height of the scrollbar strip under the rows (T11).
+    pub const SCROLLBAR_HEIGHT: f64 = 16.0;
+
+    /// The height of the single-frame inset under the scrollbar strip (T7): its
+    /// heading, one mark for every frame in view and the frame labels.
+    pub const INSET_HEIGHT: f64 = 84.0;
+
+    /// The same geometry with or without the single-frame inset.
+    #[must_use]
+    pub const fn with_inset(self, inset: bool) -> Self {
+        Self { inset, ..self }
+    }
+
+    /// The top edge of the single-frame inset (under the scrollbar strip).
+    #[must_use]
+    pub fn inset_top(&self) -> f64 {
+        self.rows_bottom() + Self::SCROLLBAR_HEIGHT
+    }
+
+    /// The same geometry for another number of rows (0 to 12; more is 12).
+    #[must_use]
+    pub const fn with_rows(self, rows: usize) -> Self {
+        let rows = if rows > MAX_ROWS { MAX_ROWS } else { rows };
+        Self { rows, ..self }
+    }
+
+    /// The bottom edge of the last row (the top of the scrollbar strip).
+    #[must_use]
+    pub fn rows_bottom(&self) -> f64 {
+        self.row_top(self.rows)
+    }
+
+    /// The top edge of the scrollbar strip under the rows.
+    #[must_use]
+    pub fn scrollbar_top(&self) -> f64 {
+        self.rows_bottom()
+    }
 
     /// The canvas width.
     #[must_use]
@@ -41,10 +88,12 @@ impl Layout {
         self.ruler_line_height * 2.0
     }
 
-    /// The canvas height: the ruler and the five rows.
+    /// The canvas height: the ruler, the rows, the scrollbar strip and, at the
+    /// floor, the single-frame inset.
     #[must_use]
     pub fn height(&self) -> f64 {
-        self.ruler_height() + self.row_height * ROW_DIVISIONS.len() as f64
+        let inset = if self.inset { Self::INSET_HEIGHT } else { 0.0 };
+        self.inset_top() + inset
     }
 
     /// The top edge of a row.
@@ -53,11 +102,12 @@ impl Layout {
         self.ruler_height() + self.row_height * row as f64
     }
 
-    /// The row at a vertical position, or `None` on the ruler or off the rows.
+    /// The row at a vertical position, or `None` on the ruler, on the scrollbar
+    /// strip or off the rows.
     #[must_use]
     pub fn row_at(&self, y: f64) -> Option<usize> {
         let below = y - self.ruler_height();
-        if below < 0.0 || y >= self.height() {
+        if below < 0.0 || y >= self.rows_bottom() {
             return None;
         }
         // `below` is in [0, rows * row_height), so the quotient is a valid row.
@@ -97,11 +147,33 @@ pub struct RulerMarks {
 /// edge.
 #[must_use]
 pub fn ruler_marks(grid: &DisplayedGrid, viewport: &Viewport, track_width: f64) -> RulerMarks {
+    marks_of(grid.ruler(), viewport, track_width)
+}
+
+/// The ruler marks inside the viewport from the loaded tiles (the interim page,
+/// before the drawing plan replaces it).
+#[must_use]
+pub fn tile_ruler_marks(tiles: &TileStore, viewport: &Viewport, track_width: f64) -> RulerMarks {
+    let bars: Vec<RulerBar> = viewport
+        .origin()
+        .checked_add(viewport.visible_span())
+        .map(|far| {
+            tiles
+                .ruler_bars(viewport.origin(), &far)
+                .into_iter()
+                .cloned()
+                .collect()
+        })
+        .unwrap_or_default();
+    marks_of(&bars, viewport, track_width)
+}
+
+fn marks_of(bars: &[RulerBar], viewport: &Viewport, track_width: f64) -> RulerMarks {
     let mut marks = RulerMarks {
         bars: Vec::new(),
         beats: Vec::new(),
     };
-    for bar in grid.ruler() {
+    for bar in bars {
         if viewport.contains(&bar.start) {
             marks.bars.push(RulerMark {
                 label: format!("Bar {}", bar.bar),

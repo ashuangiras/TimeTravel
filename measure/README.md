@@ -1,6 +1,6 @@
 # Measurement tools and browser checks
 
-These tools take the B1 baseline measurements (extended in U2 with the cases a to g) and run the browser checks. None of them is part of `scripts/check.sh`, none ships inside the viewer build, and none returns a failure for a missed target (the 50 ms and 60 FPS targets are measured, not gates). Run every command from the repository root. Node 22 or later is the only extra requirement; no package is installed.
+These tools take the B1 baseline measurements (extended in U2 with the cases a to g and in U5 with the window cases h and i, the window latency and the four frame-rate workloads) and run the browser checks. None of them is part of `scripts/check.sh`, none ships inside the viewer build, and none returns a failure for a missed target (the 50 ms and 60 FPS targets are measured, not gates). Run every command from the repository root. Node 22 or later is the only extra requirement; no package is installed.
 
 All three measurement tools print the **same fixed report layout** (NFR3.8): what was measured, the request, the machine, the browser and version, the build, the clock, the run counts, start-up, p50, p95, the frame rate rows, then **separate** rows for the 50 ms engine target and the 60 FPS target. Rows a tool does not measure say "not measured by this tool". The command line tool's measurement (section 1b) uses the same rows, adds the macOS and Rust versions, and is a baseline with no 50 ms row.
 
@@ -8,13 +8,13 @@ All three measurement tools print the **same fixed report layout** (NFR3.8): wha
 
 ```bash
 cargo run --release -p timetravel-measure                    # case a, the typical request
-cargo run --release -p timetravel-measure -- --case c        # one case by its letter (a to g)
+cargo run --release -p timetravel-measure -- --case c        # one case by its letter (a to i)
 cargo run --release -p timetravel-measure -- --all           # every case this build can measure (all but b)
 cargo run --release -p timetravel-measure -- --case c --once # one request in a fresh process, for peak memory
 cargo run --release -p timetravel-measure --features force-wide --target-dir target/measure-native-wide -- --case b
 ```
 
-The cases are the seven of NFR3.4, listed with their request files and run counts in `cases.txt` (the browser page reads the same list): **a** the typical request (`fixtures/grid/two-bar-divisions-2-6.json`'s request), **b** case a with the engine's wide-arithmetic path forced, **c** 200,000 positions in one bar (192 kHz, division 50,000), **d** a 10,000-bar ruler of 4/4 without divisions, **e** the largest ruler (10,000 bars of 32/4 as 32 single beats, 320,000 entries), **f** the combined maximum (10,000 bars, 48 kHz, division 5, 200,000 positions) and **g** the same request with division 6, refused for size. Each case decodes the request text, runs `EngineApi` and serializes the result text; warm-up calls are discarded (100 then 500 measured for a and b, 10 then 50 for c to f, 20 then 100 for g) and each measured call is timed with the standard library's monotonic clock; p50 and p95 by nearest rank. The report adds the case, whether the wide path is forced, and the encoded response size. Use `--release`: a debug build says so in the `Build:` row. The 50 ms verdict is printed for the typical request only; every other case is a recorded baseline.
+The cases are the seven of NFR3.4 and the two window cases of NFR3.2 (U5), listed with their request files and run counts in `cases.txt` (the browser page reads the same list): **a** the typical request (`fixtures/grid/two-bar-divisions-2-6.json`'s request), **b** case a with the engine's wide-arithmetic path forced, **c** 200,000 positions in one bar (192 kHz, division 50,000), **d** a 10,000-bar ruler of 4/4 without divisions, **e** the largest ruler (10,000 bars of 32/4 as 32 single beats, 320,000 entries), **f** the combined maximum (10,000 bars, 48 kHz, division 5, 200,000 positions), **g** the same request with division 6, refused for size, **h** the full-budget window (rows 2 to 6, 4/4, 48 kHz, bars 442 to 560: 119 bars, 9,996 estimated positions) and **i** the first window of the 1,000-bar view (the same request for bars 1 to 119). Cases h and i are the **native baseline** for the window-latency script (section 3a): its browser figures are reported beside them and never reduced by them. Each case decodes the request text, runs `EngineApi` and serializes the result text; warm-up calls are discarded (100 then 500 measured for a and b, 10 then 50 for c to f, h and i, 20 then 100 for g) and each measured call is timed with the standard library's monotonic clock; p50 and p95 by nearest rank. The report adds the case, whether the wide path is forced, and the encoded response size. Use `--release`: a debug build says so in the `Build:` row (and rebuild in release mode first, recording the commit, before taking figures). The 50 ms verdict is printed for the typical request only; every other case is a recorded baseline.
 
 Case b needs the `force-wide` build, which is a test-only feature of the engine: the program refuses to measure any other case in that build (and case b in an ordinary build), so a forced figure can never be mistaken for an ordinary one. Peak process memory is not readable without unsafe code, so it is read from outside, one process per case:
 
@@ -69,32 +69,54 @@ node measure/page-report.mjs --browser firefox --cases a,c    # Firefox
 
 Next to each report it prints the whole-browser memory: the resident set size of the browser's process tree before the page and its peak while the case ran (sampled every 150 ms by `ps`; shared pages are counted once per process, so the sum overstates a little).
 
-## 3. Frame rate for the three Zoom in presses
+## 3. Window latency and the frame rate (the viewer's measurement build)
 
-Uses the **measurement build** of the viewer, whose timeline element carries the read-only `data-draw-count` attribute (the shipped viewer does not).
+Both scripts use the **measurement build** of the viewer: built from its own page, `crates/timetravel-viewer/index-measure.html`, which loads the measurement shim and worker (`bridge-loader-measure.js`, `bridge-worker-measure.js`) and the viewer built with `--features measure`. That build writes the ten `tt:` performance marks, has the hook `window.__ttMeasure` (`setView`, `view`, `memory`) and the draw count `data-draw-count`; the shipped viewer has none of them (`scripts/check.sh` proves it). `bash scripts/check.sh` builds both; to build only the measurement build:
 
 ```bash
-trunk build --release --offline --features measure --dist dist/viewer-measure
-node measure/frame-rate.mjs                        # Chrome, one round of three presses
-node measure/frame-rate.mjs --rounds 5             # repeat Fit range and the three presses five times
-node measure/frame-rate.mjs --browser firefox
+trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html
 ```
 
-It serves `dist/viewer-measure` on 127.0.0.1, opens it headless, presses Update grid, then applies the three Zoom in presses one at a time with real mouse events. For each press it notes the time of the press, waits until the draw count increases, and counts the animation frames from the press to the first frame after that increase. Per press it reports the frames, the milliseconds from press to redraw and the frame rate computed from them, plus the longest and median gap between animation frames around the press (to show whether a frame was dropped), then the same overall. Idle time between presses is excluded.
+The scripts start their own server on 127.0.0.1 (`isolated: false`, so Chrome's coarser clock, which they print). Chrome only, headless; the Chrome version, run mode, window, device pixel ratio and track width are printed with every figure.
+
+### 3a. Window latency (`window-latency.mjs`)
+
+```bash
+node measure/window-latency.mjs                       # the full counts of NFR3.2: (a) 200 runs after 20, (b) and (c) 50 after 5
+node measure/window-latency.mjs --quick               # a few runs of each, to prove the script works
+node measure/window-latency.mjs --only b,startup      # some of: a, b, c, startup, memory
+node measure/window-latency.mjs --only memory         # the memory reads of NFR3.7 (full-budget window, full cache)
+node measure/window-latency.mjs --native              # also print the native baseline (kept apart)
+```
+
+Workload (a) is the click on Update grid for the typical request; (b) a full-budget window (rows 2 to 6, 1,000 bars, the request for bars 442 to 560), triggered by setting the view to bars 500 and 501 with the hook after the first window has loaded (before every run the view goes back to the whole range and Update grid drops every tile); (c) the first window of the 1,000-bar view, the click on Update grid. Per workload it prints the warm p50 and p95 of the bridge call as one whole (`tt:request-sent` to `tt:response-received`, the worker round trip), the worker's own `engineMs`, the parse, apply and draw tasks, the time to first visible ticks, the idle window wait and the response bytes and positions, and, **apart from them**, the worker startup (`tt:worker-created` to `tt:worker-ready`, cold page loads). The native engine time is a separate baseline (cases **a**, **h** and **i** below) and is **never subtracted** from a browser figure.
+
+### 3b. Frame rate (`frame-rate.mjs`)
+
+```bash
+node measure/frame-rate.mjs                        # the four workloads of NFR4.1, three runs of at least 600 frames each
+node measure/frame-rate.mjs --workloads 1,4b       # some of: 1, 2, 3, 4a, 4b
+node measure/frame-rate.mjs --rounds 1 --min-frames 120    # a short run, to prove the script works
+node measure/frame-rate.mjs --baseline [--rounds N]        # U1's three Zoom in presses, for comparison (NFR4.3)
+```
+
+Real pointer and wheel events over the DevTools protocol, one event per animation frame, 20 idle frames after each wheel notch. For each workload it prints, per run, the **active-interaction** p50 and p95 (idle window wait excluded; frames in which a response is received, parsed, applied or drawn **are counted** and marked when slow), the frames over 16.7 ms and over 20 ms, the frames measured, and, **labelled separately**, the full gesture including idle wait, the frames in which an event was dispatched, the draw time and the idle window wait itself. The track width the script found, and from it the rows of workload 3 and the notch counts of workload 4, are printed.
 
 ## 4. Browser checks (Step 20)
 
 DOM-level checks and the manual checklist, driven with real mouse and key events:
 
 ```bash
-trunk build --release --offline                    # dist/viewer
-trunk build --release --offline --features measure --dist dist/viewer-measure
+trunk build --release --offline --locked           # dist/viewer
+trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html
 node measure/browser-checks.mjs [--shots]          # Chrome
 node measure/browser-checks.mjs --browser firefox
 node measure/browser-checks.mjs --url http://127.0.0.1:8080/ --only V1,A1,A3   # against `trunk serve`
 ```
 
-It prints one PASS, FAIL or SKIP line per check with the method and what was seen, and exits 1 if any check fails. `--shots` also saves PNGs of the viewer into `target/measure-scratch/` (git-ignored).
+It prints one PASS, FAIL or SKIP line per check with the method and what was seen, and exits 1 if any check fails. `--shots` also saves PNGs of the viewer into `target/measure-scratch/` (git-ignored). A check that could only be done in part (the worker's requests or console could not be observed) is reported as a **GAP**, listed as unverified, never as passed.
+
+The checks of Step 20 (X1 to X6) are the correctness evidence of the monitoring design: network and storage on the page **and** the worker (`cdp.mjs` auto-attaches to the page's dedicated workers), the console on both, announcements and structure, **a real WebAssembly trap inside the real module worker** (X4: the server's `override` hook serves a test-only replacement of `bridge/timetravel_bridge.js`, with a JavaScript content type, whose `handleRequest` runs a hand-assembled `unreachable` module for tempo 77 and the real engine for everything else), a worker **start failure** (X5: the server answers 500 for the `.wasm` file), and the marks and the memory read of the measurement build (X6).
 
 ## Serving the viewer
 
@@ -116,12 +138,14 @@ trunk serve --offline          # http://127.0.0.1:8080/ (127.0.0.1 only, set in 
 
 | File | Purpose |
 |------|---------|
-| `report.js` | The fixed report layout and the nearest-rank percentile, shared by the page and the frame-rate script |
-| `serve.mjs` | A static server on 127.0.0.1 for the measurement page and for the check scripts |
-| `index.html`, `bridge-timing.js` | The browser measurement page |
-| `cases.txt`, `case-*.json` | The measurement cases a to g and their requests (read by the native programs and the page) |
+| `report.js` | The fixed report layout and the nearest-rank percentile, shared by the page and the scripts |
+| `serve.mjs` | A static server on 127.0.0.1 for the measurement page and for the check scripts; its `override` hook can fail a file or serve a test-only replacement (with an optional content type) |
+| `index.html`, `bridge-timing.js` | The browser measurement page (the bridge alone) |
+| `cases.txt`, `case-*.json` | The measurement cases a to i and their requests (read by the native programs and the page) |
 | `crates/timetravel-measure/src/cli_measure.rs` | The end-to-end measurement of the `timetravel` executable (section 1b) |
 | `page-report.mjs` | Runs the page headless and prints its report |
-| `frame-rate.mjs` | The frame-rate script |
+| `window-latency.mjs` | The window-latency script: workloads a, b, c, worker startup, memory (section 3a) |
+| `frame-rate.mjs` | The frame-rate script: the four workloads and U1's baseline (section 3b) |
+| `viewer-driver.mjs` | What the two scripts above share: opening the measurement build, rows, marks, memory reads |
 | `browser-checks.mjs` | The browser checks |
-| `cdp.mjs`, `bidi.mjs`, `browsers.mjs` | The Chrome and Firefox drivers and the choice between them |
+| `cdp.mjs`, `bidi.mjs`, `browsers.mjs` | The Chrome and Firefox drivers and the choice between them; `cdp.mjs` also attaches to the page's dedicated workers so their requests and console output are seen |

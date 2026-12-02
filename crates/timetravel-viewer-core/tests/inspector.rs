@@ -2,14 +2,13 @@
 
 mod common;
 
-use common::{load, two_bar_grid};
-use timetravel_viewer_core::{DisplayedGrid, Key, NOTHING_SELECTED, Navigation, Viewport, readout};
+use common::{TileModel, load, model_from_result, two_bar_model};
+use timetravel_viewer_core::{Key, NOTHING_SELECTED, Navigation, Viewport, WindowRequest, readout};
 
 const TRACK: f64 = 520.0;
 
-fn close_up() -> (DisplayedGrid, Viewport) {
-    let grid = two_bar_grid();
-    let mut viewport = Viewport::fit(&grid);
+fn close_up() -> (TileModel, Viewport) {
+    let (grid, mut viewport) = two_bar_model();
     for _ in 0..3 {
         viewport.zoom_in();
     }
@@ -22,7 +21,7 @@ fn inspector_with_nothing_selected_says_so_in_the_words_of_the_rules() {
         NOTHING_SELECTED,
         "Nothing selected yet. Select a tick on the timeline, or move focus to the timeline and press Enter."
     );
-    let grid = two_bar_grid();
+    let (grid, _) = two_bar_model();
     let view = readout(Some(&grid), &Navigation::default());
     assert!(view.selected.is_none());
     assert_eq!(view.focus_line, "Keyboard focus: none");
@@ -56,8 +55,7 @@ fn inspector_selecting_the_1_6_tick_reports_frame_4000_and_the_1_5_tick_frame_48
 
 #[test]
 fn inspector_a_shared_position_lists_every_division_that_reaches_it() {
-    let grid = two_bar_grid();
-    let viewport = Viewport::fit(&grid);
+    let (grid, viewport) = two_bar_model();
     let mut navigation = Navigation::default();
     navigation.focus_gained(&grid, &viewport);
     navigation.key(Key::Right, &grid, &viewport);
@@ -73,8 +71,7 @@ fn inspector_a_shared_position_lists_every_division_that_reaches_it() {
 
 #[test]
 fn inspector_a_beat_start_reads_on_the_beat_with_every_division() {
-    let grid = two_bar_grid();
-    let viewport = Viewport::fit(&grid);
+    let (grid, viewport) = two_bar_model();
     let mut navigation = Navigation::default();
     navigation.focus_gained(&grid, &viewport);
     navigation.key(Key::Right, &grid, &viewport);
@@ -95,7 +92,7 @@ fn inspector_a_beat_start_reads_on_the_beat_with_every_division() {
 #[test]
 fn inspector_a_position_between_two_frames_names_both_frames() {
     // Component-level (BR7.10): U1's two cases cannot produce it.
-    let (request, mut result, _) = load("one-bar-divisions-5-6");
+    let (_, mut result, _) = load("one-bar-divisions-5-6");
     let position = &mut result.positions[1];
     position.time.frame = "3428".to_owned();
     position.time.remainder.numerator = "4".to_owned();
@@ -103,8 +100,18 @@ fn inspector_a_position_between_two_frames_names_both_frames() {
     position.elapsed_seconds.numerator = "1".to_owned();
     position.elapsed_seconds.denominator = "14".to_owned();
     position.frames = vec!["3428".to_owned(), "3429".to_owned()];
-    let grid = DisplayedGrid::new(result, request).expect("readable");
-    let viewport = Viewport::fit(&grid);
+    // The changed result loaded as one tile, shown in the five rows of U1.
+    let window = WindowRequest {
+        first_bar: 1,
+        bar_count: 1,
+        divisions: vec![5, 6],
+    };
+    let grid = model_from_result(result, window, &[2, 3, 4, 5, 6]);
+    let viewport = Viewport::for_range(
+        timetravel_viewer_core::Ratio::from_int(0),
+        timetravel_viewer_core::Ratio::from_int(96_000),
+        1_200,
+    );
     let mut navigation = Navigation::default();
     navigation.focus_gained(&grid, &viewport);
     // The 1/5 row (index 3) holds the tick; Down then Right reaches it.

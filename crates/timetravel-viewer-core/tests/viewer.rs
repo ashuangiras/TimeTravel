@@ -4,7 +4,7 @@
 //! AC7.3.1, AC7.4.1).
 
 use timetravel_viewer_core::{
-    Bridge, BridgeAnswer, Effect, Key, Layout, Ratio, SettingsDraft, ViewerState,
+    Bridge, BridgeAnswer, Effect, Key, Layout, PositionKey, Ratio, SettingsDraft, ViewerState,
 };
 
 struct RealBridge;
@@ -51,7 +51,7 @@ fn canvas_point(viewer: &ViewerState, row: usize, frame: i128) -> (f64, f64) {
     (x, layout.row_top(row) + layout.row_height / 2.0)
 }
 
-fn click(viewer: &mut ViewerState, row: usize, frame: i128) -> Option<usize> {
+fn click(viewer: &mut ViewerState, row: usize, frame: i128) -> Option<PositionKey> {
     let (x, y) = canvas_point(viewer, row, frame);
     viewer.click_at(x, y, &Layout::STANDARD)
 }
@@ -66,7 +66,10 @@ fn press(viewer: &mut ViewerState, keys: &[Key]) {
 fn viewer_opens_with_no_grid_nothing_selected_and_no_engine_call() {
     let viewer = ViewerState::new();
     assert_eq!(viewer.settings, SettingsDraft::default());
-    assert!(viewer.grid().is_none(), "the timeline says No grid yet");
+    assert!(
+        viewer.session().tiles().is_empty(),
+        "the timeline says No grid yet"
+    );
     assert!(viewer.viewport().is_none());
     assert!(viewer.status().is_none());
     assert!(viewer.readout().selected.is_none());
@@ -81,7 +84,11 @@ fn viewer_update_grid_shows_the_two_bar_grid_in_fit_range() {
         Some("Grid updated.".to_owned())
     );
     assert_eq!(
-        viewer.grid().expect("a grid").range_length().to_string(),
+        viewer
+            .viewport()
+            .expect("a viewport")
+            .range_length()
+            .to_string(),
         "192000"
     );
     let viewport = viewer.viewport().expect("a viewport");
@@ -283,8 +290,14 @@ fn viewer_an_error_or_a_settings_problem_leaves_everything_as_it_was() {
     // S11 and S16.
     let mut viewer = zoomed_to_first_beat();
     click(&mut viewer, 4, 4_000);
+    // The click pinned the selected bar's tile (W4): let it arrive first, so the
+    // snapshot is of a settled viewer.
+    while let Some(outgoing) = viewer.next_outgoing() {
+        let answer = RealBridge.call(&outgoing.text);
+        viewer.receive(outgoing.id, answer);
+    }
     let before = (
-        viewer.grid().cloned(),
+        viewer.session().tiles().clone(),
         viewer.navigation().clone(),
         viewer.viewport().cloned(),
     );
@@ -301,7 +314,7 @@ fn viewer_an_error_or_a_settings_problem_leaves_everything_as_it_was() {
     );
     assert_eq!(
         (
-            viewer.grid().cloned(),
+            viewer.session().tiles().clone(),
             viewer.navigation().clone(),
             viewer.viewport().cloned()
         ),
@@ -310,16 +323,17 @@ fn viewer_an_error_or_a_settings_problem_leaves_everything_as_it_was() {
 
     viewer.settings.start_bar = "x".to_owned();
     assert!(viewer.submit(&mut RealBridge).is_none());
+    // S2 (U5): the rule is named, not only "digits only".
     assert!(
         viewer
             .status()
             .expect("a line")
             .line()
-            .starts_with("Settings problem.")
+            .starts_with("Start bar needs a whole number")
     );
     assert_eq!(
         (
-            viewer.grid().cloned(),
+            viewer.session().tiles().clone(),
             viewer.navigation().clone(),
             viewer.viewport().cloned()
         ),
@@ -331,11 +345,13 @@ fn viewer_an_error_or_a_settings_problem_leaves_everything_as_it_was() {
 fn viewer_a_stale_answer_changes_nothing() {
     let mut viewer = zoomed_to_first_beat();
     click(&mut viewer, 4, 4_000);
+    // The second update waits for the first call to return (one request in the
+    // worker); the first answer is then stale.
     let first = viewer.update_grid().expect("sent");
-    let second = viewer.update_grid().expect("sent");
+    assert!(viewer.update_grid().is_none(), "the worker is busy");
     let document = timetravel_bridge::handle_request(&first.text);
     let before = (viewer.navigation().clone(), viewer.viewport().cloned());
-    let answered = viewer.receive(first.sequence, BridgeAnswer::Document(document));
+    let answered = viewer.receive(first.id, BridgeAnswer::Document(document));
     assert_eq!(answered.effect, Effect::Ignored);
     assert_eq!(
         (viewer.navigation().clone(), viewer.viewport().cloned()),
@@ -343,9 +359,12 @@ fn viewer_a_stale_answer_changes_nothing() {
     );
     assert_eq!(
         viewer.status().map(|line| line.line()),
-        Some("Updating grid...".to_owned())
+        Some("Updating grid. The previous result stays shown.".to_owned())
     );
-    assert_eq!(second.sequence, first.sequence + 1);
+    let second = viewer
+        .next_outgoing()
+        .expect("the waiting update goes next");
+    assert_eq!(second.id, first.id + 1);
 }
 
 #[test]
@@ -354,7 +373,7 @@ fn viewer_a_trapped_bridge_keeps_the_grid_and_selection_and_latches_until_reload
     let mut viewer = zoomed_to_first_beat();
     click(&mut viewer, 4, 4_000);
     let before = (
-        viewer.grid().cloned(),
+        viewer.session().tiles().clone(),
         viewer.navigation().clone(),
         viewer.viewport().cloned(),
     );
@@ -369,7 +388,7 @@ fn viewer_a_trapped_bridge_keeps_the_grid_and_selection_and_latches_until_reload
     );
     assert_eq!(
         (
-            viewer.grid().cloned(),
+            viewer.session().tiles().clone(),
             viewer.navigation().clone(),
             viewer.viewport().cloned()
         ),

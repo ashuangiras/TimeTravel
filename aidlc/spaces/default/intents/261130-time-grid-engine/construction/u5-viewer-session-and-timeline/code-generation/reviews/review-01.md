@@ -1,0 +1,38 @@
+## Review
+**Verdict:** NOT-READY
+**Reviewer:** aidlc-architecture-reviewer-agent
+**Date:** 2026-12-02
+**Iteration:** 1
+
+### New findings
+- [major] Replaced or cleared waiting Updates leave their number in `updates`, so "update pending" can stay true for good: In `crates/timetravel-viewer-core/src/session.rs`, `begin_update` pushes the new number into `self.updates` (about line 576) and then calls `self.gate.offer(RequestKind::Update, queued)`. The return value (`Offer::Replaced`) is ignored. A number is removed only in `receive` (superseded, or a bridge failure), in `apply` (stale) and in `apply_update` or `apply_failure`, and each of those removes the number of the answer that arrived. Take a worker that is busy, for example with a window fetch during a pan, or with Update 1. Press Update grid twice. Update 2 waits in the slot and is replaced by Update 3 without ever being sent, so 2 is never answered and never removed. The same happens when `latch_bridge` calls `gate.clear_waiting()` and drops a waiting Update. The effect is that `update_pending()` stays true after Update 3 is applied. The Update grid button reads "Updating ..." for good (`viewer.rs` `update_button_text`). Add and Remove answer "Please wait. The grid is still updating." for good (`rows.must_wait`), which also breaks the W5c rule that Add and Remove still work on a latched bridge. `replan()` returns early on `update_pending()`, so no window, row or membership fetch is planned again and pan and zoom stop loading ticks. The functional spec U1 says more than one update may be pending and is explicit that a replaced Update is dropped (FD U2, PD2). Nothing tests this. Scenario 9 (`tests/session.rs` about line 551) uses only two Updates and the Node and Chrome checks do not press Update three times while the worker is busy. Fix: when `offer` replaces a waiting Update, or `clear_waiting` drops one, remove that Update's number from `updates`. Better, derive "pending" from what exists (a waiting Update, an Update in flight, a received answer not yet applied). Add tests for three presses with a busy worker, and for a latch that arrives while an Update waits, each ending with `update_pending() == false` and Add and Remove usable.
+- [minor] The selection verdict after Remove reads the engine's list from one tile only: `Navigation::evidence` (`navigation.rs` about line 381) takes `tick.reaches(division)` from `model.tick(&key)`, and `TileStore::find` returns the first tile holding that position. The same function treats a row as checked if any tile holds it (`model.loaded(division, bar)`). When two tiles cover the selected bar with different row sets (a zoomed-out tile with row 2, then a closer tile with rows 2 to 6), the first tile's list omits rows that the second lists. Until the pinned tile has filled `members`, a row that reaches the position can be counted as "known, does not reach", and the selection can be cleared without the engine evidence the owner required. The window is narrow, because `membership_state` from the pinned tile normally covers it. Make `evidence` and `membership` take the union over all tiles that hold the position, or treat a row as checked only when the tile that supplied the tick holds it. Add a test with two overlapping tiles.
+- [minor] A retained-as-unverified selection draws no marker or guide line (checkpoint-evidence section 5, item 9). The only on-screen sign in U5 is the board line "Selection kept. Not yet checked whether ... reaches the selected tick." AC7.2.2 and FR7.9 require an explicit unverified status. The inspector wording belongs to U6, so this is acceptable only if U6's plan names the visible status and the owner confirms the interim. Record that confirmation in the evidence.
+- [minor] Traceability targets that do not cover the ID: NFR7.2 (Leptos on Canvas 2D, built and served by Trunk) points at `crates/timetravel-viewer-core/src/lib.rs`, which says nothing about the framework or the build. Point it at `crates/timetravel-viewer/Cargo.toml` and `Trunk.toml`. NFR10.2 (plain text for markup) points at `tests/drawing_plan.rs`. That file does have one plain-text test (line 435), but the markup-in-typed-text proof is in `tests/settings_message.rs`, `tests/rows.rs` and Chrome check T1. List those as well. The other `OK` targets I opened (`planner.rs` determinism test, `session.rs` latch tests, `Trunk.toml` address, `scripts/check.sh` marker check) exist and cover their IDs. The `N/A` rows for AC7.3.3 to 7.3.5, AC7.3.7, AC7.5.1, AC7.5.3, AC7.5.7 and NFR6.6 match `unit-of-work.md` and the story map, and the NFR3.6 handoff matches the NFR requirements. All of these are acceptable.
+- [minor] `unit-test-instructions.md` still lists "25" Node cases and a planning table, while the run is 61 of 61 and viewer-core has 312 tests. It labels these as planning figures, so this is not misreporting, but the table can mislead a later reader. Add the actual counts (61 Node cases, 60 Chrome checks, 312 viewer-core tests) beside the estimates.
+
+### Prior findings
+None.
+
+**Evidence checked (not findings).**
+- Tests: I ran `cargo test -p timetravel-viewer-core --locked`. It passed 312 tests across 19 test binaries, matching code-summary.md. `bash scripts/wasm-guard-check.sh` printed "61 of 61 scenarios passed". `measure/browser-checks.mjs` has 60 `check(` calls, matching the evidence. I did not re-run the Chrome checks, `scripts/check.sh`, coverage or the timings; those figures are the builder's.
+- Documents: HEAD differs from the measured commit `b195010` only in documents. The 24 plan steps are all ticked.
+- Shipped build: I grep'd `dist/viewer` and `dist/viewer-measure`. The names `__ttMeasure`, `__ttBridgeMemoryBytes`, `bridge-loader-measure`, `bridge-worker-measure`, `data-draw-count`, `engineMs`, `tt:request-sent`, `tt:applied` and `tt:parsed` are absent from the shipped output and present in the measurement build. `bridge.rs` `mark("tt:request-sent")` sits under `cfg(feature = "measure")`.
+- Safety: no `unwrap`, `expect`, `panic!` or slice indexing in `timetravel-viewer-core/src`. The only indexing is of static option tables. `forbid(unsafe_code)` is in `lib.rs`. No `innerHTML`, storage, `fetch`, `XMLHttpRequest` or `WebSocket` use outside measurement code. `pointer.rs` sanitizes every point through `sanitize_press`, `sanitize_drag` and `sanitize_wheel`: finite values, inside the box or clamped, non-zero `deltaY`, primary button and pointer only.
+- Design points that hold:
+  - The gate's priority order is Update, Row, Window, Member (`bridge_gate.rs`).
+  - A superseded call is discarded in `receive`, while a trap or start failure still latches there, and `finish_without_applying` handles the rest.
+  - The worker caps the answer at 8,388,608 code units with a strict `>` (`bridge-worker-core.js`). `TooLarge` maps to a request failure and does not latch.
+  - `plan_slot` never replaces or withdraws a waiting Update. It displaces a membership query only with a higher-priority fetch, as FD W5 orders.
+  - `fit_rows` and `window_width` keep every planned or pinned request at or below 10,000 estimated positions, and `member_request` refuses a row that does not fit alone.
+  - Settings cap bars at 1,000 (N = 1,001), rows at 12, and tiles at 8 plus 1 pinned.
+  - The zoom floor is the first range ÷ 2^k at most `track ÷ 24` frames.
+  - All Ratio arithmetic in `viewport.rs` is checked and leaves the view unchanged on overflow.
+  - FR7.9 and AC7.2.2 agree with FD R4 and R4a, and the contract stays 0.1.
+  - The diff adds no new key handling.
+
+### Findings
+
+| ID | Severity | Location | Finding | Required action | Status |
+|---|---|---|---|---|---|
+| - | - | - | No findings | No action required | Resolved |

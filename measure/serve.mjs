@@ -53,8 +53,11 @@ export const MEASUREMENT_SITE = [
  *   mounts    [[url prefix, folder], ...], the first prefix that matches wins
  *   port      0 picks a free port
  *   isolated  send the COOP and COEP headers (default true)
- *   override  optional (url path) => { status, body } | null, to make a file
- *             fail on purpose (the browser checks use it for a failed start)
+ *   override  optional (url path) => { status, body, contentType? } | null, to
+ *             make a file fail on purpose (the browser checks use it for a
+ *             failed start) or to serve a test-only replacement; `contentType`
+ *             defaults to plain text, and a replacement ES module needs a
+ *             JavaScript type, which a module script or module worker insists on
  */
 export function startServer({ mounts, port = 0, isolated = true, override = null }) {
   const server = createServer((request, response) => {
@@ -62,7 +65,7 @@ export function startServer({ mounts, port = 0, isolated = true, override = null
     const path = decodeURIComponent(url.pathname);
     const forced = override ? override(path) : null;
     if (forced) {
-      response.writeHead(forced.status, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+      response.writeHead(forced.status, { "Content-Type": forced.contentType ?? "text/plain; charset=utf-8", "Cache-Control": "no-store" });
       response.end(forced.body ?? "");
       return;
     }

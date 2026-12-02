@@ -289,6 +289,7 @@ Every row label has a **Remove** control, named for its division ("Remove 1/5 be
 |-----------|-----------|----------------|-------------------|
 | A row is removed and a remaining row still reaches the selected position | Kept; the inspector's "Shared by" list drops the removed row | Moves to the Remove control of the next row (the row that took its place) | "Row 1/4 beat removed." |
 | A row is removed and no remaining row reaches the selected position | Cleared; the inspector says so | Moves to the Remove control of the next row | "Row 1/5 beat removed. Selection cleared." |
+| A row is removed, no remaining row reaches the selected position, but the engine could not check some remaining rows (too large to ask for on their own, not yet answered, or a failed check) | Kept and marked unverified; the inspector names the rows that could not be checked (wording is U6's); decided again when their membership is known, and never cleared by a fetch, an eviction or a failed check alone | Moves to the Remove control of the next row | "Row 1/5 beat removed." |
 | The removed row was the last one in the list | Kept or cleared by the same rule | Moves to the Remove control of the preceding row | As above |
 | The removed row was the only row | Cleared | Moves to the Add field | "Row 1/2 beat removed. Selection cleared. No rows are shown." |
 | The timeline's focused tick was in the removed row | As above | The focused tick moves to the next row by the Up/Down rule (the tick at the same exact position, else the first visible tick), then the preceding row, then the Add field | As above |
@@ -316,7 +317,7 @@ Every row label has a **Remove** control, named for its division ("Remove 1/5 be
 +----------------------------------------------------------------------------------------------+
 ```
 
-**Removing the only row that reaches the selected position.** The selected position is frame 4,800, reached only by the 1/5 row. After Remove 1/5 beat row, no remaining row reaches it, so the selection is cleared, the guide line goes, and the inspector says why. Focus moves to the Remove control of the next row, the 1/6 row. [RM11]
+**Removing the only row that reaches the selected position.** The selected position is frame 4,800, reached only by the 1/5 row. After Remove 1/5 beat row, no remaining row reaches it, so the selection is cleared (every remaining row is known not to reach it; if some remaining row could not be checked, the selection would instead be kept and marked unverified, as in the table above), the guide line goes, and the inspector says why. Focus moves to the Remove control of the next row, the 1/6 row. [RM11]
 
 ```
 +----------------------------------------------------------------------------------------------+
@@ -385,7 +386,7 @@ When a recorded response is shown, the inspector adds one source line: "Source: 
 
 ## Screen 3: States
 
-Every state keeps the skip link first and announces loading and error messages as text. The selection is kept while panning, zooming, pending updates and failed updates, and is cleared only when changed timeline settings or a changed range are applied successfully, after which the inspector says "nothing selected yet". Where focus goes after each outcome is in the table at the end of this screen. [REQ FR7.9] [US AC7.5.1 to AC7.5.7] [RM11]
+Every state keeps the skip link first and announces loading and error messages as text. The selection is kept while panning, zooming, pending updates and failed updates, and is cleared only when changed timeline settings or a changed range are applied successfully (or, after a row removal, when the engine's own membership says no remaining row reaches it; see Screen 2b), after which the inspector says "nothing selected yet". Where focus goes after each outcome is in the table at the end of this screen. [REQ FR7.9] [US AC7.5.1 to AC7.5.7] [RM11]
 
 **First open (empty).** The settings hold the pre-filled values and the timeline is empty until Update grid is chosen. The rows for the next grid are listed with their Remove controls, and Add and Remove change that list. [REQ FR7.1] [US AC7.5.5] [RM11]
 
@@ -580,7 +581,7 @@ Every state keeps the skip link first and announces loading and error messages a
 | Row change fails | Stays on the control that was used |
 | Recorded response does not match | Stays on Update grid |
 
-Selection rules across states: kept while panning, zooming, pending updates, failed updates and row changes that still reach it; cleared when changed timeline settings or a changed range are applied successfully, or when no remaining row reaches the selected position after a row is removed. [REQ FR7.9] [RM11]
+Selection rules across states: kept while panning, zooming, pending updates, failed updates and row changes that still reach it; cleared when changed timeline settings or a changed range are applied successfully, or when the engine's own membership says no remaining row reaches the selected position after a row is removed; if no remaining row reaches it but some could not be checked, it is kept and marked unverified (naming those rows) until their membership is known. [REQ FR7.9] [RM11] [amended 2026-12-02, U5 Code Generation]
 
 ## Screen 4: Irregular Meter, Unavailable Spans
 
@@ -639,7 +640,7 @@ One list for the whole viewer. Every message is announced as text and none is sh
 ## Assumptions & Open Questions
 
 - Still open, all with the project owner: the bar-count limit N (Functional Design), the rule and rounding for converting a between-frame position to an integer frame address (contract design), and the wire format (contract design). The mockups use "N" and show no rounded frame. [REQ] [RM5]
-- Adding and removing a row is an addition decided in this stage: it applies to the displayed grid with its last applied settings, keeps the selection while a remaining row reaches it, and otherwise clears it. It is not a change of timeline settings or range, so it does not by itself clear the selection under FR7.9. The origin is the owner's decision RM11, and it is carried to Functional Design and to the stories as a clarification of AC7.2.2. [REQ FR7.9] [US AC7.2.2] [RM11]
+- Adding and removing a row is an addition decided in this stage: it applies to the displayed grid with its last applied settings, keeps the selection while a remaining row reaches it, and otherwise clears it. It is not a change of timeline settings or range, so it does not by itself clear the selection under FR7.9. The origin is the owner's decision RM11, and it is carried to Functional Design and to the stories as a clarification of AC7.2.2. Amended 2026-12-02 (U5 Code Generation, with FR7.9 and AC7.2.2): "otherwise clears it" now has two cases. It clears the selection only when the engine's own membership says no remaining row reaches it; when none reaches it but some rows could not be checked, the selection is kept with an explicit unverified status that names those rows and is decided again when their membership is known. [REQ FR7.9] [US AC7.2.2] [RM11]
 - The 4 CSS pixel density threshold is proposed here and is confirmed or changed when the viewer is built and measured. The performance measurement setup is owned by NFR Requirements. [RM4] [US]
 - The theme-switch control and tablet layouts are left for later design. [WF] [RM6] [RM7]
 - How a screen reader reads the canvas (the exact accessibility pattern for the single timeline widget) is decided in Functional Design; the requirement, a keyboard path plus text readouts, is fixed here. See `accessibility-checklist.md`. [REQ NFR6]
