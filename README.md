@@ -2,26 +2,117 @@
 
 TimeTravel is an exact musical time-grid engine written in Rust. Given a tempo, a meter, a sample rate and a range of bars, it answers which sample frames the bars, beats and subdivision ticks fall on, keeping every position as an exact fraction. The same engine is reached three ways: as a Rust library, as the `timetravel` command line tool, and through a WebAssembly bridge that a small browser viewer uses to draw and inspect the grid.
 
-The walking skeleton (Bolt 1, unit U1) answered one timeline only: 120 quarter-note BPM, 4/4 grouped 1+1+1+1 at 48 kHz, from bar 1, with divisions 2 to 6. Since Bolt 2 (unit U2) the engine and the contract answer every valid request within the contract's limits: any tempo, any counted note with one dot, meters 1/1 to 32/32, beat groupings, sample rates, start bars, bar counts and divisions, with exact positions and the shared-position and unavailable-span rules. A request outside the rules is refused with a structured error (for example `invalid-field` with the rule `tempo-text` for a tempo such as `abc`, or `limit-exceeded` naming the limit); every request U1 answered gets the same answer. The command line tool and the bridge forward whatever the engine accepts; the viewer is unchanged in U2 and the later units widen it. Since Bolt 5 (unit U5) the viewer is a real session and timeline (see "Serve the viewer"). Since Bolt 6 (unit U6) the whole timeline works from the keyboard, and the inspector says what is focused and what is selected (see "Keyboard on the timeline"). U8 completes this documentation.
+The walking skeleton (Bolt 1, unit U1) answered one timeline only: 120 quarter-note BPM, 4/4 grouped 1+1+1+1 at 48 kHz, from bar 1, with divisions 2 to 6. Since Bolt 2 (unit U2) the engine and the contract answer every valid request within the contract's limits: any tempo, any counted note with one dot, meters 1/1 to 32/32, beat groupings, sample rates, start bars, bar counts and divisions, with exact positions and the shared-position and unavailable-span rules. A request outside the rules is refused with a structured error (for example `invalid-field` with the rule `tempo-text` for a tempo such as `abc`, or `limit-exceeded` naming the limit); every request U1 answered gets the same answer. The command line tool and the bridge forward whatever the engine accepts; the viewer is unchanged in U2 and the later units widen it. Since Bolt 5 (unit U5) the viewer is a real session and timeline (see "Serve the viewer" under Reference). Since Bolt 6 (unit U6) the whole timeline works from the keyboard, and the inspector says what is focused and what is selected (see "Keyboard on the timeline" under Reference). Since Bolt 7 (unit U8) this README is the one guide from a clean checkout to a built, run and served TimeTravel: the delivery path below, a delivery check that proves it from a fresh clone, and the reference material of the earlier Bolts under Reference.
 
-## Prerequisites
+## Delivery path
 
-- macOS on Apple silicon (the platform B1 was built and checked on)
+This is the one path from a clean checkout to a built, run and served TimeTravel, from top to bottom. The five command blocks marked as delivery steps (set up, build, run the command line tool, build the viewer, serve the viewer) are the commands that `scripts/verify-clean-checkout.sh` runs from a fresh clone, and that check fails, naming the step, if a command here differs from the one it runs. The path is verified on Apple-silicon macOS only; every other system is unverified. The browsers it was checked in, and what was not checked, are recorded in [`docs/browser-support.md`](docs/browser-support.md).
+
+### 1. Prerequisites
+
+- macOS on Apple silicon (the platform B1 was built and checked on, and the only one the delivery path is verified on)
 - [rustup](https://rustup.rs) (the pinned Rust toolchain, its components and the WebAssembly target are installed by the setup command)
-- Node 20 or later (a local test runner for the WebAssembly check; 22 or later for the `measure/` tools)
-- Network access for the one-time setup
+- The system tools `git`, `lsof`, `curl`, `node`, `shasum`, `ps` and `df` (all ship with macOS or the developer tools, except `node`; `git` makes the clone, and the delivery check uses the others)
+- Node 20 or later (a local test runner for the WebAssembly check; 22 or later for the `measure/` tools and for the browser smoke of the delivery check)
+- Chrome (current), **for the browser smoke of the delivery check and the `measure/` browser scripts only**: the build, the command line tool and the server need no browser
+- Network access for the one-time setup (`rustup` contacts the Rust distribution server even when the pinned toolchain is already installed) and for any crate that Cargo's download cache does not hold yet
+- About 11 GB of free disk for a build (the delivery check asks for 15 GB free)
 
-All tools are open source. The pinned versions live in `scripts/tool-versions.env`.
+All tools are open source; Chrome is a compatibility test target and test runner, not part of the required toolchain. The pinned versions live in `scripts/tool-versions.env`.
 
-## Set up (once per machine)
+### 2. Set up (once per machine)
 
+<!-- delivery-step: setup -->
 ```bash
 scripts/setup-tools.sh
 ```
 
 Installs the pinned Rust toolchain (1.93.1, with `rustfmt`, `clippy`, `llvm-tools-preview` and the `wasm32-unknown-unknown` target) and the Cargo tools `cargo-llvm-cov`, `wasm-bindgen-cli` and `trunk` at the versions in `scripts/tool-versions.env`.
 
-## Run the checks
+### 3. Build
+
+<!-- delivery-step: build -->
+```bash
+cargo build --workspace --locked
+```
+
+Builds every crate of the workspace (the debug build, with the committed `Cargo.lock`) into `target/`. It fetches any crate that Cargo's download cache does not hold yet, so the first build needs the network.
+
+### 4. Run the command line tool
+
+The tool reads one request from standard input and writes one result line to standard output (exit 0), or one error line to standard error (exit 2 for a refused request, 1 for an internal failure). The tool takes no arguments and no flags: any argument at all, including `--help`, is refused before standard input is read, with exit 2, nothing on standard output and one `malformed-request` line (rule `unexpected-argument`) on standard error whose message is "The tool takes no arguments. Send the request on standard input: timetravel < request.json". The message never repeats the argument.
+
+<!-- delivery-step: cli-run -->
+```bash
+printf '%s' '{"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[5,6]}' | cargo run -q -p timetravel-cli --bin timetravel
+```
+
+With a request in a file, that is `timetravel < request.json` once the binary is built (`cargo build --release -p timetravel-cli` puts it at `target/release/timetravel`). The example is the one-bar request: the result's range is frames 0 to 96,000 and its first nonzero ticks are at frame 4,800 (1/5 beat) and frame 4,000 (1/6 beat). The request and result formats are in `fixtures/grid/` (one request and its expected result per file). The request limits are under Reference.
+
+### 5. Build and serve the viewer
+
+The release build of the viewer, into `dist/viewer`, is the build that `scripts/check.sh` checks:
+
+<!-- delivery-step: viewer-build -->
+```bash
+trunk build --release --offline --locked
+```
+
+Serve the viewer on this machine:
+
+<!-- delivery-step: serve -->
+```bash
+trunk serve --offline
+```
+
+Then open <http://127.0.0.1:8080/>. The server listens on 127.0.0.1 only (set in `Trunk.toml`). `trunk serve` builds a debug build into `dist/viewer`; `trunk build --release --offline --locked` builds the release build that `scripts/check.sh` checks. Press **Update grid**, then **Zoom in** three times to reach the first beat, and select the 1/6 tick (frame 4,000) and the 1/5 tick (frame 4,800) by click, or with Tab, the arrow keys and Enter. If the engine module cannot start, or a call into it traps, the page shows one `internal-failure` line ("The engine could not start in the browser. Reload the page to try again." or "The engine failed. Reload the page to try again."), keeps the grid and selection already shown, and stays in that state until the page is reloaded.
+
+What the viewer does, and how to use it from the keyboard, is under Reference.
+
+### 6. Verify
+
+**Before every merge**, the registered verification command (format, lint, build, tests, the cross-surface checks and engine coverage; the full list is under Reference):
+
+```bash
+bash scripts/check.sh
+```
+
+It stops at the first failure and names the step. Its aim is about five minutes; recent full runs took 6 to 7 minutes, and it prints each step's time so the slow ones are named.
+
+**The delivery check** proves this path from a fresh clone of one exact commit:
+
+```bash
+scripts/verify-clean-checkout.sh [--skip-setup] [--skip-browser] [--repo <path>] [<commit>]
+```
+
+The commit defaults to `HEAD`; `--repo` names another repository (default: the one the script is in). Its ten steps are timed, and none of the times is a gate: 1 the environment (versions, no Cargo configuration from a parent folder or the environment, free disk, system tools), 2 a clone of the commit into `target/verify-clean-checkout/<commit>-<UTC timestamp>/work` with its own empty `target/`, 3 README parity (every command above is found word for word in one marked block of the clone's README, and every marked block is a command the check runs), 4 set up, 5 build, 6 the command line run (exit 0, nothing on standard error, one result line, frames 0 to 96,000, first nonzero ticks at frames 4,800 and 4,000), 7 the viewer build, 8 serve (on the address and port `Trunk.toml` names, 127.0.0.1:8080, after checking that nothing listens there), 9 the browser smoke (headless Chrome opens the viewer empty, **Update grid** draws the default grid, the console of the page and the worker stays empty, every request goes to 127.0.0.1 for a viewer file, and no storage is used) and 10 cleanup (stops only the server this run started, removes the clone, and checks that the working tree is unchanged). It writes no tracked file. A stuck step is stopped by a hang guard (900 seconds each by default; `TT_VERIFY_SETUP_TIMEOUT`, `TT_VERIFY_BUILD_TIMEOUT`, `TT_VERIFY_CLI_RUN_TIMEOUT`, `TT_VERIFY_VIEWER_BUILD_TIMEOUT`, `TT_VERIFY_SERVE_TIMEOUT` and `TT_VERIFY_SMOKE_TIMEOUT` set another limit in seconds).
+
+What it needs beyond the prerequisites: the network for step 4 (set up runs as documented), 15 GB of free disk (`TT_VERIFY_MIN_FREE_GB` changes the minimum) and, for step 9 only, Chrome and Node 22 or later (`TT_VERIFY_CHROME` names a Chrome that is not in the usual place). The report says, for each step, whether downloads were **allowed** and, apart from that, which downloads **occurred**.
+
+How it ends (exit status in brackets):
+
+| Last line | Meaning |
+|-----------|---------|
+| `Result: passed` (0) | every step ran and passed |
+| `Result: passed with omitted step: <name>` (0) | `--skip-setup` or `--skip-browser` left that step out; only the steps that ran are reported as passed |
+| `Result: FAILED at step <n> <name>` (1) | a step failed; the check stopped there, still cleaned up, and kept its clone and printed where it is (remove it by hand: `rm -r <path>`) |
+| `Result: NOT A PASS: step <name> not run: <reason>` (3) | a step could not run, for example no Chrome was found; this is never a pass |
+| a usage message (2) | an unknown option or a commit that does not exist |
+
+The summary also prints **Full run: yes** only when no step was omitted or not run. The evidence of a release (the candidate commit of a Bolt, and then the merged `main` commit) must come from a full run, started from a clean working tree at the commit it verifies, so that the script and the smoke file the run used are identical to the clone's copies. The report is the plain-text file `target/verify-clean-checkout/<commit>-<UTC timestamp>.txt`; its logs sit beside it.
+
+The delivery check's own tests (they build a scratch repository and need no network, no Chrome and no real build) are run by hand and are not part of `scripts/check.sh`:
+
+```bash
+bash scripts/test-verify-clean-checkout.sh
+node --test measure/delivery-smoke.test.mjs
+```
+
+## Reference
+
+What follows is the reference material of the earlier Bolts: the checks in detail, the request limits of the command line tool, what the viewer does and its keyboard guide, the measurements, and the layout of the repository.
+
+### Run the checks
 
 ```bash
 scripts/check.sh
@@ -42,27 +133,13 @@ The recorded examples in `fixtures/grid/` (the four from U1 and twelve added in 
 cargo test -p timetravel-engine --test reference_model -- --ignored --exact regenerate_recorded_examples
 ```
 
-> `scripts/check.sh` is not yet the registered verification command: that happens only when the project owner approves it at the end of Bolt 1.
+> `scripts/check.sh` is the registered verification command: run it before each squash merge, and on `main` after one (`bash scripts/check.sh`). The delivery check of "Verify" above is run and recorded as evidence beside it and is not part of it.
 
-## Run the command line tool
-
-The tool reads one request from standard input and writes one result line to standard output (exit 0), or one error line to standard error (exit 2 for a refused request, 1 for an internal failure). The tool takes no arguments and no flags: any argument at all, including `--help`, is refused before standard input is read, with exit 2, nothing on standard output and one `malformed-request` line (rule `unexpected-argument`) on standard error whose message is "The tool takes no arguments. Send the request on standard input: timetravel < request.json". The message never repeats the argument.
-
-```bash
-printf '%s' '{"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[5,6]}' | cargo run -q -p timetravel-cli --bin timetravel
-```
-
-With a request in a file, that is `timetravel < request.json` once the binary is built (`cargo build --release -p timetravel-cli` puts it at `target/release/timetravel`). The example is the one-bar request: the result's range is frames 0 to 96,000 and its first nonzero ticks are at frame 4,800 (1/5 beat) and frame 4,000 (1/6 beat). The request and result formats are in `fixtures/grid/` (one request and its expected result per file).
+### The command line tool: request limits
 
 A request may be at most 1,048,576 bytes and may nest JSON objects and arrays at most 64 levels deep. Nesting depth counts the objects and arrays open at the same time: the request's own top-level object is level 1, each object or array inside another adds 1, and strings, numbers, `true`, `false` and `null` add none. A request nested deeper is refused as `limit-exceeded` with the limit name `json-nesting-depth`; text that is not valid JSON is `not-json` however deep it is.
 
-## Serve the viewer
-
-```bash
-trunk serve --offline
-```
-
-Then open <http://127.0.0.1:8080/>. The server listens on 127.0.0.1 only (set in `Trunk.toml`). `trunk serve` builds a debug build into `dist/viewer`; `trunk build --release --offline --locked` builds the release build that `scripts/check.sh` checks. Press **Update grid**, then **Zoom in** three times to reach the first beat, and select the 1/6 tick (frame 4,000) and the 1/5 tick (frame 4,800) by click, or with Tab, the arrow keys and Enter. If the engine module cannot start, or a call into it traps, the page shows one `internal-failure` line ("The engine could not start in the browser. Reload the page to try again." or "The engine failed. Reload the page to try again."), keeps the grid and selection already shown, and stays in that state until the page is reloaded.
+### Serve the viewer
 
 What the viewer does since Bolt 5 (unit U5):
 
@@ -94,7 +171,7 @@ The **measurement variant** of the viewer (the draw count, the performance marks
 trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html
 ```
 
-## Measurements, expected sizes and browser checks
+### Measurements, expected sizes and browser checks
 
 `measure/README.md` gives the commands for the timing programs (native, in a browser, and the zoom frame rate) and for the browser checks. They are not part of `scripts/check.sh`, and none of their targets is a merge gate. U2 measures seven cases, a to g, listed in `measure/cases.txt`: the typical request, the typical request with the wide-arithmetic path forced (a test-only build), 200,000 positions in one bar, the 10,000-bar ruler, the largest ruler (10,000 bars of 32/4 as 32 single beats), the combined maximum (10,000 bars, division 5) and the same request refused for size (division 6).
 
@@ -142,11 +219,11 @@ The same figures with memory and Firefox are in `docs/checkpoints/b2-u2-engine-a
 
 **The command line tool as a person runs it** (measured 2026-12-01 on the same Apple M1 Pro, macOS 26.7.3, Rust 1.93.1 release build, by `cli_measure`: `cargo build --release -p timetravel-cli`, then `cargo run --release -p timetravel-measure --bin cli_measure`; a fresh process per run, so about 5 ms of process start-up is inside every figure; baselines, not limits, and with no target or verdict because the 50 ms target belongs to the library and the bridge). The typical request takes 5.2 ms at p50 and 13.1 ms at p95 (200 runs, response 25,306 bytes, peak memory 2.0 MiB). The heavy cases at p50 and p95 (30 runs each) are 241.4 and 257.6 ms for case c (54,458,096 bytes, peak 255 MiB), 217.6 and 225.8 ms for case e (55,403,599 bytes, peak 281 MiB) and 233.7 and 240.0 ms for case f (59,819,085 bytes, peak 272 MiB); the refused request of case g takes 8.7 and 17.9 ms (100 runs, a 253-byte error, peak 10.5 MiB). The tool builds the whole result before it writes, so a result near the limits needs about 255 to 281 MiB of memory.
 
-## Compatibility with U1
+### Compatibility with U1
 
 Every request that U1 answered gets the same answer from U2. `fixtures/compat/` holds what the unchanged U1 build answered (recorded once on `17bf5b0` by `cargo run -p timetravel-measure --bin compat_observe`) and the digests of the four success fixtures; the test `crates/timetravel-engine/tests/compat.rs`, part of `scripts/check.sh`, regenerates the variants and compares. The three U1 raw cases whose answer U2 changed (`not-yet-supported-tempo-121`, `not-yet-supported-frame-rounding-floor` and `large-integer-sample-rate`) were replaced on purpose: tempo 121 is now an ordinary grid result (the raw case became `invalid-tempo-text-abc`, which stays invalid), `frame-rounding-floor` returns `invalid-field` (rule `allowed-value`) and `large-integer-sample-rate` returns `limit-exceeded` (`sample-rate`); the two limit regressions and the nesting-depth fixtures are unchanged.
 
-## Layout
+### Layout
 
 | Path | Holds |
 |------|-------|
@@ -157,6 +234,7 @@ Every request that U1 answered gets the same answer from U2. `fixtures/compat/` 
 | `crates/timetravel-viewer-core`, `crates/timetravel-viewer` | The viewer's logic (plain Rust, tested natively: settings, rows, windows and the planner, tiles, the viewport and its reveal, the drawing plan, `Navigation` for keys, focus, the pending move and the selection, and the inspector) and its Leptos interface on Canvas 2D; `bridge-loader.js` and `bridge-loader-core.js` load the bridge module, `bridge-client-core.js` and `bridge-worker.js` with `bridge-worker-core.js` run the engine call in a module Web Worker, and the `*-measure.js` files, `index-measure.html` and the injection module belong to the measurement build only; `src/guard_check.rs` is a test-only example target (never shipped) |
 | `crates/timetravel-measure` | The native timing program (cases a to g), `cli_measure` (the real `timetravel` executable, end to end) and `compat_observe`, the program that recorded U1's answers |
 | `fixtures/` | Grid fixtures (the recorded examples) and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix, and the request of the 24,000/24,001 check) |
-| `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts |
-| `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the window-latency, frame-rate and keyboard-latency scripts and the browser checks |
+| `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts, and the delivery check (`verify-clean-checkout.sh`) with its own tests (`test-verify-clean-checkout.sh`, not run by `check.sh`) |
+| `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the window-latency, frame-rate and keyboard-latency scripts, the browser checks, and the delivery check's browser smoke (`delivery-smoke.mjs`, with its Node tests in `delivery-smoke.test.mjs`) |
+| `docs/` | `browser-support.md`, the record of which browsers and versions were actually tested and which are unverified |
 | `docs/checkpoints/` | The short evidence summary of each Bolt |

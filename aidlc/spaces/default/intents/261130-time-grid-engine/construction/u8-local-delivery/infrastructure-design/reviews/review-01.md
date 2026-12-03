@@ -1,0 +1,54 @@
+## Review
+
+**Verdict:** READY
+**Reviewer:** aidlc-architecture-reviewer-agent
+**Date:** 2026-12-03
+**Iteration:** 1
+**Verdict Dictated:** no
+
+### Prior findings
+
+| ID | Now | Severity | Note |
+| --- | --- | --- | --- |
+| none | n/a | n/a | No earlier review of this stage. |
+
+### New findings
+
+| Severity | Location | Finding | Required action |
+| --- | --- | --- | --- |
+| Minor | aidlc/spaces/default/intents/261130-time-grid-engine/construction/u8-local-delivery/infrastructure-design/cicd-pipeline.md > Procedure for U8, steps 3 to 6 | The candidate commit is not the commit that reaches `main`, and the procedure does not say so. Step 3 commits the code (the "candidate"), step 4 verifies it, and step 5 commits the evidence and `docs/browser-support.md` afterwards. Step 6 squash-merges, which creates a new commit, and verifies that one. Then the run's results must be written down, which needs a further records commit on `main`; the history shows the pattern (`030b009` "AI-DLC records" follows `bac1ae2`). So the candidate run proves a commit that never becomes `main`, and the merged run proves a commit that is not the final tip. The procedure does not say: (a) that the docs-only commit of step 5 changes nothing the check reads (`README.md`, `scripts/`, `measure/`, `crates/`, `Cargo.*`, `Trunk.toml`, `rust-toolchain.toml`), which a `git diff --stat <candidate>..HEAD` would show; (b) that the delivery check must be run from a clean working tree at the candidate commit, because the NFR Design requires the script and the smoke file to be identical to the clone's copies for a recorded run; (c) which commit the main-run evidence cites (the squash commit, not the later records commit) and where the main-run result is written; (d) what happens if the post-merge run is not a full pass after the owner has approved. | Add the diff check of (a) as a step before the merge and record its output. Say in step 4 that the working tree is clean and at the candidate. Say which commit each recorded run names, and state in the checkpoint wording that the squash commit, not the candidate, is the one on `main`. Add the rule for (d), for example "fix forward on a new branch and run the delivery check again; the Bolt is not closed until it shows Full run: yes". |
+| Minor | aidlc/spaces/default/intents/261130-time-grid-engine/inception/delivery-planning/bolt-plan.md > B7 Definition of Done; cicd-pipeline.md > Stage to gate mapping | The B7 Definition of Done in the bolt plan includes "The 60 FPS target is measured once more on the finished viewer". No infrastructure design file mentions it, and the NFR Requirements record NFR4 as N/A ("U8 changes no viewer code"). The gate table lists only `check.sh`, the delivery check and the owner's approval. The unit definition for U8 does not list it either, so there are two different statements of what B7 must show, and the checkpoint could fail its own Definition of Done. | Decide explicitly. Either add one frame-rate measurement run (the existing `measure/frame-rate.mjs`, recorded as a measurement, not a gate) to the checkpoint step and to the gate table, or record that the owner waives that Definition of Done item because U8 changes no viewer code, and amend the bolt plan note. |
+| Minor | aidlc/spaces/default/intents/261130-time-grid-engine/construction/u8-local-delivery/infrastructure-design/infrastructure-specification.md > The delivery path (`build` row) and Assumptions | The build command is still left open. The row says "the documented build command" and the first assumption allows two candidates. This is the one command U8 exists to document ("one command each to build the engine", NFR7, unit definition). The README today has the release build only inside a sentence (`cargo build --release -p timetravel-cli`), while the `cli-run` step uses `cargo run -q`, which compiles in debug mode. Depending on the choice, the `build` step either builds something `cli-run` does not use and the first compile moves into `cli-run`, or the two agree. That decides whether the reported cold-build time is meaningful. | Name the command in this document and say that `cli-run` finds it already built (for example, a locked debug build of the command line package, or a release build with `cli-run` using the same profile), or accept that the compile happens in `cli-run` and report the build time as the sum of the two. |
+| Minor | aidlc/spaces/default/intents/261130-time-grid-engine/construction/u8-local-delivery/infrastructure-design/cicd-pipeline.md > Procedure for U8, step 2 | The procedure promises "tests first" for the parity check, the omit and not-run results, the port-in-use failure and the clean-up, but not where they live or how they run. `check.sh` is unchanged and no new tool is allowed, so they cannot be part of the pre-merge command and no test home is named. Deliberately failing each step class (a bad command, a missing tool, a wrong result) also needs a way to inject a fault, and none is designed. | Name the test file (for example a plain shell script under `scripts/`, run by hand at the checkpoint and quoted in the evidence), say it is not part of `check.sh`, and say how faults are injected (a fixture commit or a test copy of the README) without adding a switch to the shipped script. |
+| Minor | aidlc/spaces/default/intents/261130-time-grid-engine/construction/u8-local-delivery/infrastructure-design/infrastructure-specification.md > What the delivery needs (prerequisites) and Environments | There is no disk requirement and no retention rule for kept clones. The working tree's `target/` is 11 GB (checked with `du`), and a failed run keeps its whole clone with its own build folder, with a new timestamped name each time. The machine has 54 GiB free on a disk that is 87% full. The prerequisites table also leaves out the system tools the script uses (`lsof`, a checksum tool, `bash`), which ship with macOS. | Add a disk-space note (the order of a clone's build folder, and a statement that kept failed clones and old reports under `target/verify-clean-checkout/` are removed by hand, with the command). List the system tools the script relies on. |
+| Minor | aidlc/spaces/default/intents/261130-time-grid-engine/construction/u8-local-delivery/infrastructure-design/traceability.json > upstream_ids and coverage | NFR10.2, the requirement that defines the exit statuses and "Full run", is cited in `cicd-pipeline.md` (Sources and Requirement notes) and in `monitoring-design.md`, but `traceability.json` has no row for it. The thirteen listed ids all have rows, and every target I checked names a section that exists. | Add `NFR10.2` to `upstream_ids` and coverage, pointing to `cicd-pipeline.md`, Requirement notes and `monitoring-design.md`, Indicators recorded. |
+
+### Validation Tool Results
+
+| Tool | Result | Interpretation |
+| --- | --- | --- |
+| `git log` and `git branch` | `030b009` ("AI-DLC records: B6 approval notes carried forward") is the tip of `main`; `bac1ae2` is Bolt 6; branch list is `main` only; one worktree | The assumption in the pipeline document holds today. Branch names in commit messages follow `bolt-N-uN-name` (`bolt-5-u5-viewer-session-and-timeline`); the B6 commit message reads "Bolt 6: u6-...", so `bolt-7-u8-local-delivery` is plausible. |
+| `scripts/check.sh` header, `docs/checkpoints/` B4 to B6 | Aim "about five minutes"; step 4c "expected 90 seconds or less" (in the checkpoint documents, not the script); recent full runs 6 min 05 s, 6 min 26 s and 6 min 47 s, and the B6 approval note gives 6 min 24 s to 7 min 20 s | "Currently missed: 6 to 7 minutes" is reasonable, slightly short at the top (7 min 20 s). |
+| `scripts/setup-tools.sh`, `scripts/tool-versions.env`, `rust-toolchain.toml` | Tool versions match the prerequisites table: Rust 1.93.1, cargo-llvm-cov 0.9.2, wasm-bindgen 0.2.130, Trunk 0.21.14; Node major 20 | Accurate. README keeps "Node 22 or later for the `measure/` tools", matching the smoke's Node 22. |
+| `Trunk.toml` | `addresses = ["127.0.0.1"]`, `port = 8080`, `open = false`, `no_autoreload = true` | Matches the specification (address, port) and settled detail 8 of the NFR Design. |
+| `README.md` | `scripts/setup-tools.sh` and `trunk serve --offline` are one-line fenced blocks; the AC6.1.1 command is a one-line block; the two stale statements are present; the release viewer build is inside a sentence | The "what exists" table is accurate; the build commands need marked blocks. |
+| `bolt-plan.md` B7 and `unit-of-work.md` U8 | The Definition of Done lists the 60 FPS measurement; the unit definition does not | The 60 FPS finding (second row of New findings). |
+| `du -sh target`; `df -h .` | 11 GB; 54 GiB free | The disk finding. |
+| `traceability.json` against the three documents | 13 ids, 13 rows, all `OK`; every named section exists; `NFR10.2` missing | The traceability finding. |
+
+**Evidence checked (not findings).**
+
+- Consistency with the NFR Design, including "Details settled after the independent review":
+  - The ten steps and the exit statuses 0, 1, 2 and 3 agree.
+  - The summary wordings "passed with omitted step: <name>", "FAILED at step <n> <name>" and "NOT A PASS: step <name> not run: <reason>" agree.
+  - **Full run**, the timestamped report and clone names, the README markers, the checksums of the script and the smoke file, the smoke's debug build named in the report, downloads allowed apart from downloads that occurred (steps 4 to 8 logs), the observed surfaces and the "none observed" dev-server connection all agree.
+- Owner details are carried and none is contradicted: `check.sh` unchanged with the five-minute aim kept and its time stated honestly; the delivery check outside it and not registered as a second verification command; candidate and merged `main` evidence both from full runs with no omit option; the check run again on merged `main`; results copied by hand into the checkpoint evidence and the browser record; the script edits no tracked file.
+- The prerequisites and the delivery path are accurate (commands, versions, Node 20 for the Node cases and 22 for the smoke). Firefox 160.0 with 23 of 26 checks in the B1 and B2 evidence and Safari 27.2 installed but not run agree with `docs/checkpoints/`.
+- Scope is documents and checks only: `README.md`, one script, one Node file and `docs/browser-support.md` are added or changed, and `check.sh`, `tool-versions.env`, `setup-tools.sh`, `rust-toolchain.toml`, `Trunk.toml` and all product code stay unchanged. The `functional-spec` source is honestly recorded as absent. The assumptions (the tip of `main`, invisible README markers, plain-text report, the debug build used by the smoke) are honest.
+- No finding reaches Major. I changed no file except this review.
+
+### Findings
+
+| ID | Severity | Location | Finding | Required action | Status |
+|---|---|---|---|---|---|
+| - | - | - | No findings | No action required | Resolved |

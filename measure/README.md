@@ -98,6 +98,7 @@ node measure/frame-rate.mjs                        # the four workloads of NFR4.
 node measure/frame-rate.mjs --workloads 1,4b       # some of: 1, 2, 3, 4a, 4b
 node measure/frame-rate.mjs --rounds 1 --min-frames 120    # a short run, to prove the script works
 node measure/frame-rate.mjs --baseline [--rounds N]        # U1's three Zoom in presses, for comparison (NFR4.3)
+node measure/frame-rate.mjs --max-minutes 10               # the hang guard for the whole run (default 20; exit 3, never a pass)
 ```
 
 Real pointer and wheel events over the DevTools protocol, one event per animation frame, 20 idle frames after each wheel notch. For each workload it prints, per run, the **active-interaction** p50 and p95 (idle window wait excluded; frames in which a response is received, parsed, applied or drawn **are counted** and marked when slow), the frames over 16.7 ms and over 20 ms, the frames measured, and, **labelled separately**, the full gesture including idle wait, the frames in which an event was dispatched, the draw time and the idle window wait itself. The track width the script found, and from it the rows of workload 3 and the notch counts of workload 4, are printed.

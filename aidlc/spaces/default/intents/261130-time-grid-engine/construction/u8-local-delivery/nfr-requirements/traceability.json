@@ -1,0 +1,17 @@
+{
+  "stage": "nfr-requirements",
+  "unit": "u8-local-delivery",
+  "upstream_ids": ["NFR1", "NFR2", "NFR3", "NFR4", "NFR5", "NFR6", "NFR7", "NFR8", "NFR9", "NFR10"],
+  "coverage": [
+    { "id": "NFR1", "status": "N/A", "target": "U8 changes no product behaviour: documents and checks only; the engine's exactness is unchanged and the AC6.1.1 values are only read back by NFR10.1" },
+    { "id": "NFR2", "status": "N/A", "target": "U8 changes no product behaviour; surface agreement is checked by U4 and the first-run result is read back by NFR10.1" },
+    { "id": "NFR3", "status": "N/A", "target": "no engine or request code changes in U8; delivery step times are recorded and not gated (NFR8.2)" },
+    { "id": "NFR4", "status": "N/A", "target": "U8 changes no viewer code; frame-rate targets are unchanged and owned by U5 and U6" },
+    { "id": "NFR5", "status": "OK", "target": "NFR5.1, NFR5.2" },
+    { "id": "NFR6", "status": "OK", "target": "NFR6.1" },
+    { "id": "NFR7", "status": "OK", "target": "NFR7.1, NFR7.2, NFR7.3, NFR7.4" },
+    { "id": "NFR8", "status": "OK", "target": "NFR8.1, NFR8.2" },
+    { "id": "NFR9", "status": "OK", "target": "NFR9.1, NFR9.2" },
+    { "id": "NFR10", "status": "OK", "target": "NFR10.1, NFR10.2, NFR10.3" }
+  ]
+}

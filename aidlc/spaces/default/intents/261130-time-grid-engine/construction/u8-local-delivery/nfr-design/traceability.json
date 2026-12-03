@@ -1,0 +1,23 @@
+{
+  "stage": "nfr-design",
+  "unit": "u8-local-delivery",
+  "upstream_ids": ["NFR9.3", "NFR7.3", "NFR10.5", "NFR10.2", "NFR10.1", "NFR10.3", "NFR9.1", "NFR9.2", "NFR8.2", "NFR5.1", "NFR5.2", "NFR6.1", "NFR7.1", "NFR7.2", "NFR7.4", "NFR8.1"],
+  "coverage": [
+    { "id": "NFR9.3", "status": "N/A", "target": "inherited from U5 (the viewer keeps nothing and sends nothing); U8 adds no viewer code and only re-checks it in the browser smoke under NFR9.2" },
+    { "id": "NFR7.3", "status": "OK", "target": "security-design.md, Design: Where each part lives (a shell script plus one Node file reusing cdp.mjs, no new dependency) and the table of delivery requirements" },
+    { "id": "NFR10.5", "status": "N/A", "target": "inherited from U5 (failed-load recovery in the viewer's pending move); U8 changes no viewer behaviour" },
+    { "id": "NFR10.2", "status": "OK", "target": "security-design.md, Pass, omitted step, not run, failed (the four step results, exit statuses 0, 1 and 3, Full run yes or no)" },
+    { "id": "NFR10.1", "status": "OK", "target": "security-design.md, The steps and their order (steps 1, 2, 5, 6: Cargo-configuration check, exact-commit clone with an empty build folder, the AC6.1.1 values)" },
+    { "id": "NFR10.3", "status": "OK", "target": "security-design.md, Cleanup and the process rules (only the process this run started, only files under target/verify-clean-checkout/, no tracked file edited) and steps 4, 8 and 10" },
+    { "id": "NFR9.1", "status": "OK", "target": "security-design.md, The steps and their order (step 1 prints the open-source tool versions; step 9 uses Chrome only for the smoke) and Delivery requirements, NFR5.2" },
+    { "id": "NFR9.2", "status": "OK", "target": "security-design.md, The browser smoke (request and storage checks with the observed surfaces and the dev-server connection listed apart) and Downloads and the network (allowed recorded apart from occurred)" },
+    { "id": "NFR8.2", "status": "OK", "target": "security-design.md, The steps and their order, Time (every step and the total printed, only hang guards stop a stuck step) and Delivery requirements" },
+    { "id": "NFR5.1", "status": "OK", "target": "security-design.md, Delivery requirements and where they are designed (the browser record written by hand from the report and earlier evidence)" },
+    { "id": "NFR5.2", "status": "OK", "target": "security-design.md, Delivery requirements and where they are designed (step 9 is the only step that starts Chrome; without one it is not run, exit 3)" },
+    { "id": "NFR6.1", "status": "OK", "target": "security-design.md, Delivery requirements and where they are designed (accessibility list from measure/browser-checks.mjs tied to its commit)" },
+    { "id": "NFR7.1", "status": "OK", "target": "security-design.md, The steps and their order, step 1 (platform and tool versions read at run time)" },
+    { "id": "NFR7.2", "status": "OK", "target": "security-design.md, The steps and their order, steps 2 and 3 (exact-commit clone, README read from the clone)" },
+    { "id": "NFR7.4", "status": "OK", "target": "security-design.md, README parity (Q1) and Details settled after the independent review, item 4" },
+    { "id": "NFR8.1", "status": "OK", "target": "security-design.md, Delivery requirements and where they are designed (nothing touches scripts/check.sh)" }
+  ]
+}

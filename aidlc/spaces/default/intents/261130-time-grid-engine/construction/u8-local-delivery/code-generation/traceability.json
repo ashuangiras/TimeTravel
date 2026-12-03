@@ -1,0 +1,22 @@
+{
+  "stage": "code-generation",
+  "unit": "u8-local-delivery",
+  "upstream_ids": ["AC6.1.1", "AC6.1.2", "AC6.1.3", "AC6.1.4", "AC6.1.5", "NFR9.3", "NFR7.3", "NFR10.5", "NFR10.2", "NFR10.1", "NFR10.3", "NFR9.1", "NFR9.2", "NFR8.2", "NFR7.2"],
+  "coverage": [
+    { "id": "AC6.1.1", "status": "OK", "target": "scripts/test-verify-clean-checkout.sh" },
+    { "id": "AC6.1.2", "status": "N/A", "target": "U3 owns the error contract (crates/timetravel-cli); U8 changes no command line behaviour" },
+    { "id": "AC6.1.3", "status": "N/A", "target": "U3 owns the error contract (crates/timetravel-cli); U8 changes no command line behaviour" },
+    { "id": "AC6.1.4", "status": "N/A", "target": "U3 owns the equivalence check (crates/timetravel-cli); U8 changes no command line behaviour" },
+    { "id": "AC6.1.5", "status": "OK", "target": "scripts/verify-clean-checkout.sh" },
+    { "id": "NFR9.3", "status": "N/A", "target": "Inherited from U5 (the viewer keeps nothing and sends nothing); U8 checks it in the browser smoke, measure/delivery-smoke.mjs" },
+    { "id": "NFR7.3", "status": "N/A", "target": "Inherited from U5 (the server binds to 127.0.0.1); the delivery check requires addresses 127.0.0.1 in Trunk.toml, tested in scripts/test-verify-clean-checkout.sh" },
+    { "id": "NFR10.5", "status": "N/A", "target": "Inherited from U5; U8 adds no run-time network call, request classification tested in measure/delivery-smoke.test.mjs" },
+    { "id": "NFR10.2", "status": "OK", "target": "scripts/test-verify-clean-checkout.sh" },
+    { "id": "NFR10.1", "status": "OK", "target": "scripts/test-verify-clean-checkout.sh" },
+    { "id": "NFR10.3", "status": "OK", "target": "scripts/test-verify-clean-checkout.sh" },
+    { "id": "NFR9.1", "status": "OK", "target": "README.md" },
+    { "id": "NFR9.2", "status": "OK", "target": "measure/delivery-smoke.mjs" },
+    { "id": "NFR8.2", "status": "OK", "target": "docs/checkpoints/b7-u8-local-delivery.md" },
+    { "id": "NFR7.2", "status": "OK", "target": "aidlc/spaces/default/intents/261130-time-grid-engine/construction/u8-local-delivery/code-generation/checkpoint-evidence.md" }
+  ]
+}

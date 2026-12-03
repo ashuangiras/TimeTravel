@@ -84,10 +84,11 @@ const FRAME_MS = 16.7;
 // missed) is printed beside it, so the figure is not mistaken for dropped frames.
 const MISSED_VSYNC_MS = 20;
 const IDLE_FRAMES_AFTER_NOTCH = 20;
+const FRAME_WAIT_MS = 10000;
 const RESPONSE_TASK_MARKS = new Set(["tt:response-received", "tt:parsed", "tt:applied", "tt:first-draw"]);
 
 function parseArguments(argv) {
-  const options = { rounds: null, minFrames: 600, dist: join(repositoryRoot, "dist", "viewer-measure"), workloads: ["1", "2", "3", "4a", "4b"], baseline: false };
+  const options = { rounds: null, minFrames: 600, dist: join(repositoryRoot, "dist", "viewer-measure"), workloads: ["1", "2", "3", "4a", "4b"], baseline: false, maxMinutes: 20 };
   for (let index = 0; index < argv.length; index += 1) {
     const name = argv[index];
     if (name === "--rounds") options.rounds = Number.parseInt(argv[++index], 10);
@@ -95,12 +96,14 @@ function parseArguments(argv) {
     else if (name === "--dist") options.dist = resolve(argv[++index]);
     else if (name === "--workloads") options.workloads = argv[++index].split(",");
     else if (name === "--baseline") options.baseline = true;
+    else if (name === "--max-minutes") options.maxMinutes = Number.parseFloat(argv[++index]);
     else if (name === "--browser") index += 1; // read by browsers.mjs
     else throw new Error(`unknown argument ${name}`);
   }
   options.rounds ??= options.baseline ? 1 : 3;
   if (!Number.isInteger(options.rounds) || options.rounds < 1) throw new Error("--rounds must be a positive whole number");
   if (!Number.isInteger(options.minFrames) || options.minFrames < 1) throw new Error("--min-frames must be a positive whole number");
+  if (!(options.maxMinutes > 0)) throw new Error("--max-minutes must be a positive number");
   const known = ["1", "2", "3", "4a", "4b", "5", "6"];
   const unknown = options.workloads.filter((name) => !known.includes(name));
   if (unknown.length > 0) throw new Error(`unknown workload ${unknown}; the workloads are ${known}`);
@@ -125,8 +128,12 @@ class Input {
     this.rect = rect;
   }
 
+  // A page that is not drawing (a sleeping or locked display, a hidden window) never fires the
+  // frame callback, so each wait has its own limit and names the cause.
   nextFrame() {
-    return this.page.evaluate("new Promise((done) => requestAnimationFrame(() => done(true)))");
+    return this.page.evaluate(
+      `new Promise((done, fail) => { const timer = setTimeout(() => fail(new Error("no animation frame in ${FRAME_WAIT_MS} ms: the page is not drawing (display asleep, screen locked or window hidden?)")), ${FRAME_WAIT_MS}); requestAnimationFrame(() => { clearTimeout(timer); done(true); }); })`,
+    );
   }
 
   async idleFrames(count) {
@@ -681,6 +688,13 @@ async function baseline(page, url) {
 
 const { server, url } = await startServer({ mounts: [["/", options.dist]], isolated: false });
 const page = await launchBrowser(browserKind(), "frame-rate");
+// A hang guard for the whole run (a normal run takes about 5 minutes): it stops Chrome and exits 3,
+// never a pass. It is not a performance gate.
+const watchdog = setTimeout(() => {
+  process.stderr.write(`frame-rate: stopped after ${options.maxMinutes} minutes without finishing (a hang guard, --max-minutes). The results above are partial; the run is not a pass.\n`);
+  page.close().catch(() => {}).finally(() => process.exit(3));
+  setTimeout(() => process.exit(3), 5000).unref();
+}, options.maxMinutes * 60000);
 try {
   await page.addInitScript(INIT_SCRIPT);
   const layout = await openViewer(page, url);
@@ -753,6 +767,7 @@ try {
   const problems = page.console.filter((entry) => entry.level === "error" || entry.level === "warning");
   if (problems.length > 0) process.stderr.write(`frame-rate: the console held ${JSON.stringify(problems)}\n`);
 } finally {
+  clearTimeout(watchdog);
   await page.close();
   server.close();
 }

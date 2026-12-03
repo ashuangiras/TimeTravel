@@ -1,0 +1,16 @@
+{
+  "stage": "code-generation",
+  "unit": "u8-local-delivery",
+  "version": 1,
+  "writes": [
+    { "path": "README.md" },
+    { "path": "scripts/verify-clean-checkout.sh" },
+    { "path": "scripts/test-verify-clean-checkout.sh" },
+    { "path": "measure/delivery-smoke.mjs" },
+    { "path": "measure/delivery-smoke.test.mjs" },
+    { "path": "measure/frame-rate.mjs" },
+    { "path": "measure/README.md" },
+    { "path": "docs/browser-support.md" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

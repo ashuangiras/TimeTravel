@@ -1,0 +1,21 @@
+{
+  "stage": "infrastructure-design",
+  "unit": "u8-local-delivery",
+  "upstream_ids": ["NFR9.1", "NFR9.2", "NFR10.1", "NFR10.3", "NFR5.1", "NFR5.2", "NFR6.1", "NFR7.1", "NFR7.4", "NFR8.1", "NFR8.2", "NFR7.2", "NFR7.3", "NFR10.2"],
+  "coverage": [
+    { "id": "NFR9.1", "status": "OK", "target": "infrastructure-specification.md, What the delivery needs (prerequisites): every tool open source and free, Chrome a compatibility target for the smoke only" },
+    { "id": "NFR9.2", "status": "OK", "target": "infrastructure-specification.md, Page delivery; monitoring-design.md, Indicators recorded (requests, dev-server connection, storage surfaces, downloads allowed and occurred)" },
+    { "id": "NFR10.1", "status": "OK", "target": "monitoring-design.md, Indicators recorded (Cargo configuration check, commit verified, AC6.1.1 values) and infrastructure-specification.md, The delivery path" },
+    { "id": "NFR10.3", "status": "OK", "target": "monitoring-design.md, Where the evidence goes (the script edits no tracked file) and cicd-pipeline.md, Rollback, deployment and secrets" },
+    { "id": "NFR5.1", "status": "OK", "target": "infrastructure-specification.md, Browsers and unverified checks and monitoring-design.md, Where the evidence goes (docs/browser-support.md)" },
+    { "id": "NFR5.2", "status": "OK", "target": "infrastructure-specification.md, What the delivery needs (prerequisites): Chrome for the browser smoke only" },
+    { "id": "NFR6.1", "status": "OK", "target": "monitoring-design.md, Where the evidence goes (the accessibility list from measure/browser-checks.mjs tied to its commit)" },
+    { "id": "NFR7.1", "status": "OK", "target": "infrastructure-specification.md, Environments (Apple-silicon macOS the only verified platform) and monitoring-design.md (tool versions)" },
+    { "id": "NFR7.4", "status": "OK", "target": "infrastructure-specification.md, What exists and what U8 changes (README marked blocks) and cicd-pipeline.md, Requirement notes" },
+    { "id": "NFR8.1", "status": "OK", "target": "cicd-pipeline.md, The two commands (check.sh unchanged, aims stand) and Registering the command" },
+    { "id": "NFR8.2", "status": "OK", "target": "monitoring-design.md, Indicators recorded (times recorded, not gated) and cicd-pipeline.md, The two commands" },
+    { "id": "NFR7.2", "status": "OK", "target": "cicd-pipeline.md, Procedure for U8 (candidate commit and merged main commit runs) and Details settled after the independent review, item 1" },
+    { "id": "NFR7.3", "status": "OK", "target": "infrastructure-specification.md, What exists and what U8 changes (one script and one Node file, scripts/check.sh and tool versions unchanged)" },
+    { "id": "NFR10.2", "status": "OK", "target": "monitoring-design.md, Alerts and What a person sees at run time (result wordings and exit statuses) and cicd-pipeline.md, Requirement notes" }
+  ]
+}
