@@ -1,0 +1,9 @@
+{
+  "stage": "functional-design",
+  "unit": "u7-viewer-recorded-mode",
+  "upstream_ids": ["AC6.3.1", "AC6.3.2"],
+  "coverage": [
+    { "id": "AC6.3.1", "status": "OK", "target": "functional-spec.md", "note": "rules M, L, D (no engine, same gate), verified by V1 and scenarios 1, 2, 4 and 14" },
+    { "id": "AC6.3.2", "status": "OK", "target": "functional-spec.md", "note": "rules L2, L3, L5 (exact key, stored outcome unchanged, the pinned-tile fixtures), verified by V2 and scenarios 2 and 3" }
+  ]
+}
