@@ -89,4 +89,5 @@ None in live mode, with one edit: the two test implementors of the read model in
 - **C1.** The inline script sets one global flag and the viewer reads it; there is no second reading of the address (FS M2).
 - **C2.** `call_recorded` returns the fixture name with the answer through a small struct beside `BridgeAnswer` rather than inside the text, so the contract's result text stays exactly the stored outcome (FS L3). The exact shape is a Code Generation choice.
 - **C3.** The banner element is placed where the mockup places it (above the "Timeline" heading, inside `main`); its accessible name is its own text.
+- **C5.** (**Refined in NFR Design.**) `recorded-loader.js` is not a new file: the inline script inserts the existing `bridge-loader.js` as a module script in live mode only (`../nfr-design/security-design.md`, S6); read `bridge-loader.js` wherever this file says `recorded-loader.js`.
 - **C4.** The proposals A7, A8, A10, A15 and A16 of `functional-spec.md` (not announced; three names then "and {n} more"; the selection's label is a copy; pin and membership hits are not listed; the two pin fixtures) are not yet confirmed by the owner.
