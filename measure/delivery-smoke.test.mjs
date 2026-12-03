@@ -22,6 +22,7 @@ import {
   decideConsole,
   decideDefaultGrid,
   decideEmptyState,
+  describeStorageSurfaces,
   findChrome,
   inspectStorage,
   overallResult,
@@ -214,4 +215,89 @@ test("the arguments: --url, --viewer-dir, and an unknown argument is an error", 
   assert.throws(() => parseArguments(["--url"]), /--url needs a value/);
   assert.equal(parseArguments(["--help"]).help, true);
   assert.equal(DEFAULT_URL, "http://127.0.0.1:8080/");
+});
+
+// ---------------------------------------------------------------------------
+// Bolt 8 (U7): the recorded page at ?recorded has no worker, and its console may
+// carry the recorded mode's own info lines. The options `expectWorker` and
+// `allowInfo` default to what the delivery check has always done, and the
+// helpers the recorded checks use are exported.
+// ---------------------------------------------------------------------------
+
+const pageOnly = [get(`${origin}/`), get(`${origin}/timetravel-viewer-bf139f045b29a35a.js`)];
+
+test("with expectWorker false, no worker session and no worker request is clean, not 'not observed'", () => {
+  const summary = summarizeRequests(pageOnly, { ...context, workersSeen: 0, expectWorker: false });
+  assert.deepEqual(summary.notObserved, []);
+  assert.deepEqual(summary.problems, []);
+  assert.equal(summary.total, 2);
+  assert.deepEqual(summary.bySource, { page: 2, worker: 0 });
+});
+
+test("with expectWorker false, a worker that appears anyway is a problem", () => {
+  const withWorker = [...pageOnly, get(`${origin}/bridge-worker.js`, "worker")];
+  const seenRequest = summarizeRequests(withWorker, { ...context, workersSeen: 1, expectWorker: false });
+  assert.equal(seenRequest.problems.length >= 1, true);
+  assert.match(seenRequest.problems.join("\n"), /worker/);
+  const seenSession = summarizeRequests(pageOnly, { ...context, workersSeen: 1, expectWorker: false });
+  assert.match(seenSession.problems.join("\n"), /worker/, "a worker session alone is enough");
+});
+
+test("expectWorker defaults to true: the smoke of the shipped viewer still wants a worker", () => {
+  const defaulted = summarizeRequests(pageOnly, { ...context, workersSeen: 0 });
+  assert.equal(defaulted.notObserved.length, 1);
+  assert.deepEqual(defaulted, summarizeRequests(pageOnly, { ...context, workersSeen: 0, expectWorker: true }));
+});
+
+test("with expectWorker false, seven surfaces are inspected and the worker's three are not counted", () => {
+  const result = inspectStorage({ page: emptyPage, usage: emptyUsage, worker: null }, { expectWorker: false });
+  assert.deepEqual(result.used, []);
+  assert.deepEqual(result.notObserved, [], "no worker storage is expected, so none is missing");
+  assert.equal(result.total, 7, "six page surfaces and the origin's usage by type");
+  assert.equal(result.observed, 7);
+  assert.ok(!result.surfaces.some((surface) => surface.name.startsWith("worker")));
+});
+
+test("with expectWorker false, storage in use on the page is still named", () => {
+  const result = inspectStorage({ page: { ...emptyPage, localStorage: 1 }, usage: emptyUsage, worker: null }, { expectWorker: false });
+  assert.deepEqual(result.used, ["page localStorage"]);
+});
+
+test("the report names seven surfaces without a worker and ten with one", () => {
+  const without = describeStorageSurfaces({ expectWorker: false });
+  assert.match(without, /7 surfaces/);
+  assert.match(without, /no worker is expected/);
+  assert.doesNotMatch(without, /IndexedDB, Cache Storage and localStorage/);
+  const withWorker = describeStorageSurfaces({ expectWorker: true });
+  assert.match(withWorker, /10 surfaces/);
+  assert.match(withWorker, /worker/);
+  assert.equal(describeStorageSurfaces(), withWorker, "the default is the delivery check's");
+});
+
+const infoLine = { source: "console", level: "info", text: "TimeTravel recorded mode: no recorded response matches this request: {}" };
+
+test("with allowInfo, the recorded mode's own info lines are ignored and nothing else is", () => {
+  assert.deepEqual(decideConsole([infoLine, infoLine], { allowInfo: true }), { ok: true, problems: [] });
+  const other = decideConsole([infoLine, { source: "console", level: "info", text: "something else" }], { allowInfo: true });
+  assert.equal(other.ok, false);
+  assert.equal(other.problems.length, 1);
+  assert.match(other.problems[0], /something else/);
+  const asError = decideConsole([{ ...infoLine, level: "error" }], { allowInfo: true });
+  assert.equal(asError.ok, false, "the same text at level error is a problem");
+  const fromWorker = decideConsole([{ ...infoLine, source: "worker-console" }], { allowInfo: true });
+  assert.equal(fromWorker.ok, false, "a worker is not expected to write it");
+});
+
+test("without allowInfo, an info line is a problem as it has always been", () => {
+  const result = decideConsole([infoLine]);
+  assert.equal(result.ok, false);
+  assert.match(result.problems[0], /console info: TimeTravel recorded mode/);
+  assert.deepEqual(decideConsole([infoLine], { allowInfo: false }), result);
+});
+
+test("the helpers the recorded checks reuse are exported", async () => {
+  const smoke = await import("./delivery-smoke.mjs");
+  for (const name of ["launchChrome", "readPageStorage", "readWorkerStorage", "decideConsole", "inspectStorage", "summarizeRequests", "findChrome"]) {
+    assert.equal(typeof smoke[name], "function", name);
+  }
 });

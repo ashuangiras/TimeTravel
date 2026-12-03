@@ -1,0 +1,29 @@
+{
+  "stage": "code-generation",
+  "unit": "u7-viewer-recorded-mode",
+  "upstream_ids": ["AC6.3.1", "AC6.3.2", "NFR4.1", "NFR4.3", "NFR3.1", "NFR4.2", "NFR5.1", "NFR5.2", "NFR6.1", "NFR6.2", "NFR6.3", "NFR8.5", "NFR10.1", "NFR10.2", "NFR10.3", "NFR10.4", "NFR10.5", "NFR10.6", "NFR10.7", "NFR9.1", "NFR10.8", "NFR7.1"],
+  "coverage": [
+    { "id": "AC6.3.1", "status": "OK", "target": "measure/recorded-checks.mjs" },
+    { "id": "AC6.3.2", "status": "OK", "target": "measure/recorded-checks.mjs" },
+    { "id": "NFR4.1", "status": "OK", "target": "docs/checkpoints/b8-u7-viewer-recorded-mode.md" },
+    { "id": "NFR4.2", "status": "OK", "target": "docs/checkpoints/b8-u7-viewer-recorded-mode.md" },
+    { "id": "NFR4.3", "status": "N/A", "target": "No recorded-mode latency benchmark was asked for or taken; the one-frame delivery is a design fact checked in crates/timetravel-viewer/src/recorded.rs tests" },
+    { "id": "NFR3.1", "status": "N/A", "target": "U7 changes no engine, bridge, worker or live request code: the git diff over those files is empty (checkpoint-evidence.md)" },
+    { "id": "NFR5.1", "status": "OK", "target": "docs/checkpoints/b8-u7-viewer-recorded-mode.md" },
+    { "id": "NFR5.2", "status": "OK", "target": "README.md" },
+    { "id": "NFR6.1", "status": "OK", "target": "measure/recorded-checks.mjs" },
+    { "id": "NFR6.2", "status": "OK", "target": "measure/contrast.mjs" },
+    { "id": "NFR6.3", "status": "OK", "target": "measure/recorded-checks.mjs" },
+    { "id": "NFR7.1", "status": "OK", "target": "measure/recorded-checks.mjs" },
+    { "id": "NFR8.5", "status": "OK", "target": "scripts/check-recorded.sh" },
+    { "id": "NFR9.1", "status": "OK", "target": "measure/delivery-smoke.mjs" },
+    { "id": "NFR10.1", "status": "OK", "target": "crates/timetravel-viewer-core/src/message.rs" },
+    { "id": "NFR10.2", "status": "OK", "target": "crates/timetravel-viewer/src/name_rule.rs" },
+    { "id": "NFR10.3", "status": "OK", "target": "crates/timetravel-viewer/src/recorded.rs" },
+    { "id": "NFR10.4", "status": "OK", "target": "scripts/check-shipped-markers.sh" },
+    { "id": "NFR10.5", "status": "OK", "target": "crates/timetravel-viewer/build.rs" },
+    { "id": "NFR10.6", "status": "OK", "target": "crates/timetravel-viewer-core/src/session.rs" },
+    { "id": "NFR10.7", "status": "OK", "target": "crates/timetravel-viewer-core/src/session.rs" },
+    { "id": "NFR10.8", "status": "OK", "target": "measure/recorded-checks.mjs" }
+  ]
+}

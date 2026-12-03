@@ -45,6 +45,8 @@ pub use hit::{
 pub use inspector::{Readout, TickReadout, hover_text, readout};
 pub use layout::{Layout, RulerMark, RulerMarks, ruler_marks, tile_ruler_marks};
 pub use membership::{Members, MembershipState, UncheckedReason, UncheckedRow, state_from_tile};
+#[cfg(feature = "recorded")]
+pub use message::recorded_texts;
 pub use message::{
     LATCHED_ENGINE_FAILURE, Message, MessageKind, NO_GRID_YET, NOTHING_SELECTED, SelectionNotice,
     TIMELINE_INSTRUCTIONS, texts,
@@ -60,6 +62,8 @@ pub use planner::{
 };
 pub use ratio::Ratio;
 pub use rows::{AddRefusal, MAX_DIVISION, MAX_ROWS, RemoveFocus, RowList, focus_after_remove};
+#[cfg(feature = "recorded")]
+pub use session::RecordedAnswer;
 pub use session::{
     AddOutcome, Answered, Applied, Bridge, BridgeAnswer, Disposition, Effect, Event, GridSession,
     Outgoing, Press, ReadModel, Received, RemoveOutcome, Submission, UpdateStart,

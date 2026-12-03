@@ -1,0 +1,31 @@
+{
+  "stage": "code-generation",
+  "unit": "u7-viewer-recorded-mode",
+  "version": 1,
+  "writes": [
+    { "path": "Cargo.lock" },
+    { "path": "README.md" },
+    { "path": "crates/timetravel-viewer-core/" },
+    { "path": "crates/timetravel-viewer/" },
+    { "path": "fixtures/viewer/" },
+    { "path": "measure/README.md" },
+    { "path": "measure/browser-checks.mjs" },
+    { "path": "measure/contrast.mjs" },
+    { "path": "measure/contrast.test.mjs" },
+    { "path": "measure/delivery-smoke.mjs" },
+    { "path": "measure/delivery-smoke.test.mjs" },
+    { "path": "measure/hang-guard.mjs" },
+    { "path": "measure/hang-guard.test.mjs" },
+    { "path": "measure/make-fixture.mjs" },
+    { "path": "measure/make-fixture.test.mjs" },
+    { "path": "measure/recorded-checks.mjs" },
+    { "path": "measure/recorded-checks.test.mjs" },
+    { "path": "scripts/check.sh" },
+    { "path": "scripts/check-recorded.sh" },
+    { "path": "scripts/check-shipped-markers.sh" },
+    { "path": "scripts/test-check-recorded.sh" },
+    { "path": "scripts/test-check-shipped-markers.sh" },
+    { "path": "docs/browser-support.md" },
+    { "path": "docs/checkpoints/" }
+  ]
+}

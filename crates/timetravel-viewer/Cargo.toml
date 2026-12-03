@@ -22,6 +22,11 @@ path = "src/main.rs"
 # is built without it and scripts/check.sh proves that.
 measure = []
 
+# The developer-only recorded-response build (Bolt 8, U7), off by default. It
+# turns on the core's feature, embeds the recorded fixtures (build.rs) and adds
+# the page's recorded side. The shipped viewer never enables it.
+recorded = ["timetravel-viewer-core/recorded", "dep:timetravel-contract"]
+
 # Test-only, never built by Trunk and never part of dist/: the module the Node
 # check scripts/wasm-guard-check.mjs loads. It runs this crate's real bridge
 # guard and the real viewer logic against a real WebAssembly trap. Cargo builds
@@ -33,6 +38,8 @@ crate-type = ["cdylib"]
 
 [dependencies]
 timetravel-viewer-core = { path = "../timetravel-viewer-core" }
+# Reached only by the recorded build (the lookup set and the outcome encoder).
+timetravel-contract = { path = "../timetravel-contract", optional = true }
 leptos = { version = "0.8", features = ["csr"] }
 # The version is pinned with `=` because the wasm-bindgen command line tool in
 # scripts/tool-versions.env must match this library exactly (the bridge crate

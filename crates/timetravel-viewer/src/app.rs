@@ -336,6 +336,7 @@ fn Inspector(state: RwSignal<ViewerState>) -> impl IntoView {
             <div class="inspector-body" data-testid="inspector-body">
                 {move || {
                     let readout = readout.get();
+                    let source = recorded_source(&readout);
                     let unverified = readout.unverified.clone();
                     let lines = match readout.selected {
                         Some(tick) => {
@@ -381,8 +382,7 @@ fn Inspector(state: RwSignal<ViewerState>) -> impl IntoView {
                             }
                         });
                     view! {
-                        {lines}
-                        {unverified}
+                        {inspector_children(source, lines, unverified)}
                     }
                 }}
             </div>
@@ -654,10 +654,145 @@ fn TimelineControls(
     }
 }
 
+/// The recorded build's start-up (FS M2, M5): in recorded mode (the flag the
+/// inline script of `index-recorded.html` set) the viewer turns the mode on and
+/// builds the recorded set once. A set that cannot be built shows its alert and
+/// writes one console line, and the page stays in recorded mode: every request
+/// is then a miss and nothing is computed live.
+#[cfg(feature = "recorded")]
+fn start_recorded(state: RwSignal<ViewerState>) {
+    if !crate::recorded::is_recorded_mode() {
+        return;
+    }
+    let loaded = crate::recorded::loaded();
+    state.update_untracked(|view| {
+        view.set_recorded(true);
+        if let Some(failure) = &loaded.failure {
+            view.recorded_startup_failed(failure.kind, &failure.names);
+        }
+    });
+    if let Some(failure) = &loaded.failure {
+        crate::recorded::log_startup_failure(failure);
+    }
+}
+
+/// The recorded banner (FS B1 to B5), above the "Timeline" heading, in recorded
+/// mode only: one plain-text line per banner line from the core's builder, in a
+/// bordered box. It is not a live region and not announced (B4).
+#[cfg(feature = "recorded")]
+#[component]
+fn RecordedBanner(state: RwSignal<ViewerState>) -> impl IntoView {
+    let lines = Memo::new(move |_| state.with(ViewerState::banner_lines));
+    move || {
+        lines.get().map(|lines| {
+            view! {
+                <div class="recorded-banner" data-testid="recorded-banner">
+                    {lines
+                        .into_iter()
+                        .map(|line| view! { <p data-testid="recorded-banner-line">{line}</p> })
+                        .collect_view()}
+                </div>
+            }
+        })
+    }
+}
+
+/// What the inspector's body holds: in the recorded build the source line comes
+/// first (FS I1), a plain body line under the "Selected tick" heading; none when
+/// no source was captured.
+#[cfg(feature = "recorded")]
+fn inspector_children(
+    source: Option<String>,
+    lines: impl IntoView + 'static,
+    unverified: impl IntoView + 'static,
+) -> impl IntoView {
+    let source = source.map(|line| {
+        view! { <p class="source-line" data-testid="inspector-source">{line}</p> }
+    });
+    view! {
+        {source}
+        {lines}
+        {unverified}
+    }
+}
+
+/// The source line the readout carries: set only in the recorded build.
+#[cfg(feature = "recorded")]
+fn recorded_source(readout: &timetravel_viewer_core::Readout) -> Option<String> {
+    readout.source_line.clone()
+}
+
+/// The shipped viewer's inspector body: exactly the selected tick's lines and the
+/// unverified lines, with no recorded part (and no extra node).
+#[cfg(not(feature = "recorded"))]
+fn inspector_children(
+    _source: Option<String>,
+    lines: impl IntoView + 'static,
+    unverified: impl IntoView + 'static,
+) -> impl IntoView {
+    view! {
+        {lines}
+        {unverified}
+    }
+}
+
+#[cfg(not(feature = "recorded"))]
+const fn recorded_source(_readout: &timetravel_viewer_core::Readout) -> Option<String> {
+    None
+}
+
+/// The page's main region: the timeline controls, the "Timeline" heading, the
+/// timeline and the inspector. The recorded build puts its banner above the
+/// heading; the shipped build is exactly as it was.
+#[cfg(not(feature = "recorded"))]
+#[component]
+fn PageMain(
+    state: RwSignal<ViewerState>,
+    scheduler: Scheduler,
+    on_add: impl Fn() + Copy + 'static,
+    add_text: RwSignal<String>,
+    canvas_ref: NodeRef<html::Canvas>,
+    on_remove: Callback<u64>,
+    pointer: Pointer,
+) -> impl IntoView {
+    view! {
+        <main id="main" tabindex="-1" data-testid="main-landmark">
+            <TimelineControls state scheduler on_add add_text />
+            <h2>"Timeline"</h2>
+            <Timeline state canvas_ref on_remove pointer scheduler />
+            <Inspector state />
+        </main>
+    }
+}
+
+#[cfg(feature = "recorded")]
+#[component]
+fn PageMain(
+    state: RwSignal<ViewerState>,
+    scheduler: Scheduler,
+    on_add: impl Fn() + Copy + 'static,
+    add_text: RwSignal<String>,
+    canvas_ref: NodeRef<html::Canvas>,
+    on_remove: Callback<u64>,
+    pointer: Pointer,
+) -> impl IntoView {
+    view! {
+        <main id="main" tabindex="-1" data-testid="main-landmark">
+            <TimelineControls state scheduler on_add add_text />
+            <RecordedBanner state />
+            <h2>"Timeline"</h2>
+            <Timeline state canvas_ref on_remove pointer scheduler />
+            <Inspector state />
+        </main>
+    }
+}
+
 /// The whole page.
 #[component]
 pub fn App() -> impl IntoView {
     let state = RwSignal::new(ViewerState::new());
+    #[cfg(feature = "recorded")]
+    start_recorded(state);
     let settings = RwSignal::new(SettingsDraft::default());
     let add_text = RwSignal::new(String::new());
     let canvas_ref = NodeRef::<html::Canvas>::new();
@@ -743,11 +878,6 @@ pub fn App() -> impl IntoView {
             </section>
             <StatusLines state />
         </header>
-        <main id="main" tabindex="-1" data-testid="main-landmark">
-            <TimelineControls state scheduler on_add add_text />
-            <h2>"Timeline"</h2>
-            <Timeline state canvas_ref on_remove pointer scheduler />
-            <Inspector state />
-        </main>
+        <PageMain state scheduler on_add add_text canvas_ref on_remove pointer />
     }
 }

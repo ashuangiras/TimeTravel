@@ -40,6 +40,11 @@ pub struct Readout {
     pub unverified: Vec<String>,
     /// The keyboard-focus line, always in text.
     pub focus_line: String,
+    /// Recorded mode only (U7, FS I1): `Source: recorded response <name>`, the
+    /// first body line under the "Selected tick" heading; `None` when no source
+    /// was captured for the selection.
+    #[cfg(feature = "recorded")]
+    pub source_line: Option<String>,
 }
 
 /// Writes a decimal digit string with a comma every three digits.
@@ -205,16 +210,35 @@ pub fn readout(model: Option<&dyn ReadModel>, navigation: &Navigation) -> Readou
             selected: None,
             unverified: Vec::new(),
             focus_line: "Keyboard focus: none".to_owned(),
+            #[cfg(feature = "recorded")]
+            source_line: None,
         };
     };
     let selected = navigation
         .selection()
         .and_then(|selection| selected_readout(model, &selection.position));
+    #[cfg(feature = "recorded")]
+    let selected_present = selected.is_some();
     Readout {
         selected,
         unverified: unverified_lines(model, navigation),
         focus_line: focus_line(navigation),
+        #[cfg(feature = "recorded")]
+        source_line: source_line(navigation, selected_present),
     }
+}
+
+/// I1: the source line, when a tick is selected and its source was captured when
+/// it was chosen (never the pinned tile's, S3); none otherwise.
+#[cfg(feature = "recorded")]
+fn source_line(navigation: &Navigation, tick_shown: bool) -> Option<String> {
+    if !tick_shown {
+        return None;
+    }
+    navigation
+        .selection()
+        .and_then(|selection| selection.source.as_deref())
+        .map(crate::message::recorded_texts::source_line)
 }
 
 /// The hover preview's text (FD I4): for a tick `1/5 beat tick: Bar 1, beat 1,

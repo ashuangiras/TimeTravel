@@ -290,7 +290,7 @@ pub enum RetryOutcome {
 }
 
 /// The one selected position (FD S1 to S4).
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Eq)]
 pub struct Selection {
     /// The selected tick's identity.
     pub position: PositionKey,
@@ -301,6 +301,21 @@ pub struct Selection {
     /// Whether no shown row is known to reach it (the rows and reasons are
     /// derived each time, never stored).
     pub unverified: bool,
+    /// The fixture of the drawn tile the tick was read from, copied when the tick
+    /// was chosen and kept while the selection is kept (U7, FS S3); `None` for a
+    /// live tick. It is outside the selection's equality.
+    pub source: Option<String>,
+}
+
+impl PartialEq for Selection {
+    /// Equality leaves out `source`: a label is a note about where the tick was
+    /// chosen, not part of which tick is selected (FS S3).
+    fn eq(&self, other: &Self) -> bool {
+        self.position == other.position
+            && self.pin == other.pin
+            && self.shared_by == other.shared_by
+            && self.unverified == other.unverified
+    }
 }
 
 /// What the engine's lists say about the selected position for the rows now
@@ -1350,6 +1365,9 @@ impl Navigation {
             },
             shared_by: reaching(model, position),
             unverified: false,
+            // Where the tick was chosen, copied now and kept while the selection
+            // is kept (U7, FS S3): the source of the drawn tile, never a pinned one.
+            source: model.tick_source(position),
         });
         self.notice = SelectionNotice::None;
     }

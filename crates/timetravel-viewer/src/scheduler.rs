@@ -322,14 +322,41 @@ impl Scheduler {
         }
     }
 
-    /// Sends one request the session handed out and takes its answer in.
+    /// Sends one request the session handed out and takes its answer in. In
+    /// recorded mode (U7) the request is answered from the recorded set one
+    /// animation frame later and the bridge is never called.
     pub fn send(self, outgoing: Outgoing) {
         #[cfg(feature = "measure")]
         crate::measure::sent(outgoing.id, outgoing.kind);
         spawn_local(async move {
+            #[cfg(feature = "recorded")]
+            if crate::recorded::is_recorded_mode() {
+                let answer = crate::recorded::call_recorded(&outgoing.text).await;
+                self.received_recorded(outgoing.id, answer);
+                return;
+            }
             let answer = call_worker(&outgoing).await;
             self.received(outgoing.id, answer);
         });
+    }
+
+    /// Task 1 for a recorded answer: the same receipt as [`Self::received`], with
+    /// the fixture's name kept for the tile. A recorded answer never latches the
+    /// bridge, so there is no console line here.
+    #[cfg(feature = "recorded")]
+    fn received_recorded(self, id: u64, answer: timetravel_viewer_core::RecordedAnswer) {
+        let Some(received) = self
+            .state
+            .try_update(|view| view.answer_received_recorded(id, answer))
+        else {
+            return;
+        };
+        self.request_draw();
+        self.request_retry();
+        self.pump();
+        if received.disposition == Disposition::Live {
+            set_timeout(move || self.parsed(id), Duration::ZERO);
+        }
     }
 
     /// Task 1, the answer arrived: the session reports whether it is live or
@@ -383,6 +410,16 @@ impl Scheduler {
         self.state.update(|view| {
             view.answer_applied(id);
         });
+        // The exact request text of each applied miss goes to the console, once
+        // (U7, FS D3). Nothing is drawn or announced for it.
+        #[cfg(feature = "recorded")]
+        for text in self
+            .state
+            .try_update_untracked(ViewerState::take_recorded_misses)
+            .unwrap_or_default()
+        {
+            crate::recorded::log_miss(&text);
+        }
         #[cfg(feature = "measure")]
         self.state
             .with_untracked(|view| crate::measure::applied(id, view));

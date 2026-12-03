@@ -166,7 +166,7 @@ impl ViewerState {
                         }
                         RowState::Dense => texts::dense(),
                         RowState::Waiting => texts::waiting(),
-                        RowState::LoadFailed => texts::load_failed(),
+                        RowState::LoadFailed => self.session.load_failed_words(),
                         RowState::OverBudget { text, .. } => text.clone(),
                     };
                     if !words.contains(&text) {
@@ -302,6 +302,14 @@ impl ViewerState {
             selection: selection.as_ref(),
         });
         self.mark_every_reaching_row(&mut drawing, focus.as_ref(), selection.as_ref());
+        // A load-failed bar carries the session's words (recorded wording in
+        // recorded mode, the engine's otherwise).
+        let load_failed = self.session.load_failed_words();
+        for shape in &mut drawing.shapes {
+            if let Shape::LoadFailed { text, .. } = shape {
+                text.clone_from(&load_failed);
+            }
+        }
         drawing
     }
 
@@ -886,5 +894,54 @@ impl ViewerState {
         );
         self.after_selection_change();
         selected
+    }
+}
+
+/// The recorded-mode surface of the viewer (U7): the mode, the recorded answer's
+/// receipt, the misses for the console line, the banner and the start-up alert.
+#[cfg(feature = "recorded")]
+impl ViewerState {
+    /// Turns recorded mode on (the page does it once at start-up, FS M2).
+    pub fn set_recorded(&mut self, on: bool) {
+        self.session.set_recorded(on);
+    }
+
+    /// The recorded answer to request `id` arrived: the same receipt as
+    /// [`Self::answer_received`], with the fixture's name kept for the tile.
+    pub fn answer_received_recorded(
+        &mut self,
+        id: u64,
+        answer: crate::session::RecordedAnswer,
+    ) -> Received {
+        let received = self.session.receive_recorded(id, answer);
+        self.refresh_board();
+        received
+    }
+
+    /// The request texts of the misses applied since the last call, for the
+    /// console line (FS D3).
+    pub fn take_recorded_misses(&mut self) -> Vec<String> {
+        self.session.take_recorded_misses()
+    }
+
+    /// The banner's lines (FS B1 to B3); `None` in live mode, where there is no
+    /// banner. The text depends only on the mode and the used fixtures.
+    #[must_use]
+    pub fn banner_lines(&self) -> Option<Vec<String>> {
+        self.session
+            .is_recorded()
+            .then(|| crate::message::recorded_texts::banner_lines(self.session.used()))
+    }
+
+    /// The recorded set could not be built (FS M5): the alert joins the one
+    /// message list. Recorded mode stays on.
+    pub fn recorded_startup_failed(
+        &mut self,
+        kind: timetravel_contract::RecordedSetErrorKind,
+        names: &[String],
+    ) {
+        self.session
+            .announce(Message::recorded_startup_failure(kind, names));
+        self.refresh_board();
     }
 }

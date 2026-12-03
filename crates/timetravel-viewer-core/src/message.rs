@@ -58,7 +58,7 @@ impl SelectionNotice {
             return Vec::new();
         };
         let mut lines = vec![texts::unverified_first_line()];
-        let (pending, too_big, failed) = rows_by_reason(rows);
+        let (pending, too_big, failed, missed) = rows_by_reason(rows);
         if !pending.is_empty() {
             lines.push(texts::unverified_not_checked_yet(&pending));
         }
@@ -68,13 +68,20 @@ impl SelectionNotice {
         if !failed.is_empty() {
             lines.push(texts::unverified_check_failed(&failed));
         }
+        #[cfg(feature = "recorded")]
+        if !missed.is_empty() {
+            lines.push(recorded_texts::unverified_check_missed(&missed));
+        }
+        #[cfg(not(feature = "recorded"))]
+        let _ = missed;
         lines
     }
 }
 
 /// The unchecked rows grouped by reason: not yet checked, too big to ask, check
-/// failed. Each row is in one group only (a row has one reason).
-fn rows_by_reason(rows: &[UncheckedRow]) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
+/// failed and, in recorded mode only, missed (no recorded response). Each row is
+/// in one group only (a row has one reason).
+fn rows_by_reason(rows: &[UncheckedRow]) -> (Vec<u64>, Vec<u64>, Vec<u64>, Vec<u64>) {
     let of = |wanted: UncheckedReason| -> Vec<u64> {
         let mut found: Vec<u64> = rows
             .iter()
@@ -85,10 +92,15 @@ fn rows_by_reason(rows: &[UncheckedRow]) -> (Vec<u64>, Vec<u64>, Vec<u64>) {
         found.dedup();
         found
     };
+    #[cfg(feature = "recorded")]
+    let missed = of(UncheckedReason::NoRecording);
+    #[cfg(not(feature = "recorded"))]
+    let missed = Vec::new();
     (
         of(UncheckedReason::NotYetChecked),
         of(UncheckedReason::TooBigToAsk),
         of(UncheckedReason::CheckFailed),
+        missed,
     )
 }
 
@@ -405,8 +417,8 @@ impl Message {
     /// S4, I3).
     #[must_use]
     pub fn selection_unverified(rows: &[UncheckedRow]) -> Self {
-        let (pending, too_big, failed) = rows_by_reason(rows);
-        if too_big.is_empty() && failed.is_empty() {
+        let (pending, too_big, failed, missed) = rows_by_reason(rows);
+        if too_big.is_empty() && failed.is_empty() && missed.is_empty() {
             return Self::status(&format!(
                 "Selection kept. Not yet checked whether {} reaches the selected tick.",
                 texts::row_names(&pending)
@@ -424,6 +436,10 @@ impl Message {
         }
         if !failed.is_empty() {
             sentences.push(texts::unverified_check_failed(&failed));
+        }
+        #[cfg(feature = "recorded")]
+        if !missed.is_empty() {
+            sentences.push(recorded_texts::unverified_check_missed(&missed));
         }
         Self::status(&format!(
             "Selection kept as unverified. {}",
@@ -563,5 +579,168 @@ impl Message {
     #[must_use]
     pub const fn is_alert(&self) -> bool {
         !matches!(self.kind, MessageKind::Status)
+    }
+}
+
+/// The recorded-mode messages (U7, FS X1 to X4 and M5): alerts, plain text.
+#[cfg(feature = "recorded")]
+impl Message {
+    /// X1: an Update grid with no recorded response.
+    #[must_use]
+    pub fn recorded_update_miss() -> Self {
+        Self::alert(recorded_texts::update_miss())
+    }
+
+    /// X2: a window with no recorded response, bars `first_bar` to `last_bar`.
+    #[must_use]
+    pub fn recorded_window_miss(first_bar: u64, last_bar: u64) -> Self {
+        Self::alert(recorded_texts::window_miss(first_bar, last_bar))
+    }
+
+    /// X3: a row change with no recorded response.
+    #[must_use]
+    pub fn recorded_row_miss() -> Self {
+        Self::alert(recorded_texts::row_miss())
+    }
+
+    /// X4: a pinned tile or membership check with no recorded response.
+    #[must_use]
+    pub fn recorded_check_miss() -> Self {
+        Self::alert(recorded_texts::check_miss())
+    }
+
+    /// M5: the recorded set could not be built.
+    #[must_use]
+    pub fn recorded_startup_failure(
+        kind: timetravel_contract::RecordedSetErrorKind,
+        names: &[String],
+    ) -> Self {
+        Self::alert(recorded_texts::startup_failure(kind, names))
+    }
+}
+
+/// The recorded-mode text builders (U7, FS B1 to B3, I1, X1 to X5, M5, D3): pure
+/// functions that take `&str` and return `String` with the text interpolated
+/// unchanged, so a fixture name or a request text is never taken as markup
+/// (security design S1). The fixed texts are the owner's wording (X5): a test
+/// compares each character, and they may not be reworded without the owner.
+#[cfg(feature = "recorded")]
+pub mod recorded_texts {
+    use timetravel_contract::RecordedSetErrorKind;
+
+    /// How many names after the initial fixture the banner shows (B3).
+    const ALSO_FROM_SHOWN: usize = 3;
+
+    /// X1, as shown: the pinned sentence pair and the mockup's hint.
+    #[must_use]
+    pub fn update_miss() -> String {
+        "No recorded response matches these settings. Recorded mode is still on; nothing was computed live. Choose settings that match a recording, or ask a developer.".to_owned()
+    }
+
+    /// X1, as announced: the first sentence only.
+    #[must_use]
+    pub fn update_miss_announced() -> String {
+        "No recorded response matches these settings.".to_owned()
+    }
+
+    /// X2: the alert for a window of bars `first_bar` to `last_bar`.
+    #[must_use]
+    pub fn window_miss(first_bar: u64, last_bar: u64) -> String {
+        format!(
+            "No recorded response covers bars {first_bar} to {last_bar}. The ticks already shown stay. Recorded mode is still on; nothing was computed live."
+        )
+    }
+
+    /// X2: the load-failed row text in recorded mode.
+    #[must_use]
+    pub fn window_load_failed() -> String {
+        "No recorded response for these bars.".to_owned()
+    }
+
+    /// X3: the alert for a row change.
+    #[must_use]
+    pub fn row_miss() -> String {
+        "No recorded response covers this row change. The previous rows are still shown. Recorded mode is still on; nothing was computed live.".to_owned()
+    }
+
+    /// X4: the alert for a pinned tile or a membership check.
+    #[must_use]
+    pub fn check_miss() -> String {
+        "No recorded response covers this check. Recorded mode is still on; nothing was computed live.".to_owned()
+    }
+
+    /// X4: the inspector's unverified line for rows whose membership query
+    /// missed, in place of "The check failed for: {rows}."
+    #[must_use]
+    pub fn unverified_check_missed(rows: &[u64]) -> String {
+        format!(
+            "No recorded response covered the check for: {}.",
+            super::texts::row_names(rows)
+        )
+    }
+
+    /// M5: the reason in words for a failure kind of `RecordedSet::new`.
+    #[must_use]
+    pub const fn startup_reason(kind: RecordedSetErrorKind) -> &'static str {
+        match kind {
+            RecordedSetErrorKind::UnreadableExample => "a file is not a grid fixture",
+            RecordedSetErrorKind::UnkeyableRequest => "a request cannot be looked up",
+            RecordedSetErrorKind::DuplicateName => "two examples share a name",
+            RecordedSetErrorKind::DuplicateKey => "two examples share a request",
+        }
+    }
+
+    /// M5: the start-up alert and console text.
+    #[must_use]
+    pub fn startup_failure(kind: RecordedSetErrorKind, names: &[String]) -> String {
+        format!(
+            "Recorded responses could not be loaded: {} ({}). Recorded mode is still on; nothing was computed live.",
+            startup_reason(kind),
+            names.join(", ")
+        )
+    }
+
+    /// B1 to B3: the banner's lines for the used fixtures of the grid, the first
+    /// being the initial fixture. One line, or two when other fixtures were
+    /// used (at most three names, then "and {n} more").
+    #[must_use]
+    pub fn banner_lines(used: &[String]) -> Vec<String> {
+        let Some((initial, others)) = used.split_first() else {
+            return vec![
+                "RECORDED RESPONSE MODE: no response shown yet (nothing is computed live; developer setting is on)"
+                    .to_owned(),
+            ];
+        };
+        let mut lines = vec![format!(
+            "RECORDED RESPONSE: {initial} (not computed live; developer setting is on)"
+        )];
+        if !others.is_empty() {
+            let shown: Vec<&str> = others
+                .iter()
+                .take(ALSO_FROM_SHOWN)
+                .map(String::as_str)
+                .collect();
+            let mut line = format!("Also from: {}", shown.join(", "));
+            let more = others.len().saturating_sub(ALSO_FROM_SHOWN);
+            if more > 0 {
+                line.push_str(&format!(", and {more} more"));
+            }
+            lines.push(line);
+        }
+        lines
+    }
+
+    /// I1: the inspector's source line for a fixture name.
+    #[must_use]
+    pub fn source_line(name: &str) -> String {
+        format!("Source: recorded response {name}")
+    }
+
+    /// D3: the console line for an applied miss, with the exact request text.
+    #[must_use]
+    pub fn console_line(request_text: &str) -> String {
+        format!(
+            "TimeTravel recorded mode: no recorded response matches this request: {request_text}"
+        )
     }
 }

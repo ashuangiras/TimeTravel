@@ -350,6 +350,10 @@ build_viewer() {
   # what `trunk serve` shows.
   trunk build --release --offline --locked || return 1
   check_measure_names "$SHIPPED_DIST" absent || return 1
+  # The recorded-response mode (Bolt 8, U7) never reaches the shipped viewer: none
+  # of its fixed strings and none of the fixture names (the script fails when its
+  # own lists are empty or too short). The test seam of the script is unset here.
+  env -u TT_MARKERS_LIST_FILE -u TT_MARKERS_GRID_DIR -u TT_MARKERS_VIEWER_DIR bash scripts/check-shipped-markers.sh "$SHIPPED_DIST" || return 1
   echo "  shipped viewer ($SHIPPED_DIST) contains none of the measurement names ($MEASURE_NAMES); the measurement build contains every one"
   # The test-only guard-check module (an example target of the viewer crate)
   # must not be shipped, in any file or file name.

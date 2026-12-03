@@ -135,6 +135,9 @@ pub struct Tile {
     /// reach it, ascending by time.
     rows: Vec<(u64, Vec<usize>)>,
     unavailable: Vec<UnavailableGroup>,
+    /// The fixture that answered the request this tile was built from (U7):
+    /// `None` for a live tile, always `None` in the shipped viewer.
+    source: Option<String>,
 }
 
 impl Tile {
@@ -190,7 +193,22 @@ impl Tile {
             ticks,
             rows,
             unavailable,
+            source: None,
         })
+    }
+
+    /// The same tile, recorded as answered by this fixture (U7, FS S1).
+    #[must_use]
+    pub fn with_source(mut self, source: Option<String>) -> Self {
+        self.source = source;
+        self
+    }
+
+    /// The fixture that answered the request this tile was built from; `None`
+    /// for a live tile.
+    #[must_use]
+    pub fn source(&self) -> Option<&str> {
+        self.source.as_deref()
     }
 
     /// The request this tile answers: its key.
@@ -723,6 +741,19 @@ impl TileStore {
     #[must_use]
     pub fn find(&self, key: &PositionKey) -> Option<&Tick> {
         self.all().find_map(|tile| tile.find(key))
+    }
+
+    /// The fixture that answered the **drawn** tile a tick is read from (U7, FS
+    /// S3, S4): the first unpinned tile that holds the tick, which is the tile
+    /// the session already reads it from. `None` for a live tile and for a tick
+    /// only the pinned tile holds: a pinned tile's source is never a label.
+    #[must_use]
+    pub fn source_of(&self, key: &PositionKey) -> Option<&str> {
+        self.tiles
+            .iter()
+            .map(|(tile, _)| tile)
+            .find(|tile| tile.find(key).is_some())
+            .and_then(Tile::source)
     }
 
     /// The bar holding an exact time, clamped to the range's first and last

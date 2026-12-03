@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- The developer-only recorded-response page (Bolt 8, U7). It is index.html plus
+     one inline start-up script, and it is built only with the Cargo feature
+     `recorded` (see the command in README.md and in scripts/check-recorded.sh):
+
+       trunk build --release --offline --locked --features recorded \
+           --dist dist/viewer-recorded --html-output index.html \
+           crates/timetravel-viewer/index-recorded.html
+
+     It opens in LIVE mode. Recorded mode is on only when the address carries a
+     `recorded` parameter (any value): `/` is live, `/?recorded` is recorded. The
+     inline classic script below reads the address once, before any module is
+     evaluated, sets the one global flag the viewer reads, and in live mode only
+     loads the existing bridge-loader.js (which creates the engine worker the
+     moment it runs). In recorded mode nothing imports it, so no worker script,
+     loader, client core or engine module is ever requested. Nothing here is ever
+     shipped: the shipped build is made from index.html, which names none of it,
+     and scripts/check.sh proves that. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>TimeTravel</title>
+    <script>
+      // The one reading of the address (FS M2). `timetravelBridgeReady` is a
+      // promise that settles when the loader has run and created the bridge
+      // client (at once in recorded mode, where no live request is made); the
+      // viewer waits for it before its first bridge call, and a loader that
+      // cannot be loaded rejects it, which takes the viewer's failed-start path.
+      globalThis.timetravelRecorded = new URLSearchParams(location.search).has("recorded");
+      if (globalThis.timetravelRecorded) {
+        globalThis.timetravelBridgeReady = Promise.resolve();
+      } else {
+        globalThis.timetravelBridgeReady = new Promise((resolve, reject) => {
+          const loader = document.createElement("script");
+          loader.type = "module";
+          loader.src = "./bridge-loader.js";
+          loader.addEventListener("load", () => resolve());
+          loader.addEventListener("error", () => reject(new Error("the bridge loader could not be loaded")));
+          document.head.append(loader);
+        });
+        // Marks the promise as handled: the viewer is the one that reads it.
+        globalThis.timetravelBridgeReady.catch(() => {});
+      }
+    </script>
+    <!-- No favicon file: an empty icon, so the page asks for nothing else. -->
+    <link rel="icon" href="data:," />
+    <link data-trunk rel="css" href="style.css" />
+    <link data-trunk rel="css" href="style-recorded.css" />
+    <!-- The bridge module (the engine) is built separately by
+         scripts/build-bridge-module.sh and copied here as its own module; the
+         files are copied for the plain address, which is live. -->
+    <link data-trunk rel="copy-dir" href="../../target/viewer-bridge" data-target-path="bridge" />
+    <link data-trunk rel="copy-file" href="bridge-loader.js" />
+    <link data-trunk rel="copy-file" href="bridge-client-core.js" />
+    <link data-trunk rel="copy-file" href="bridge-worker.js" />
+    <link data-trunk rel="copy-file" href="bridge-worker-core.js" />
+    <link data-trunk rel="copy-file" href="bridge-loader-core.js" />
+    <!-- data-wasm-opt="0" turns the wasm-opt pass off: Trunk would otherwise
+         download the wasm-opt tool on a release build, and the build needs no
+         network once its tools and crates are installed (NFR9.2). -->
+    <link data-trunk rel="rust" data-bin="timetravel-viewer" data-wasm-opt="0" />
+  </head>
+  <body></body>
+</html>

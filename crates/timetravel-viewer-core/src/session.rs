@@ -55,6 +55,23 @@ pub enum BridgeAnswer {
     /// the worker before posting); the detail carries the length. A failure of
     /// that one request only: the bridge is not latched (PD4a, SC5).
     TooLarge(String),
+    /// Recorded mode only (U7): no recorded response matches the request; the
+    /// detail is the exact request text, for the console line (FS D3). Never a
+    /// latch and never an engine failure.
+    #[cfg(feature = "recorded")]
+    NoRecording(String),
+}
+
+/// A recorded-mode answer: the answer the gate takes and the name of the
+/// fixture that gave it (FS L3, frontend-components C2). The contract's result
+/// text stays exactly the stored outcome; the name travels beside it.
+#[cfg(feature = "recorded")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecordedAnswer {
+    /// What the gate receives: the encoded outcome of a hit, or `NoRecording`.
+    pub answer: BridgeAnswer,
+    /// The fixture that answered; `None` for a miss.
+    pub source: Option<String>,
 }
 
 /// The replaceable seam through which a session reaches the bridge, one request
@@ -179,6 +196,9 @@ impl Outgoing {
 enum Held {
     Raw(BridgeAnswer),
     Parsed(Result<GridResult, ContractError>),
+    /// A recorded miss (U7): the exact request text, for the console line.
+    #[cfg(feature = "recorded")]
+    Missed(String),
 }
 
 /// What an answer is for.
@@ -235,6 +255,9 @@ struct Meta {
     /// The newest update number when the request was made.
     update: u64,
     purpose: Purpose,
+    /// The fixture that answered the request, set by a recorded answer; `None`
+    /// live (U7, FS S1). Plain data, never read in the shipped viewer.
+    source: Option<String>,
 }
 
 /// What Update grid led to (U1, S4).
@@ -341,6 +364,10 @@ pub trait ReadModel {
     fn tick_before(&self, division: u64, time: &Ratio) -> Neighbour<'_>;
     /// The loaded tick with this identity, from the engine's own coordinate.
     fn tick(&self, key: &PositionKey) -> Option<&Tick>;
+    /// The fixture that answered the **drawn** tile the tick is read from (FS
+    /// S3, S4); `None` for a live tile, and for a tick only the pinned tile
+    /// holds (a pinned tile's source is never a label).
+    fn tick_source(&self, key: &PositionKey) -> Option<String>;
     /// The divisions that reach the position, from the engine's own lists.
     fn membership(&self, position: &PositionKey) -> Vec<u64>;
     /// `Reaches`, `DoesNotReach` or `Unverified` from the engine's answers only.
@@ -412,6 +439,23 @@ pub struct GridSession {
     pin: Option<TickRef>,
     previous: bool,
     last_visible: Option<(u64, u64)>,
+    /// Recorded mode (U7): only selects wording, changes no rule.
+    #[cfg(feature = "recorded")]
+    recorded: bool,
+    /// The fixtures used by the displayed grid, in the order first applied.
+    #[cfg(feature = "recorded")]
+    used: Vec<String>,
+    /// The request texts of applied misses not yet written to the console.
+    #[cfg(feature = "recorded")]
+    misses: Vec<String>,
+    /// The membership queries that missed (no recorded response), so that a
+    /// failed check reads in recorded words and an error outcome does not.
+    #[cfg(feature = "recorded")]
+    missed_checks: Vec<WindowRequest>,
+    /// The selected position whose check-miss alert was raised: the identical
+    /// line is not added again for the same selection (FS X4).
+    #[cfg(feature = "recorded")]
+    check_alerted: Option<PositionKey>,
 }
 
 /// The shared `internal-failure` error the guard builds for a bridge failure:
@@ -526,6 +570,13 @@ impl GridSession {
             // An over-size answer fails only this request and never latches
             // (PD4a); it is shown like any engine failure.
             BridgeAnswer::TooLarge(_) => (self.show_error(&ContractError::engine_failure()), None),
+            // The press/answer path is the pre-gate entry that the recorded page
+            // never uses (its requests go through the gate, where a miss is
+            // handled); a miss arriving here is shown as a failed engine.
+            #[cfg(feature = "recorded")]
+            BridgeAnswer::NoRecording(_) => {
+                (self.show_error(&ContractError::engine_failure()), None)
+            }
         };
         Answered {
             effect,
@@ -588,6 +639,7 @@ impl GridSession {
                 rowset: self.rows.rowset(),
                 update: self.latest,
                 purpose,
+                source: None,
             },
         }
     }
@@ -777,6 +829,14 @@ impl GridSession {
     /// U6 supplies the selected tick (read only here); `None` when the
     /// selection is gone. A new position resets `members`.
     pub fn set_pin(&mut self, tick: Option<TickRef>) {
+        // A different selection, or none, ends the once of the check-miss alert
+        // (FS X4: once per selection): the same tick chosen again later is a new one.
+        #[cfg(feature = "recorded")]
+        if self.pin.as_ref().map(|pinned| &pinned.coordinate)
+            != tick.as_ref().map(|new| &new.coordinate)
+        {
+            self.check_alerted = None;
+        }
         self.members
             .select(tick.as_ref().map(|tick| tick.coordinate.clone()));
         if tick.is_none() {
@@ -859,6 +919,8 @@ impl GridSession {
             BridgeAnswer::StartFailed(detail) => Some(self.latch_bridge(true, detail)),
             BridgeAnswer::Trapped(detail) => Some(self.latch_bridge(false, detail)),
             BridgeAnswer::Document(_) | BridgeAnswer::TooLarge(_) => None,
+            #[cfg(feature = "recorded")]
+            BridgeAnswer::NoRecording(_) => None,
         };
         let live = console_detail.is_none()
             && !done.superseded
@@ -939,7 +1001,15 @@ impl GridSession {
             return false;
         };
         if let Held::Raw(answer) = held {
-            let outcome = match std::mem::replace(answer, BridgeAnswer::Document(String::new())) {
+            let taken = std::mem::replace(answer, BridgeAnswer::Document(String::new()));
+            // A recorded miss is told from an engine failure here: it keeps the
+            // request text and is never an error outcome (U7, FS X).
+            #[cfg(feature = "recorded")]
+            if let BridgeAnswer::NoRecording(text) = taken {
+                *held = Held::Missed(text);
+                return true;
+            }
+            let outcome = match taken {
                 BridgeAnswer::Document(text) => match decode_outcome(&text) {
                     Ok(Outcome::GridResult(result)) => Ok(result),
                     Ok(Outcome::Error(error)) => Err(error),
@@ -949,6 +1019,9 @@ impl GridSession {
                 BridgeAnswer::TooLarge(_)
                 | BridgeAnswer::StartFailed(_)
                 | BridgeAnswer::Trapped(_) => Err(ContractError::engine_failure()),
+                // Taken above; the arm only keeps the match complete.
+                #[cfg(feature = "recorded")]
+                BridgeAnswer::NoRecording(_) => Err(ContractError::engine_failure()),
             };
             *held = Held::Parsed(outcome);
         }
@@ -975,7 +1048,7 @@ impl GridSession {
         if !self.parse(id) {
             return Applied::Discarded;
         }
-        let Some((meta, Held::Parsed(outcome))) = self.received.remove(&id) else {
+        let Some((meta, held)) = self.received.remove(&id) else {
             return Applied::Discarded;
         };
         if meta.purpose.is_fetch() {
@@ -988,9 +1061,13 @@ impl GridSession {
             self.replan();
             return Applied::Discarded;
         }
-        let applied = match outcome {
-            Ok(result) => self.apply_result(&meta, result),
-            Err(error) => self.apply_failure(&meta, &error),
+        let applied = match held {
+            Held::Parsed(Ok(result)) => self.apply_result(&meta, result),
+            Held::Parsed(Err(error)) => self.apply_failure(&meta, &error),
+            #[cfg(feature = "recorded")]
+            Held::Missed(text) => self.apply_miss(&meta, text),
+            // Parsing ran above, so an answer that is still raw cannot be here.
+            Held::Raw(_) => Applied::Discarded,
         };
         self.replan();
         applied
@@ -1003,12 +1080,21 @@ impl GridSession {
         let Ok(tile) = Tile::new(window.clone(), result) else {
             return self.apply_failure(meta, &ContractError::engine_failure());
         };
+        // The tile records the fixture that answered it (U7, FS S1); live, none.
+        let tile = tile.with_source(meta.source.clone());
         match &meta.purpose {
             Purpose::Update {
                 number, request, ..
-            } => self.apply_update(*number, request.as_ref(), tile),
+            } => {
+                let applied = self.apply_update(*number, request.as_ref(), tile);
+                if applied == Applied::GridUpdated {
+                    self.restart_used(meta);
+                }
+                applied
+            }
             Purpose::Window { window } => {
                 self.store_tile(tile);
+                self.note_used(meta);
                 // The line that said this window was loading ends (M4); any
                 // other line, a newer window's or a failure, stays.
                 if self.line == Some(Message::loading_ticks(window.first_bar, window.last_bar())) {
@@ -1018,6 +1104,7 @@ impl GridSession {
                 Applied::TileStored
             }
             Purpose::Pin { .. } => {
+                // Evidence, not a drawn tick: never a used fixture (A15).
                 self.tiles.set_pinned(tile);
                 self.fill_members();
                 Applied::TileStored
@@ -1025,6 +1112,7 @@ impl GridSession {
             Purpose::Row { .. } => {
                 self.rows.commit_tentative();
                 self.store_tile(tile);
+                self.note_used(meta);
                 // "Updating rows. ..." ends with the fetch it described (R2).
                 if self.line == Some(Message::rows_updating()) {
                     self.say(Message::loading_done());
@@ -1044,6 +1132,30 @@ impl GridSession {
             }
         }
     }
+
+    /// A successful Update grid sets the used fixtures to its initial fixture
+    /// alone (FS S2); live, there is none.
+    #[cfg(feature = "recorded")]
+    fn restart_used(&mut self, meta: &Meta) {
+        self.used = meta.source.iter().cloned().collect();
+    }
+
+    #[cfg(not(feature = "recorded"))]
+    const fn restart_used(&self, _meta: &Meta) {}
+
+    /// A drawn answer (a window or a row) adds its fixture to the used list, once
+    /// (FS S2).
+    #[cfg(feature = "recorded")]
+    fn note_used(&mut self, meta: &Meta) {
+        if let Some(source) = &meta.source
+            && !self.used.contains(source)
+        {
+            self.used.push(source.clone());
+        }
+    }
+
+    #[cfg(not(feature = "recorded"))]
+    const fn note_used(&self, _meta: &Meta) {}
 
     /// Stores a window tile; one dropped to make room goes into `suppressed`
     /// when every other tile was in view too (W7). Reports nothing to U6.
@@ -1126,10 +1238,83 @@ impl GridSession {
             }
             Purpose::Member { window, .. } => {
                 self.memory.mark_failed(window.clone());
+                // An error outcome is a failed check in engine words, not a miss.
+                #[cfg(feature = "recorded")]
+                self.missed_checks.retain(|missed| missed != window);
                 self.say_failure(error);
                 Applied::MemberFailed
             }
         }
+    }
+
+    /// A recorded miss (U7, FS X1 to X4): each request kind keeps its live
+    /// failure behaviour with recorded wording, none latches the bridge or marks
+    /// an engine failure, and the exact request text is kept once for the console
+    /// line (D3). Reached only for an answer that is current (X7).
+    #[cfg(feature = "recorded")]
+    fn apply_miss(&mut self, meta: &Meta, request_text: String) -> Applied {
+        self.misses.push(request_text);
+        match &meta.purpose {
+            Purpose::Update { number, .. } => {
+                self.updates.retain(|held| held != number);
+                // X1: the displayed grid stays as the previous result; with no
+                // grid yet the status says so. No "Code:" line.
+                self.previous = self.epoch > 0;
+                self.say(Message::recorded_update_miss());
+                if self.epoch == 0 {
+                    self.say(Message::grid_not_computed());
+                }
+                Applied::UpdateFailed
+            }
+            Purpose::Window { window } => {
+                // X2: only a window failure takes a serial (FD N7).
+                self.memory.mark_window_failed(window.clone());
+                self.say(Message::recorded_window_miss(
+                    window.first_bar,
+                    window.last_bar(),
+                ));
+                Applied::FetchFailed
+            }
+            Purpose::Pin { window, position } => {
+                // X4, a pin miss: it adds no evidence and erases none.
+                self.memory.mark_failed(window.clone());
+                self.say_check_miss(position);
+                Applied::FetchFailed
+            }
+            Purpose::Row { window } => {
+                // X3: the tentative row is dropped and the previous rows stay.
+                if self.rows.rollback_tentative().is_some() {
+                    self.say(Message::recorded_row_miss());
+                }
+                self.memory.clear_failed();
+                self.memory.mark_failed(window.clone());
+                Applied::RowDropped
+            }
+            Purpose::Member {
+                window, position, ..
+            } => {
+                // X4, a membership miss: that row's reason becomes the failed
+                // check; evidence held for other rows is untouched.
+                self.memory.mark_failed(window.clone());
+                if !self.missed_checks.contains(window) {
+                    self.missed_checks.push(window.clone());
+                }
+                self.say_check_miss(position);
+                Applied::MemberFailed
+            }
+        }
+    }
+
+    /// The check-miss alert of X4, once per selection: the identical line is not
+    /// added again for the same selected position until the selection changes or
+    /// is cleared (`set_pin` forgets it then).
+    #[cfg(feature = "recorded")]
+    fn say_check_miss(&mut self, position: &PositionKey) {
+        if self.check_alerted.as_ref() == Some(position) {
+            return;
+        }
+        self.check_alerted = Some(position.clone());
+        self.say(Message::recorded_check_miss());
     }
 
     /// A failed Update (U4): the displayed grid stays, as a "Previous result"
@@ -1377,6 +1562,52 @@ impl GridSession {
     }
 }
 
+/// The recorded-mode surface of the session (U7): the flag that only selects
+/// wording, the used fixtures, the recorded answer's receipt and the misses kept
+/// for the console line.
+#[cfg(feature = "recorded")]
+impl GridSession {
+    /// Turns recorded mode on or off. The flag only selects wording (FS M4).
+    pub fn set_recorded(&mut self, on: bool) {
+        self.recorded = on;
+    }
+
+    /// Whether the session is in recorded mode.
+    #[must_use]
+    pub const fn is_recorded(&self) -> bool {
+        self.recorded
+    }
+
+    /// The fixtures used by the displayed grid, in the order they were first
+    /// applied; the first is the grid's initial fixture (FS S2). Empty before
+    /// the first successful Update grid and in live mode.
+    #[must_use]
+    pub fn used(&self) -> &[String] {
+        &self.used
+    }
+
+    /// Reports that the recorded answer to request `id` arrived: like
+    /// [`Self::receive`], and the fixture's name is kept with the answer for
+    /// the tile it will become (FS S1).
+    pub fn receive_recorded(&mut self, id: u64, answer: RecordedAnswer) -> Received {
+        let RecordedAnswer { answer, source } = answer;
+        let received = self.receive(id, answer);
+        if received.disposition == Disposition::Live
+            && let Some((meta, _)) = self.received.get_mut(&id)
+        {
+            meta.source = source;
+        }
+        received
+    }
+
+    /// The exact request texts of the misses applied since the last call, oldest
+    /// first, for the console line of FS D3. A miss that was discarded as
+    /// superseded is not in the list (X7).
+    pub fn take_recorded_misses(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.misses)
+    }
+}
+
 impl ReadModel for GridSession {
     fn rows(&self) -> Vec<u64> {
         self.rows.committed().to_vec()
@@ -1403,6 +1634,10 @@ impl ReadModel for GridSession {
 
     fn tick(&self, key: &PositionKey) -> Option<&Tick> {
         self.tiles.find(key)
+    }
+
+    fn tick_source(&self, key: &PositionKey) -> Option<String> {
+        self.tiles.source_of(key).map(str::to_owned)
     }
 
     fn membership(&self, position: &PositionKey) -> Vec<u64> {
@@ -1461,15 +1696,16 @@ impl ReadModel for GridSession {
     fn status_text(&self, division: u64, bar: Option<u64>) -> Option<String> {
         let plan = self.plan();
         let row = plan.row(division)?;
+        let load_failed = self.load_failed_words();
         if let Some(bar) = bar {
-            return segment_text(&segment_of(row, bar)?.state);
+            return segment_text(&segment_of(row, bar)?.state, &load_failed);
         }
         // The row-level text: the first segment that is not `Ticks`, else, when
         // no tick or span of the row lies in view, the new sentence.
         if let Some(text) = row
             .segments
             .iter()
-            .find_map(|segment| segment_text(&segment.state))
+            .find_map(|segment| segment_text(&segment.state, &load_failed))
         {
             return Some(text);
         }
@@ -1492,7 +1728,7 @@ impl ReadModel for GridSession {
         };
         match member_request(groups, position.bar(), division) {
             None => UncheckedReason::TooBigToAsk,
-            Some(query) if self.memory.is_failed(&query) => UncheckedReason::CheckFailed,
+            Some(query) if self.memory.is_failed(&query) => self.failed_check_reason(&query),
             Some(_) => UncheckedReason::NotYetChecked,
         }
     }
@@ -1563,13 +1799,14 @@ impl ReadModel for GridSession {
     }
 }
 
-/// The words of a segment's state; none for `Ticks`.
-fn segment_text(state: &RowState) -> Option<String> {
+/// The words of a segment's state; none for `Ticks`. `load_failed` is the words
+/// of a load-failed bar: the engine's, or the recorded variant in recorded mode.
+fn segment_text(state: &RowState, load_failed: &str) -> Option<String> {
     match state {
         RowState::Ticks => None,
         RowState::Dense => Some(texts::dense()),
         RowState::Waiting => Some(texts::waiting()),
-        RowState::LoadFailed => Some(texts::load_failed()),
+        RowState::LoadFailed => Some(load_failed.to_owned()),
         RowState::OverBudget { text, .. } => Some(text.clone()),
     }
 }
@@ -1582,6 +1819,27 @@ fn segment_of(row: &RowPlan, bar: u64) -> Option<&RowSegment> {
 }
 
 impl GridSession {
+    /// The words of a load-failed bar: the engine's, or the recorded variant of
+    /// X2 in recorded mode.
+    pub(crate) fn load_failed_words(&self) -> String {
+        #[cfg(feature = "recorded")]
+        if self.recorded {
+            return crate::message::recorded_texts::window_load_failed();
+        }
+        texts::load_failed()
+    }
+
+    /// The reason a failed membership query gives: the recorded words when the
+    /// query missed, otherwise the engine's failed check.
+    fn failed_check_reason(&self, query: &WindowRequest) -> UncheckedReason {
+        #[cfg(feature = "recorded")]
+        if self.missed_checks.contains(query) {
+            return UncheckedReason::NoRecording;
+        }
+        let _ = query;
+        UncheckedReason::CheckFailed
+    }
+
     /// The neighbouring stop of a row, with `Blocked` decided from the live
     /// plan (FD N1): the row is `Dense` in view (the blocking bar is the
     /// origin's own), or the segment of the `wanted_bar` is `Dense`,

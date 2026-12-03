@@ -50,6 +50,10 @@ pub enum UncheckedReason {
     TooBigToAsk,
     /// The check was asked and failed (read from the session's failed keys).
     CheckFailed,
+    /// Recorded mode only (U7): the check was asked and no recorded response
+    /// covered it (FS X4). Read from the session's failed keys in recorded mode.
+    #[cfg(feature = "recorded")]
+    NoRecording,
 }
 
 /// One row the engine's evidence does not cover, with the reason.

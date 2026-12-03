@@ -115,7 +115,7 @@ node measure/browser-checks.mjs --browser firefox
 node measure/browser-checks.mjs --url http://127.0.0.1:8080/ --only V1,A1,A3   # against `trunk serve`
 ```
 
-It prints one PASS, FAIL or SKIP line per check with the method and what was seen, and exits 1 if any check fails. `--shots` also saves PNGs of the viewer into `target/measure-scratch/` (git-ignored). A check that could only be done in part (the worker's requests or console could not be observed) is reported as a **GAP**, listed as unverified, never as passed.
+It prints one PASS, FAIL or SKIP line per check with the method and what was seen, and exits 1 if any check fails. `--max-minutes <n>` (default 20) is a hang guard for the whole run: it stops the browser and exits 3, never a pass, and is not a performance gate (`hang-guard.mjs`). `--shots` also saves PNGs of the viewer into `target/measure-scratch/` (git-ignored). A check that could only be done in part (the worker's requests or console could not be observed) is reported as a **GAP**, listed as unverified, never as passed.
 
 The checks of Step 20 (X1 to X6) are the correctness evidence of the monitoring design: network and storage on the page **and** the worker (`cdp.mjs` auto-attaches to the page's dedicated workers), the console on both, announcements and structure, **a real WebAssembly trap inside the real module worker** (X4: the server's `override` hook serves a test-only replacement of `bridge/timetravel_bridge.js`, with a JavaScript content type, whose `handleRequest` runs a hand-assembled `unreachable` module for tempo 77 and the real engine for everything else), a worker **start failure** (X5: the server answers 500 for the `.wasm` file), and the marks and the memory read of the measurement build (X6).
 
@@ -181,6 +181,34 @@ cargo test -p timetravel-viewer-core --release --test search_timing -- --ignored
 ```
 
 A release-mode, `#[ignore]`d test (so `cargo test` is unchanged) over a full cache of 12 rows (the two lightest and ten of the finest, eight tiles and one pinned tile): `stop_after`, `stop_before` (a stop in the same tile, across a tile boundary, the `Beyond { wanted_bar }` walk), `spans_between`, and over a live session the neighbour search with the plan's decision, `status_text`, `load_outstanding` and `failure_covering`. It prints min, p50, p95 and max in nanoseconds from 1,000 timed runs after 100 warm-ups, and the commit it was built from (read from git at run time; a note says when the crates folder had uncommitted changes). A baseline with no target and no assertion on time; it is never subtracted from a browser figure.
+
+## 6. The recorded-response variant's checks (Bolt 8, U7)
+
+The developer-only recorded build (README, "The recorded-response variant") has its own checks, run by `bash scripts/check-recorded.sh` and, on their own, by:
+
+```bash
+node measure/recorded-checks.mjs [--shipped-dir dist/viewer] [--recorded-dir dist/viewer-recorded] [--test-dir dist/viewer-recorded-test] [--max-minutes 20] [--only R1,R2]
+```
+
+It lists PASS, FAIL or "not run" for each check and exits 0, 1, 2 (usage) or 3 (not run: no Chrome, never a pass); `--max-minutes` is a hang guard that stops the run with status 3, and every wait inside a check has its own limit. The checks, in headless Chrome only:
+
+| Id | What it checks |
+|----|----------------|
+| R1, R2 | `/?recorded` opens with the banner "no response shown yet" and no source line, and after Update grid (a hit) shows the first fixture; in both, no worker script, loader, client core or engine module is requested, the console is empty and the seven storage surfaces of a page with no worker are empty |
+| R3 | The same actions on the shipped viewer and on the recorded build give the same inspector values for frames 4,000 and 4,800 by click and by keyboard; the recorded inspector adds only the source line; the selection is a hit on the pinned-tile fixture (no alert) |
+| R4 to R7 | The misses: Update grid with no fixture and a tempo typed as `120.0`, a first Update that misses, a pinned tile that misses, a row that needs a fetch; each keeps what is shown, raises its one alert and writes the exact request to the console |
+| R8 | The banner says "RECORDED RESPONSE" in words in every state, is not a live region and is plain text; its contrast is reported against the 4.5:1 aim (a design aim, never a gate; the method is `contrast.mjs`, shared with `browser-checks.mjs`) |
+| R9 to R11 | The plain address of the recorded build is live; with a loader held back for 1.5 s (a loopback server of its own) the first Update grid waits and the grid arrives; with a loader that answers HTTP 500 the existing failed-start message is shown and the page does not hang |
+| R12 | A set that cannot be built (a duplicate fixture name, `dist/viewer-recorded-broken`): the alert and one console error line, banner "no response shown yet", every Update a miss, no engine |
+| R13 | The multi-fixture walkthrough on the test variant (`dist/viewer-recorded-test`: the committed fixtures plus responses generated at test time, and the measurement hook that sets the exact view): both source labels, the "Also from" line, a window miss and an Update miss that leave the labels and the banner unchanged |
+
+`make-fixture.mjs` (with `make-fixture.test.mjs`) makes a fixture from a request through the command line tool, `hang-guard.mjs` is the `--max-minutes` guard (used by `browser-checks.mjs` and `recorded-checks.mjs`), and `contrast.mjs` is the contrast helper. Their Node tests, and the shell tests of the two scripts, need no browser:
+
+```bash
+node --test measure/make-fixture.test.mjs measure/contrast.test.mjs measure/hang-guard.test.mjs measure/delivery-smoke.test.mjs measure/recorded-checks.test.mjs
+bash scripts/test-check-shipped-markers.sh
+bash scripts/test-check-recorded.sh
+```
 
 ## Serving the viewer
 

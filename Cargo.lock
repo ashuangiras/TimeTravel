@@ -1529,6 +1529,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "leptos",
+ "timetravel-contract",
  "timetravel-viewer-core",
  "wasm-bindgen",
  "wasm-bindgen-futures",

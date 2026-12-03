@@ -86,8 +86,13 @@ export function classifyRequest(request, { origin, viewerFiles }) {
   return { kind: "unknown-file", problem: `${path} is not a file of the viewer` };
 }
 
-/** Counts the requests by source and kind, lists the problems, and says what could not be observed. */
-export function summarizeRequests(requests, { origin, viewerFiles, workersSeen }) {
+/**
+ * Counts the requests by source and kind, lists the problems, and says what could
+ * not be observed. With `expectWorker` false (the recorded page at `?recorded`,
+ * Bolt 8) no worker is expected: the worker's own requests are then not missing,
+ * and a worker session or a worker request is itself a problem.
+ */
+export function summarizeRequests(requests, { origin, viewerFiles, workersSeen, expectWorker = true }) {
   const bySource = { page: 0, worker: 0 };
   const kinds = {};
   const problems = [];
@@ -100,8 +105,12 @@ export function summarizeRequests(requests, { origin, viewerFiles, workersSeen }
     if (problem) problems.push(`${request.source} request ${request.method} ${request.url}: ${problem}`);
   }
   const notObserved = [];
-  if (workersSeen === 0 || bySource.worker === 0) {
-    notObserved.push(`the worker's own requests (worker sessions attached: ${workersSeen}, worker requests seen: ${bySource.worker})`);
+  if (expectWorker) {
+    if (workersSeen === 0 || bySource.worker === 0) {
+      notObserved.push(`the worker's own requests (worker sessions attached: ${workersSeen}, worker requests seen: ${bySource.worker})`);
+    }
+  } else if (workersSeen > 0 || bySource.worker > 0) {
+    problems.push(`a worker was started although none is expected (worker sessions attached: ${workersSeen}, worker requests seen: ${bySource.worker})`);
   }
   return { total: requests.length, bySource, kinds, problems, devServer, notObserved };
 }
@@ -112,8 +121,10 @@ export function summarizeRequests(requests, { origin, viewerFiles, workersSeen }
  * `raw.usage` the origin's usage by type from the Storage domain (null when not
  * read) and `raw.worker` the worker's readings (null when no worker session was
  * attached). A surface that could not be read is "not observed", never clean.
+ * With `expectWorker` false the worker's three surfaces are not inspected at all
+ * (seven surfaces remain), because the page has no worker.
  */
-export function inspectStorage(raw) {
+export function inspectStorage(raw, { expectWorker = true } = {}) {
   const surfaces = [];
   const count = (name, value) => surfaces.push({ name, observed: typeof value === "number", used: typeof value === "number" && value !== 0 });
   const page = raw.page ?? {};
@@ -127,11 +138,13 @@ export function inspectStorage(raw) {
   for (const item of Array.isArray(raw.usage) ? raw.usage : []) {
     if (item.usage > 0) surfaces.push({ name: `usage of ${item.storageType}`, observed: true, used: true, extra: true });
   }
-  const worker = raw.worker ?? {};
-  count("worker indexedDB", worker.indexedDB);
-  count("worker cacheStorage", worker.cacheStorage);
-  // A worker has no localStorage: its type must be "undefined".
-  surfaces.push({ name: "worker localStorage", observed: typeof worker.localStorage === "string", used: typeof worker.localStorage === "string" && worker.localStorage !== "undefined" });
+  if (expectWorker) {
+    const worker = raw.worker ?? {};
+    count("worker indexedDB", worker.indexedDB);
+    count("worker cacheStorage", worker.cacheStorage);
+    // A worker has no localStorage: its type must be "undefined".
+    surfaces.push({ name: "worker localStorage", observed: typeof worker.localStorage === "string", used: typeof worker.localStorage === "string" && worker.localStorage !== "undefined" });
+  }
   const base = surfaces.filter((surface) => !surface.extra);
   return {
     surfaces,
@@ -140,6 +153,21 @@ export function inspectStorage(raw) {
     observed: base.filter((surface) => surface.observed).length,
     total: base.length,
   };
+}
+
+/**
+ * The words that say which storage surfaces are inspected (Bolt 8). With a
+ * worker (the default) there are ten: the page's six, the origin's usage by type
+ * and the worker's three. With `expectWorker` false (the recorded page at
+ * `?recorded`, where no worker is expected) there are seven, and the worker's
+ * three are not inspected.
+ */
+export function describeStorageSurfaces({ expectWorker = true } = {}) {
+  const page = "page localStorage, sessionStorage, cookies, IndexedDB, Cache Storage, service workers and the origin's usage by type";
+  if (expectWorker) {
+    return "page localStorage, sessionStorage, cookies, IndexedDB, Cache Storage, service workers, the origin's usage by type, and the worker's IndexedDB, Cache Storage and localStorage (10 surfaces)";
+  }
+  return `${page} (7 surfaces; the worker's three are not inspected because no worker is expected)`;
 }
 
 /** The empty state of a freshly opened viewer. */
@@ -163,11 +191,19 @@ export function decideDefaultGrid(facts) {
   return { ok: problems.length === 0, problems };
 }
 
-/** The console of the page and of the worker must be empty. */
-export function decideConsole(entries) {
-  const problems = entries.slice(0, 10).map((entry) => `${entry.source} ${entry.level}: ${entry.text}`);
-  if (entries.length > 10) problems.push(`and ${entries.length - 10} more`);
-  return { ok: entries.length === 0, problems };
+/**
+ * The console of the page and of the worker must be empty. With `allowInfo`
+ * (Bolt 8: the recorded page's own console lines) the page's `console.info` lines
+ * that begin "TimeTravel recorded mode:" are ignored, and nothing else is: the
+ * same text at another level, or from a worker, is still a problem.
+ */
+export function decideConsole(entries, { allowInfo = false } = {}) {
+  const kept = allowInfo
+    ? entries.filter((entry) => !(entry.source === "console" && entry.level === "info" && entry.text.startsWith("TimeTravel recorded mode:")))
+    : entries;
+  const problems = kept.slice(0, 10).map((entry) => `${entry.source} ${entry.level}: ${entry.text}`);
+  if (kept.length > 10) problems.push(`and ${kept.length - 10} more`);
+  return { ok: kept.length === 0, problems };
 }
 
 /** The outcome of a run: failed wins over not run, not run wins over passed. */
@@ -206,7 +242,7 @@ export function parseArguments(argv) {
 const here = dirname(fileURLToPath(import.meta.url));
 const scratchRoot = resolve(here, "..", "target", "delivery-smoke");
 
-const isExecutable = (path) => {
+export const isExecutable = (path) => {
   try {
     accessSync(path, constants.X_OK);
     return statSync(path).isFile();
@@ -216,7 +252,7 @@ const isExecutable = (path) => {
 };
 
 /** Every file under a folder, relative to it, with forward slashes; null when the folder does not exist. */
-function listFiles(folder) {
+export function listFiles(folder) {
   if (!existsSync(folder)) return null;
   const files = new Set();
   const walk = (directory, prefix) => {
@@ -230,7 +266,7 @@ function listFiles(folder) {
 }
 
 /** Starts Chrome headless on a fresh profile and connects to it (what ChromePage.launch does, with a Chrome path of our choosing). */
-async function launchChrome(chromePath) {
+export async function launchChrome(chromePath) {
   const profile = join(scratchRoot, `chrome-profile-${process.pid}`);
   rmSync(profile, { recursive: true, force: true });
   mkdirSync(profile, { recursive: true });
@@ -294,7 +330,7 @@ const attempt = async (read) => {
   }
 };
 
-async function readPageStorage(page, origin) {
+export async function readPageStorage(page, origin) {
   const reading = (expression) => attempt(() => page.evaluate(expression));
   const quota = await attempt(() => page.send("Storage.getUsageAndQuota", { origin }));
   return {
@@ -310,7 +346,7 @@ async function readPageStorage(page, origin) {
   };
 }
 
-async function readWorkerStorage(page) {
+export async function readWorkerStorage(page) {
   const reading = await attempt(() => page.evaluateInWorker(`(async () => ({ indexedDB: (await indexedDB.databases()).length, cacheStorage: (await caches.keys()).length, localStorage: typeof localStorage }))()`));
   return reading?.attached ? reading.value : null;
 }

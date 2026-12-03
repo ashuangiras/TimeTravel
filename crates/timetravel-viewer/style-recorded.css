@@ -1,0 +1,23 @@
+/* The recorded-response build's own styles (Bolt 8, U7). Linked only by
+   index-recorded.html, so the shipped viewer's stylesheet is untouched. Uses the
+   design tokens of style.css; the banner is plain text in a bordered box, so the
+   meaning never rests on colour or position alone. */
+.recorded-banner {
+  margin: var(--s2) 0;
+  max-width: 900px;
+  border: 2px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  padding: var(--s2) var(--s3);
+  font-weight: 600;
+}
+
+.recorded-banner p {
+  margin: 0;
+}
+
+.source-line {
+  margin: 0 0 var(--s2);
+  font-family: var(--mono);
+  font-size: 13px;
+}

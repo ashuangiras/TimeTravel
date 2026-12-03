@@ -153,6 +153,8 @@ pub fn received(id: u64, answer: &BridgeAnswer) {
         BridgeAnswer::TooLarge(_) => (0, "too-large"),
         BridgeAnswer::Trapped(_) => (0, "trap"),
         BridgeAnswer::StartFailed(_) => (0, "start-failed"),
+        #[cfg(feature = "recorded")]
+        BridgeAnswer::NoRecording(_) => (0, "no-recording"),
     };
     let kind = TRACK.with_borrow_mut(|track| {
         track.bytes.insert(id, bytes);

@@ -79,6 +79,28 @@ async fn start_failure() -> Option<String> {
     }
 }
 
+/// Waits for the recorded page's loader (U7, plain address only): the inline
+/// start-up script of `index-recorded.html` loads `bridge-loader.js` a moment
+/// after the page's first scripts and exports `timetravelBridgeReady`, a promise
+/// that settles when the loader has created the bridge client. The first live
+/// request waits for it; a loader that could not be loaded is a failed start.
+/// `None` when the global is absent (the shipped page has none) or settled well.
+#[cfg(feature = "recorded")]
+async fn loader_failure() -> Option<String> {
+    let ready = js_sys::Reflect::get(
+        &js_sys::global(),
+        &JsValue::from_str("timetravelBridgeReady"),
+    )
+    .ok()?;
+    if ready.is_undefined() || ready.is_null() {
+        return None;
+    }
+    JsFuture::from(js_sys::Promise::resolve(&ready))
+        .await
+        .err()
+        .map(|error| describe(&error))
+}
+
 /// Sends one request text through the bridge and gives back what came of it.
 ///
 /// The call is awaited as a promise: it settles with the answer text, or rejects
@@ -86,6 +108,10 @@ async fn start_failure() -> Option<String> {
 /// of this one request ([`BridgeAnswer::TooLarge`], never a latch); every other
 /// rejection (a trap, or a failure of the worker) is [`BridgeAnswer::Trapped`].
 pub async fn call_bridge(text: &str) -> BridgeAnswer {
+    #[cfg(feature = "recorded")]
+    if let Some(detail) = loader_failure().await {
+        return BridgeAnswer::StartFailed(detail);
+    }
     if let Some(detail) = start_failure().await {
         return BridgeAnswer::StartFailed(detail);
     }

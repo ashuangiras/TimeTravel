@@ -1,0 +1,45 @@
+# The shared cases of the fixture-name rule (Bolt 8, security design S2).
+# One case a line: `valid <name>` or `invalid <name>`; the name is everything
+# after the first space, and the empty name is the line `invalid` alone.
+# Read by the Rust tests (src/name_rule.rs) and by measure/make-fixture.test.mjs.
+#
+# The 16 committed names of fixtures/grid/ and U7's two pin fixtures.
+valid adjacent-128-bpm-bar-1-nearest
+valid adjacent-128-bpm-bar-1
+valid adjacent-128-bpm-bar-2-nearest
+valid adjacent-128-bpm-bar-2
+valid bar-5-alone
+valid bars-5-to-8
+valid fractional-tempo-133-3
+valid meter-3-4-divisions-2-3
+valid meter-7-8-2-2-3-divisions-2-3
+valid one-bar-divisions-5-6-nearest
+valid one-bar-divisions-5-6
+valid one-bar-no-divisions
+valid one-seventh-of-a-beat-and-nearest
+valid six-eight-3-3-dotted-quarter
+valid two-bar-divisions-2-6-nearest
+valid two-bar-divisions-2-6
+valid pin-bar-1-divisions-2-6
+valid pin-bar-2-divisions-2-6
+# The boundaries: one character, exactly 80, a leading hyphen, digits only.
+valid a
+valid aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+valid -x
+valid 0123456789
+# Rejected: empty, 81 characters, a capital, a space, a dot, an underscore, a slash.
+invalid
+invalid aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+invalid Abc
+invalid a b
+invalid a.b
+invalid a_b
+invalid a/b
+# Rejected: markup characters (a name is never allowed to carry them).
+invalid a<b
+invalid a>b
+invalid a&b
+invalid a"b
+invalid a'b
+invalid <b>x</b>
+invalid &amp;

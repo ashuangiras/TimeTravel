@@ -7,7 +7,7 @@
 //   trunk build --release --offline --locked                                        (dist/viewer)
 //   trunk build --release --offline --locked --features measure --dist dist/viewer-measure \
 //       --html-output index.html crates/timetravel-viewer/index-measure.html        (dist/viewer-measure)
-//   node measure/browser-checks.mjs [--shots] [--only V1,S14,...]
+//   node measure/browser-checks.mjs [--shots] [--only V1,S14,...] [--max-minutes 20]
 //   (bash scripts/check.sh runs both builds; the second command is the measurement
 //   variant, built from its own page so that it loads the measurement shim and worker)
 //
@@ -158,9 +158,20 @@ import { join } from "node:path";
 
 import { browserKind, launchBrowser } from "./browsers.mjs";
 import { MODIFIERS, sleep } from "./cdp.mjs";
+import { contrastHelperSource } from "./contrast.mjs";
+import { armHangGuard, parseMaxMinutes } from "./hang-guard.mjs";
 import { repositoryRoot, startServer } from "./serve.mjs";
 
 const withShots = process.argv.includes("--shots");
+// --max-minutes <n>: a hang guard for the whole run (default 20): it stops the
+// browser and exits 3, never a pass. It is not a performance gate.
+let maxMinutes;
+try {
+  maxMinutes = parseMaxMinutes(process.argv.slice(2));
+} catch (error) {
+  process.stderr.write(`browser-checks: ${error.message}\n`);
+  process.exit(2);
+}
 // --url <base>: check the viewer served at <base> (for example the one `trunk serve` serves at
 // http://127.0.0.1:8080/) instead of serving dist/viewer here; the check that needs this script's
 // own server to fail a file (G3) is then skipped. --only A1,A3: run just those checks.
@@ -463,6 +474,7 @@ async function run() {
   const page = await launchBrowser(browserKind(), "browser-checks");
   const t = pageTools(page);
   activePage = page;
+  const disarmGuard = armHangGuard({ script: "browser-checks", minutes: maxMinutes, onStop: () => page.close() });
   const base = externalBase ?? shipped.url;
   await page.addInitScript(COUNTER_SCRIPT);
   const browser = await page.label();
@@ -3527,10 +3539,7 @@ async function run() {
         await page.click("update-grid-button");
         await page.waitFor(`${q("error-text")}.textContent !== ""`);
         return page.evaluate(`(() => {
-          const rgb = (c) => c.match(/[\\d.]+/g).slice(0, 3).map(Number);
-          const lum = (c) => { const f = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }; return 0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2]); };
-          const ratio = (a, b) => { const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x); return (hi + 0.05) / (lo + 0.05); };
-          const background = (el) => { for (let n = el; n; n = n.parentElement) { const c = getComputedStyle(n).backgroundColor; const m = c.match(/[\\d.]+/g); if (m && (m.length < 4 || Number(m[3]) > 0)) return rgb(c); } return [255, 255, 255]; };
+          ${contrastHelperSource()}
           const roles = { "h1": "h1", "label": "label", "tempo input": '[data-testid="settings-tempo-input"]', "Update grid": '[data-testid="update-grid-button"]', "error line": '[data-testid="error-text"]', "inspector heading": "#inspector-heading", "inspector text": '[data-testid="inspector-focus-line"]' };
           const text = {};
           for (const [name, selector] of Object.entries(roles)) { const el = document.querySelector(selector); text[name] = ratio(rgb(getComputedStyle(el).color), background(el)).toFixed(2); }
@@ -3572,6 +3581,7 @@ async function run() {
       await page.screenshot("viewer-overview.png");
     }
   } finally {
+    disarmGuard();
     await page.close();
     shipped.server.close();
     measured.server.close();

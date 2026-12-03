@@ -294,6 +294,10 @@ impl ReadModel for StubModel {
         self.tiles.find(key)
     }
 
+    fn tick_source(&self, _key: &PositionKey) -> Option<String> {
+        None
+    }
+
     fn membership(&self, position: &PositionKey) -> Vec<u64> {
         self.tiles
             .reaching(position)

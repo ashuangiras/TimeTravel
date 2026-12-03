@@ -171,6 +171,38 @@ The **measurement variant** of the viewer (the draw count, the performance marks
 trunk build --release --offline --locked --features measure --dist dist/viewer-measure --html-output index.html crates/timetravel-viewer/index-measure.html
 ```
 
+### The recorded-response variant (developer only)
+
+A separately built variant of the viewer answers every request from recorded grid responses instead of the engine (U7, Bolt 8). It is for working on layout, zoom and navigation against the same contract without the engine; it is never shipped, and **the shipped viewer has no recorded mode** (`bash scripts/check.sh` proves the shipped files hold none of its texts or fixture names).
+
+**Prerequisites:** the ones of "Prerequisites" above, Node 22 or later (the browser checks use its built-in WebSocket client) and Google Chrome for the browser checks, which run headless (`TT_VERIFY_CHROME` names another Chrome executable).
+
+Build it from its own page with the Cargo feature `recorded` (into its own folder, so `dist/viewer` is untouched), then serve it on the loopback address only, on a port that never clashes with the delivery check's 8080:
+
+```bash
+trunk build --release --offline --locked --features recorded --dist dist/viewer-recorded --html-output index.html crates/timetravel-viewer/index-recorded.html
+node measure/serve.mjs --root dist/viewer-recorded --port 8081
+```
+
+Then open one of two addresses of the same build:
+
+| Address | Mode |
+|---------|------|
+| `http://127.0.0.1:8081/` | **live**: the engine runs in its worker, exactly as in the shipped viewer, with no banner |
+| `http://127.0.0.1:8081/?recorded` | **recorded**: a banner above the timeline says `RECORDED RESPONSE: <fixture> ...`, the inspector names the fixture of the selected tick, and no worker, loader or engine module is ever requested |
+
+Recorded mode turns on only when the address carries `recorded` (any value) and cannot be changed without loading another address. Each request the viewer builds is looked up by its exact settings in the recorded files (`fixtures/grid/`, U4's sixteen, and `fixtures/viewer/`, the two pinned-tile fixtures that make a selection in bar 1 or bar 2 of the default grid a hit) and answered one animation frame later. A request with no recorded file is a **miss**: the viewer keeps what it shows, says "No recorded response ..." and writes the exact request text once to the browser console (`console.info`); that text can be given to the command line tool to make a new fixture. Fixture names are 1 to 80 characters from `a` to `z`, `0` to `9` and `-`, checked at build time.
+
+To make a fixture from a request through the built command line tool (`cargo build --workspace --locked` builds `target/debug/timetravel`; the request is read from `--request-file` or standard input and passed to the tool exactly as given; nothing is written unless the tool exits 0, prints no error and prints one success result; a file is never overwritten without `--force`):
+
+```bash
+node measure/make-fixture.mjs <name> "<description>" --request-file request.json
+```
+
+The file goes to `fixtures/viewer/` unless `--out <folder>` says otherwise. A test build can embed more fixtures from one folder with the build-time variable `TT_RECORDED_EXTRA_DIR` (read only with the feature on).
+
+The checks are one separate command, `bash scripts/check-recorded.sh`, run after `bash scripts/check.sh` (it needs the shipped build that script leaves in `dist/viewer` and stops, naming `bash scripts/check.sh`, when that build is missing or older than the sources). It builds the recorded variants, runs the whole native suites of the two viewer crates with the feature on and clippy, proves the marker check can fail, runs the Chrome checks (`node measure/recorded-checks.mjs`: no engine requested at `?recorded`, recorded and live inspector values equal, every kind of miss, the banner and source line, a late and a failed loader at the plain address) and, last, the coverage of the two crates. It prints each step's time against a ten-minute aim (a measured target, not a gate), the coverage time apart and the full elapsed time, writes a report under `target/check-recorded/`, and exits 0 (passed), 1 (a step failed, named), 2 (usage) or 3 (the browser steps were not run: no Chrome, never a pass). Every step has a hang guard (`TT_RECORDED_TIMEOUT`, default 900 seconds, or `TT_RECORDED_TIMEOUT_<STEP>`). The Chrome checks run in headless Chrome only: Safari, VoiceOver and other screen readers, Firefox and normal windows stay unverified.
+
 ### Measurements, expected sizes and browser checks
 
 `measure/README.md` gives the commands for the timing programs (native, in a browser, and the zoom frame rate) and for the browser checks. They are not part of `scripts/check.sh`, and none of their targets is a merge gate. U2 measures seven cases, a to g, listed in `measure/cases.txt`: the typical request, the typical request with the wide-arithmetic path forced (a test-only build), 200,000 positions in one bar, the 10,000-bar ruler, the largest ruler (10,000 bars of 32/4 as 32 single beats), the combined maximum (10,000 bars, division 5) and the same request refused for size (division 6).
@@ -233,8 +265,8 @@ Every request that U1 answered gets the same answer from U2. `fixtures/compat/` 
 | `crates/timetravel-bridge` | The WebAssembly text entry (its own module) |
 | `crates/timetravel-viewer-core`, `crates/timetravel-viewer` | The viewer's logic (plain Rust, tested natively: settings, rows, windows and the planner, tiles, the viewport and its reveal, the drawing plan, `Navigation` for keys, focus, the pending move and the selection, and the inspector) and its Leptos interface on Canvas 2D; `bridge-loader.js` and `bridge-loader-core.js` load the bridge module, `bridge-client-core.js` and `bridge-worker.js` with `bridge-worker-core.js` run the engine call in a module Web Worker, and the `*-measure.js` files, `index-measure.html` and the injection module belong to the measurement build only; `src/guard_check.rs` is a test-only example target (never shipped) |
 | `crates/timetravel-measure` | The native timing program (cases a to g), `cli_measure` (the real `timetravel` executable, end to end) and `compat_observe`, the program that recorded U1's answers |
-| `fixtures/` | Grid fixtures (the recorded examples) and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix, and the request of the 24,000/24,001 check) |
-| `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts, and the delivery check (`verify-clean-checkout.sh`) with its own tests (`test-verify-clean-checkout.sh`, not run by `check.sh`) |
-| `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the window-latency, frame-rate and keyboard-latency scripts, the browser checks, and the delivery check's browser smoke (`delivery-smoke.mjs`, with its Node tests in `delivery-smoke.test.mjs`) |
+| `fixtures/` | Grid fixtures (the recorded examples) and raw-input cases, shared by the tests; `compat/` (what U1 answered) and `matrix/` (the shared requests of the reference-model matrix, and the request of the 24,000/24,001 check); `viewer/` (the two pinned-tile fixtures of the developer-only recorded variant, made with `measure/make-fixture.mjs`) |
+| `scripts/` | `setup-tools.sh`, `check.sh`, `tool-versions.env`, the bridge build, the forced-wide bridge measurement build (`measure-bridge-wide.sh`), agreement and real-trap check scripts, and the delivery check (`verify-clean-checkout.sh`) with its own tests (`test-verify-clean-checkout.sh`, not run by `check.sh`); `check-shipped-markers.sh` (called by `check.sh`) and `check-recorded.sh` (the recorded variant's own command), with their tests `test-check-shipped-markers.sh` and `test-check-recorded.sh` |
+| `measure/` | The browser measurement page, the case list and request files (`cases.txt`, `case-*.json`), the window-latency, frame-rate and keyboard-latency scripts, the browser checks, and the delivery check's browser smoke (`delivery-smoke.mjs`, with its Node tests in `delivery-smoke.test.mjs`); the recorded variant's tools and checks (`make-fixture.mjs`, `recorded-checks.mjs`, `contrast.mjs`, `hang-guard.mjs` and their `*.test.mjs`) |
 | `docs/` | `browser-support.md`, the record of which browsers and versions were actually tested and which are unverified |
 | `docs/checkpoints/` | The short evidence summary of each Bolt |

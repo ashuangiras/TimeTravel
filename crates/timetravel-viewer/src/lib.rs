@@ -10,6 +10,10 @@ mod app;
 /// `guard_check` example (the test-only real-trap harness) can run this very code against a real
 /// WebAssembly trap; nothing else uses it from outside.
 pub mod bridge;
+/// The recorded-mode build's file-name rule and script inputs, compiled into the
+/// crate only for its own tests (the build script includes the same files).
+#[cfg(all(test, feature = "recorded"))]
+mod build_inputs;
 mod draw;
 /// The measurement build's test injection (`window.__ttInject`).
 #[cfg(feature = "measure")]
@@ -21,7 +25,13 @@ mod measure;
 /// crate's own tests, never for the shipped viewer.
 #[cfg(any(feature = "measure", test))]
 mod measure_logic;
+#[cfg(all(test, feature = "recorded"))]
+mod name_rule;
 mod pointer;
+/// The recorded-response mode's page side (Bolt 8, U7): developer-only, built
+/// only with the feature `recorded`; public so the crate's tests reach it.
+#[cfg(feature = "recorded")]
+pub mod recorded;
 mod scheduler;
 
 pub use app::App;
