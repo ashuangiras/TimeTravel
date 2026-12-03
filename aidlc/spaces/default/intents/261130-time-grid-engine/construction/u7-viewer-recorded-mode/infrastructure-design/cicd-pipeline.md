@@ -57,6 +57,6 @@ Nothing waits without a limit. `frame-rate.mjs` and `browser-checks.mjs` stop af
 
 The checkpoint evidence file in the unit record carries every figure and report path, the delivery runs (commit, report path, "Full run: yes"), the `check.sh` and `check-recorded.sh` times, the unverified list, and the process notes; `docs/checkpoints/b8-u7-viewer-recorded-mode.md` is the short summary kept in the squash commit; `docs/browser-support.md` gains the row of NFR5.1. The scripts' own reports under `target/` are copied by hand; the scripts edit no tracked file.
 
-## Proposal for the owner at the code-plan approval
+## Decided by the owner at the code-plan approval (2026-12-03)
 
-- **A post-merge run of `check-recorded.sh`** (stage 9), in addition to `check.sh` and the delivery check. It costs about ten minutes and shows the merged commit still passes the recorded checks. This is the only proposal: the delivery check on the candidate and on merged `main` is already required by stages 5 and 9 and by the B7 carry-forward (the README gains a section and `check.sh` a call), not proposed.
+- **Post-merge verification runs all three** on the exact merged `main` commit: `bash scripts/check.sh`, `bash scripts/check-recorded.sh` and `scripts/verify-clean-checkout.sh <merged commit>` with no omitted step. The ten-minute aim of `check-recorded.sh` stays a measured target, not a gate. The delivery check on the candidate and on merged `main` was already required by stages 5 and 9 and by the B7 carry-forward.
