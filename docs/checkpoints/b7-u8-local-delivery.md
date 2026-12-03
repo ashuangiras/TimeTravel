@@ -23,7 +23,7 @@ The 60 FPS script had no time limit, and the first attempt ran for over three ho
 
 ## After the merge
 
-`bash scripts/check.sh` and a full delivery run on the merged `main` commit. If that delivery run is not a full pass, `main` is not accepted.
+Merged as `bc3b4a8`. On that commit `bash scripts/check.sh` passed (7 min 16 s) and the delivery check was a **full run, passed** (4 min 28 s). The checkout the script was started from had the hook-written audit file modified; the verified clone had no uncommitted changes. If a later run is not a full pass, `main` is not accepted.
 
 ## Unverified
 

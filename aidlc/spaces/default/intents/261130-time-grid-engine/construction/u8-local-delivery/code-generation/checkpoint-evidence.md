@@ -88,8 +88,26 @@ Verified: `--max-minutes 0.05` printed the message, exited 3 and left no Chrome 
 
 Safari (any mode); Firefox for everything after B2 and its three outstanding checks (AX-15, AX-27/28, AX-29); screen readers and VoiceOver; Chrome and Firefox in normal windows; a real WebAssembly trap outside headless Chrome and Node; the manual 164-frame walkthrough; any platform other than Apple-silicon macOS. See `docs/browser-support.md`.
 
+## Verified on merged `main` (after approval)
+
+The owner approved B7 on 2026-12-03; it was squash-merged as **`bc3b4a8`**. Both runs below are on that commit, run to completion with no step omitted.
+
+| Check | Result |
+|-------|--------|
+| `bash scripts/check.sh` | **PASSED in 7 min 16 s** (aim about five minutes: missed; kept). Tests 2 min 16 s, force-wide tests 1 min 01 s, matrix 1 min 12 s, coverage 2 min 19 s; engine coverage 97.69 % |
+| `scripts/verify-clean-checkout.sh bc3b4a8` | **Full run: yes, Result: passed, 4 min 28 s.** Report `target/verify-clean-checkout/bc3b4a819e19-20261203T174435Z.txt`. Command line result as before (0, 96,000, 96,000; 4,800 and 4,000); smoke passed (11 requests, all the viewer's own files; storage none; console empty); downloads allowed versus occurred as for `3656117` (viewer build and serve allowed through Trunk's pre-build hook, none occurred; the command line run not observable) |
+
+The checkpoint's own run of `check.sh` on the branch tip, before approval, passed in **6 min 34 s** (tests 1 min 36 s, force-wide 1 min 04 s, matrix 1 min 03 s, coverage 2 min 17 s). Times vary between runs; the aim is kept and missed.
+
+## Two conditions, kept apart
+
+- **What was verified:** a fresh clone of the exact commit with an empty build folder (the tools and Cargo's download cache reused). Every delivery run above, including the one on merged `main`, was of this kind. The clone had no uncommitted changes by construction.
+- **The source checkout the script was started from:** it had one uncommitted change in every run, the audit file the hooks write (`aidlc/.../audit/…`), listed in step 1 of each report. It is not part of what is verified, and the script's "Working tree before the run" line says so. The README's "clean working tree" wording describes the clone, not this checkout.
+
+## Accepted by the owner at approval
+
+Trunk hook detection read the real `Trunk.toml` correctly and is a line-based reading (a differently written hook would be missed); the `/bin/bash` 3.2 coverage is a five-case subset; the 10 s frame timeout in `frame-rate.mjs` was not shown to fire (the 20-minute limit was); the five-minute `check.sh` aim is kept.
+
 ## After approval
 
-1. Record the approval, squash-merge to `main`.
-2. On the merged `main` commit run `bash scripts/check.sh` and `scripts/verify-clean-checkout.sh <merged commit>` with no omit option. **If that delivery run is not a full pass, `main` is not accepted.**
-3. Delete the branch, carry the B7 notes into `project.md`, then reopen U7 (B8).
+Done: approval recorded, squash-merged, `check.sh` and the full delivery check on `main` passed. Remaining: delete the branch, carry the B7 notes into `project.md`, reopen U7 (B8).
