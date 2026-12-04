@@ -6,24 +6,36 @@
 //! accepts any tempo, counted note, meter and grouping it is given (BR2.4), and
 //! owns the checks of the fields it builds from (BR1.2 to BR1.5): the tempo
 //! text, the meter, the beat grouping and the sample rate.
+//!
+//! For a caller of the engine, only [`CountedNote`] (the counted note of a
+//! typed request) belongs to the consumer API. Everything else here is
+//! internal: public for the workspace's own tests, and it may change without
+//! notice.
 
 use crate::exact::{ExactError, ExactFraction};
 use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 
 /// The note value a tempo counts.
+///
+/// In a typed request it is the tempo's
+/// [`note`](crate::api::TypedTempo::note); on the wire it is the word in
+/// brackets below, and any other word is `invalid-field` with the rule
+/// `allowed-value`. With [`dotted`](crate::api::TypedTempo::dotted) the
+/// counted note is the dotted one, worth 3/2 of the plain note: a dotted
+/// quarter is three eighths.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CountedNote {
-    /// A whole note.
+    /// A whole note (`whole`).
     Whole,
-    /// A half note.
+    /// A half note (`half`).
     Half,
-    /// A quarter note.
+    /// A quarter note (`quarter`).
     Quarter,
-    /// An eighth note.
+    /// An eighth note (`eighth`).
     Eighth,
-    /// A sixteenth note.
+    /// A sixteenth note (`sixteenth`).
     Sixteenth,
-    /// A thirty-second note.
+    /// A thirty-second note (`thirty-second`).
     ThirtySecond,
 }
 

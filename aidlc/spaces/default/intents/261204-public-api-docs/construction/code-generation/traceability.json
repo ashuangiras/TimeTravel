@@ -1,0 +1,13 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["DOC-1", "DOC-2", "DOC-3", "DOC-4", "DOC-5", "DOC-6", "DOC-7"],
+  "coverage": [
+    { "id": "DOC-1", "status": "OK", "target": "docs/api.md" },
+    { "id": "DOC-2", "status": "OK", "target": "crates/timetravel-engine/src/api.rs" },
+    { "id": "DOC-3", "status": "OK", "target": "docs/wire-reference.md" },
+    { "id": "DOC-4", "status": "OK", "target": "docs/api.md" },
+    { "id": "DOC-5", "status": "OK", "target": "examples/rust-quickstart/src/main.rs" },
+    { "id": "DOC-6", "status": "N/A", "target": "Met, but a constraint with no file to build: only comment lines changed under crates/ (V7); no delivery-step block, CI file, scripts/check.sh, fixture or approved contract file changed; no Git remote, push, tag or publish; the work is on the short-lived branch docs-public-api, unmerged" },
+    { "id": "DOC-7", "status": "OK", "target": "docs/wire-reference.md" }
+  ]
+}

@@ -85,6 +85,9 @@ fn display_name(path: &str) -> String {
     format!("{name}{index}")
 }
 
+/// **Internal**: these constructor functions are not part of the consumer API.
+/// TimeTravel builds its own errors with them, and they may change without
+/// notice.
 impl ContractError {
     fn body(code: ErrorCode, message: impl Into<String>) -> ErrorBody {
         ErrorBody {

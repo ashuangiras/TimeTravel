@@ -27,6 +27,8 @@ use crate::number::WholeNumber;
 use crate::request::GridRequest;
 use crate::result::Outcome;
 
+/// **Internal**: not part of the consumer API; it may change without notice.
+///
 /// One recorded example: a request and the one outcome expected for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedExample {
@@ -41,6 +43,8 @@ pub struct RecordedExample {
     pub expected: Outcome,
 }
 
+/// **Internal**: not part of the consumer API; it may change without notice.
+///
 /// Why a set could not be built (rule BR2.2). Checked in this order: each text
 /// is read and keyed in the order supplied (unreadable, then unkeyable), then
 /// the names are compared across the set, then the keys.
@@ -57,6 +61,8 @@ pub enum RecordedSetErrorKind {
     DuplicateKey,
 }
 
+/// **Internal**: not part of the consumer API; it may change without notice.
+///
 /// A failed build: the kind of failure and the example or examples involved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedSetError {
@@ -142,6 +148,8 @@ impl LookupKey {
     }
 }
 
+/// **Internal**: not part of the consumer API; it may change without notice.
+///
 /// The recorded examples a caller supplied, with the lookup over them.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RecordedSet {

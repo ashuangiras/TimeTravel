@@ -1,0 +1,28 @@
+# A downstream project that uses TimeTravel as a Rust library: the quickstart of
+# docs/api.md. Its src/main.rs is the quickstart there, byte for byte, and it
+# exits with a failure status if a value differs from the documented one.
+#
+# It is a project of its own, not a member of the TimeTravel workspace around
+# it, so it builds the way your project would. Its Cargo.lock was seeded from
+# the root Cargo.lock, so it builds offline with the same dependency versions.
+# Run it from the repository root:
+#
+#   cargo run --manifest-path examples/rust-quickstart/Cargo.toml --locked --offline
+
+[package]
+name = "rust-quickstart"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# An empty workspace table makes this folder its own workspace, so Cargo does
+# not look for a workspace above it.
+[workspace]
+
+[dependencies]
+# Both crates are needed: the engine takes the request, and the contract crate
+# names the result and error types (the engine does not re-export them). In
+# your own project, point the paths at your TimeTravel checkout (docs/api.md).
+timetravel-engine = { path = "../../crates/timetravel-engine" }
+timetravel-contract = { path = "../../crates/timetravel-contract" }

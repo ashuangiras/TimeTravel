@@ -1,0 +1,102 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TimeTravel GridRequest, contract version 0.1",
+  "description": "One grid request, as the timetravel command line tool reads it on standard input and as the WebAssembly bridge's handleRequest receives it. Written from the approved YAML schema of contract version 0.1. The rules this schema cannot express are listed in docs/wire-reference.md.",
+  "$comment": "Annotations: x-rule names the invalid-field rule; x-limit names a documented input limit. A breach of minimum or pattern is invalid-field (the x-rule); a value above an x-limit maximum is limit-exceeded. Request schemas are strict (additionalProperties: false); an unknown field is invalid-field, rule unknown-field, and a missing required field is invalid-field, rule required. Properties are listed in the fixed checking order; frameRounding is optional and last. Integer fields (type: integer) are spelled as an optional minus sign and digits only: a token written with a decimal point or an exponent (1.0, 1e0) is invalid-field, rule whole-number, whatever its value.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "tempo", "meter", "beatGrouping", "sampleRate", "startBar", "barCount", "divisions"],
+  "properties": {
+    "version": {
+      "$comment": "Missing: required; not a string: wrong-type; not major.minor: version-format; well formed but not supported: unsupported-version.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "tempo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "note"],
+      "properties": {
+        "value": {
+          "$comment": "Wrong type: wrong-type. Not digits with an optional decimal point and digits: invalid-field, rule tempo-text. The digits are counted as supplied. A value that reads as zero: invalid-field, rule greater-than-zero.",
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "x-limit": {
+            "whole-digits": { "name": "tempo-whole-digits", "maximum": 6 },
+            "decimal-digits": { "name": "tempo-decimal-digits", "maximum": 6 }
+          },
+          "x-rule": "greater-than-zero"
+        },
+        "note": {
+          "$comment": "Otherwise invalid-field, rule allowed-value.",
+          "type": "string",
+          "enum": ["whole", "half", "quarter", "eighth", "sixteenth", "thirty-second"]
+        },
+        "dotted": {
+          "$comment": "Wrong type: wrong-type.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "meter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": {
+          "$comment": "Outside 1 to 32: invalid-field, rule allowed-range (a rule, not an input limit).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "denominator": {
+          "$comment": "Otherwise invalid-field, rule allowed-value.",
+          "type": "integer",
+          "enum": [1, 2, 4, 8, 16, 32]
+        }
+      }
+    },
+    "beatGrouping": {
+      "$comment": "Entries add up to the numerator, in notes of the denominator. A sum that differs from the numerator, or an empty list: invalid-field, rule grouping-sum.",
+      "type": "array",
+      "items": {
+        "$comment": "Below 1: invalid-field, rule positive-whole-number.",
+        "type": "integer",
+        "minimum": 1
+      },
+      "x-rule": "grouping-sum"
+    },
+    "sampleRate": {
+      "$comment": "Below 1: invalid-field, rule positive-whole-number.",
+      "type": "integer",
+      "minimum": 1,
+      "x-limit": { "name": "sample-rate", "maximum": 1000000 }
+    },
+    "startBar": {
+      "type": "integer",
+      "minimum": 1,
+      "x-limit": { "name": "start-bar", "maximum": 1000000 }
+    },
+    "barCount": {
+      "type": "integer",
+      "minimum": 1,
+      "x-limit": { "name": "bar-count", "maximum": 10000 }
+    },
+    "divisions": {
+      "$comment": "Whole-number divisions of a beat span; a repeated division is returned once; an empty list is valid. The entries are counted before duplicates are removed.",
+      "type": "array",
+      "x-limit": { "name": "divisions-per-request", "maximum": 64 },
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "x-limit": { "name": "division", "maximum": 1000000 }
+      }
+    },
+    "frameRounding": {
+      "$comment": "Optional. Otherwise invalid-field, rule allowed-value. Adds nearestFrame to every position and ruler boundary.",
+      "type": "string",
+      "enum": ["nearest"]
+    }
+  }
+}

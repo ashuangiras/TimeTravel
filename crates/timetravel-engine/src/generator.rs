@@ -24,6 +24,12 @@
 //! The generator takes any timeline, range and divisions it is given (BR2.4),
 //! deduplicates the divisions itself (BR4.5), and owns the checks of the
 //! `divisions` field ([`check_divisions`], BR1.6).
+//!
+//! For a caller of the engine, only [`FrameRounding`] (the rounding choice of a
+//! typed request) belongs to the consumer API; the result's positions and
+//! unavailable spans are read from the contract's result types. Everything
+//! else here is internal: public for the workspace's own tests, and it may
+//! change without notice.
 
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
@@ -57,6 +63,67 @@ impl Division {
 }
 
 /// Whether positions also carry the nearest whole frame (BR4.12).
+///
+/// With [`FrameRounding::Nearest`] (`"frameRounding": "nearest"` on the wire)
+/// every position, and every bar and beat-span boundary of the ruler, carries
+/// its nearest whole frame (`nearestFrame`), an exact half going to the later
+/// frame. Nothing else changes: the exact time, `frames`, `divisions` and the
+/// range are the same either way. [`FrameRounding::Off`] is the wire field left
+/// out; the typed request has no default, so it is always given.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_engine::api::{TypedGridRequest, TypedMeter, TypedTempo, answer_typed};
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // One bar of 4/4 at 120 quarter-note BPM and 48 kHz, division 7
+/// // (`fixtures/grid/one-seventh-of-a-beat-and-nearest.json`).
+/// let request = TypedGridRequest {
+///     version: "0.1".to_owned(),
+///     tempo: TypedTempo {
+///         value: "120".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     start_bar: 1,
+///     bar_count: 1,
+///     divisions: vec![7],
+///     frame_rounding: FrameRounding::Nearest,
+/// };
+/// let Ok(result) = answer_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+///
+/// // One seventh of a beat is 24,000/7 frames: frame 3,428 plus 4/7 of a
+/// // frame, between frames 3,428 and 3,429; the nearest whole frame is 3,429.
+/// let tick = &result.positions[1];
+/// assert_eq!(tick.coordinate.fraction.numerator, "1");
+/// assert_eq!(tick.coordinate.fraction.denominator, "7");
+/// assert_eq!(tick.time.frame, "3428");
+/// assert_eq!(tick.time.remainder.numerator, "4");
+/// assert_eq!(tick.time.remainder.denominator, "7");
+/// assert_eq!(tick.frames, ["3428", "3429"]);
+/// assert_eq!(tick.nearest_frame.as_deref(), Some("3429"));
+///
+/// // With rounding off the exact position is the same and has no nearest frame.
+/// let off = TypedGridRequest {
+///     frame_rounding: FrameRounding::Off,
+///     ..request
+/// };
+/// let Ok(result) = answer_typed(&off) else {
+///     panic!("the request is valid");
+/// };
+/// assert_eq!(result.positions[1].time, tick.time);
+/// assert_eq!(result.positions[1].nearest_frame, None);
+/// ```
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FrameRounding {
     /// No nearest frame is computed.

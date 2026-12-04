@@ -1,3 +1,5 @@
+//! **Internal**: not part of the consumer API; it may change without notice.
+//!
 //! The range resolver (`RangeResolver`): a start bar and a bar count become the
 //! whole sample frames they hold, plus the ruler of bars and beat spans
 //! (BR3.1, BR3.2).

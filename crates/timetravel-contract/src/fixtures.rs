@@ -1,3 +1,5 @@
+//! **Internal**: not part of the consumer API; it may change without notice.
+//!
 //! The fixture formats of contract section C4: grid fixtures (`RecordedExample`)
 //! and raw-input cases (`RawInputCase`).
 //!

@@ -1,3 +1,5 @@
+//! **Internal**: not part of the consumer API; it may change without notice.
+//!
 //! Exact arithmetic (`ExactArithmetic`): fractions of checked 128-bit integers
 //! in lowest terms, and frame positions (BR5.1 to BR5.5, NFR1.1 to NFR1.5).
 //!

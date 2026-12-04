@@ -11,6 +11,9 @@ use crate::request::GridRequest;
 use crate::result::{GridResult, Outcome};
 
 /// Why a text could not be read as an outcome.
+///
+/// The text inside is the JSON reader's description, for people; it is not
+/// stable and not meant to be matched.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutcomeError(pub String);
 
@@ -78,12 +81,18 @@ pub fn encode_request(request: &GridRequest) -> String {
 }
 
 /// Writes a result as one compact JSON document with `kind: "grid-result"`.
+///
+/// It is the line the command line tool writes on standard output (which adds
+/// a newline) and the text the bridge returns, byte for byte.
 #[must_use]
 pub fn encode_result(result: &GridResult) -> String {
     to_text(&OutcomeRef::GridResult(result))
 }
 
 /// Writes an error as one compact JSON document with `kind: "error"`.
+///
+/// It is the line the command line tool writes on standard error (which adds a
+/// newline) and the text the bridge returns, byte for byte.
 #[must_use]
 pub fn encode_error(error: &ContractError) -> String {
     to_text(&OutcomeRef::Error(error))
@@ -101,8 +110,30 @@ pub fn encode_outcome(outcome: &Result<GridResult, ContractError>) -> String {
 /// Reads an outcome document, telling a result from an error by `kind`. Fields
 /// this version does not know are ignored, as a caller must (BR1.4).
 ///
+/// It reads the shape of the document only; it does not check the contract's
+/// invariants (lowest terms, ascending order) of what it reads.
+///
 /// # Errors
 /// An [`OutcomeError`] describing why the text is not an outcome.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::{ErrorCode, Outcome, decode_outcome};
+///
+/// // The empty-input error (`fixtures/raw/empty-input.json`) with a field that
+/// // contract version 0.1 does not define: the field is ignored.
+/// let text = r#"{"kind":"error","version":"0.1","code":"malformed-request","rule":"empty-input","message":"The request is empty. Send one JSON request.","addedLater":true}"#;
+/// let Ok(Outcome::Error(error)) = decode_outcome(text) else {
+///     panic!("an error document");
+/// };
+/// assert_eq!(error.code, ErrorCode::MalformedRequest);
+/// assert_eq!(error.rule.as_deref(), Some("empty-input"));
+///
+/// // Text that is not an outcome document is an `OutcomeError`, not a panic.
+/// assert!(decode_outcome(r#"{"kind":"something-else"}"#).is_err());
+/// assert!(decode_outcome("not JSON").is_err());
+/// ```
 pub fn decode_outcome(text: &str) -> Result<Outcome, OutcomeError> {
     serde_json::from_str(text).map_err(|error| OutcomeError(error.to_string()))
 }

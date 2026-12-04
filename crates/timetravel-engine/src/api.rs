@@ -1,5 +1,18 @@
 //! `EngineApi`: the one entry point that takes a request, typed or decoded, and
-//! returns one result or one error through the same checks (BR1.1, BR1.7).
+//! returns one result or one error through the same semantic validation (BR1.1,
+//! BR1.7).
+//!
+//! For a caller, this module holds the typed request ([`TypedGridRequest`],
+//! [`TypedTempo`], [`TypedMeter`]) and the three entry points: [`answer_typed`]
+//! for a typed request, [`answer_encoded`] for the bytes of a JSON request and
+//! [`answer`] for a request already decoded. They share the semantic
+//! validation: the version, each field's value in the fixed order, the derived
+//! values and the result size, so the same request gets the same answer from
+//! each. The JSON path also runs the decoder's input checks, which a typed
+//! request cannot fail: size, an empty input, UTF-8, JSON syntax and nesting,
+//! repeated keys, the root object, unknown and missing fields, JSON types, and
+//! integer spelling. [`ValidatedRequest`], [`answer_with`] and
+//! [`map_exact_error`] are internal test seams, not part of the consumer API.
 //!
 //! It is the only place that knows both the contract's vocabulary and the
 //! engine's (ADR-002, BR6.6). Every request, whichever way it arrived, is the
@@ -48,23 +61,39 @@ use crate::timeline::{
 
 /// The tempo of a typed request: its exact decimal text, the counted note and
 /// whether it carries one dot.
+///
+/// The tempo counts notes a minute: `120` with [`CountedNote::Quarter`] is 120
+/// quarter notes a minute, so one quarter note lasts half a second, 24,000
+/// frames at 48 kHz.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedTempo {
     /// The tempo text exactly as a caller would write it on the wire (`120`,
     /// `133.3`). It is read exactly and its digits are counted as supplied.
+    ///
+    /// Allowed: ASCII digits with an optional decimal point followed by digits;
+    /// a sign, an exponent, a space, `.5` or `5.` is `invalid-field` with the
+    /// rule `tempo-text`. At most 6 digits before the point and 6 after it,
+    /// leading and trailing zeros included, or `limit-exceeded`
+    /// (`tempo-whole-digits`, `tempo-decimal-digits`). A tempo that reads as
+    /// zero is `invalid-field` with the rule `greater-than-zero`. `133.3` is
+    /// exactly 1333/10; no floating point is involved.
     pub value: String,
     /// The note the tempo counts.
     pub note: CountedNote,
-    /// Whether the counted note has one dot.
+    /// Whether the counted note has one dot: a dotted quarter is worth three
+    /// eighths. The counted note, dotted or not, lasts `60 / tempo` seconds.
+    /// It has no default here; on the wire an absent `dotted` is `false`.
     pub dotted: bool,
 }
 
 /// The meter of a typed request.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypedMeter {
-    /// Beats in a bar, in notes of the denominator (1 to 32).
+    /// Beats in a bar, in notes of the denominator (1 to 32). Anything else is
+    /// `invalid-field` with the rule `allowed-range`.
     pub numerator: u64,
-    /// The note value of a beat: 1, 2, 4, 8, 16 or 32.
+    /// The note value of a beat: 1, 2, 4, 8, 16 or 32. Anything else is
+    /// `invalid-field` with the rule `allowed-value`.
     pub denominator: u64,
 }
 
@@ -77,6 +106,12 @@ pub struct TypedMeter {
 /// The version is text so that a caller can name any version: a malformed one
 /// (`"99"`) is `invalid-field` with the rule `version-format` and a well-formed
 /// unsupported one (`"99.0"`) is `unsupported-version`, before any other field.
+///
+/// Every field must be given: the type has no `Default`. On the wire two fields
+/// may be left out, `dotted` (`false`) and `frameRounding` (off, which is
+/// [`FrameRounding::Off`] here). The fields are checked in the contract's fixed
+/// order, the first problem ending the request; a typed request is not subject
+/// to the encoded-request limits (`request-bytes`, `json-nesting-depth`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedGridRequest {
     /// The contract version the request names (`0.1` is the only one supported).
@@ -86,14 +121,31 @@ pub struct TypedGridRequest {
     /// The meter.
     pub meter: TypedMeter,
     /// The beat grouping, in notes of the meter's denominator.
+    ///
+    /// Each entry is one beat span (beat group) of every bar, in order:
+    /// `[1, 1, 1, 1]` is 4/4 as four quarter-note beats and `[3, 3]` is 6/8 as
+    /// two dotted-quarter beats. Each entry is 1 or more (`invalid-field`, rule
+    /// `positive-whole-number`, at `beatGrouping[i]`), and the entries add up
+    /// to the numerator (rule `grouping-sum`, which an empty list also fails).
     pub beat_grouping: Vec<u64>,
-    /// Frames a second.
+    /// Frames a second (the sample rate in Hz): 1 to 1,000,000. Below 1 is
+    /// `invalid-field` (`positive-whole-number`); above is `limit-exceeded`
+    /// (`sample-rate`).
     pub sample_rate: u64,
-    /// The first bar of the range.
+    /// The first bar of the range, counting from bar 1 (the origin): 1 to
+    /// 1,000,000 (`positive-whole-number`; limit `start-bar`).
     pub start_bar: u64,
-    /// The number of bars.
+    /// The number of bars: 1 to 10,000 (`positive-whole-number`; limit
+    /// `bar-count`).
     pub bar_count: u64,
     /// The divisions, as supplied (duplicates are removed by the generator).
+    ///
+    /// A division splits every beat span into that many equal parts; 1 is the
+    /// beat span itself. At most 64 entries, counted as supplied, before
+    /// duplicates are removed (`limit-exceeded`, `divisions-per-request`); each
+    /// entry 1 to 1,000,000 (`positive-whole-number` at `divisions[i]`; limit
+    /// `division`). An empty list is valid: the result then holds the range and
+    /// the ruler, and no positions.
     pub divisions: Vec<u64>,
     /// Whether every position carries the nearest whole frame
     /// ([`FrameRounding::Off`] is the field left out).
@@ -165,6 +217,8 @@ fn note_from_name(name: &str) -> Option<CountedNote> {
 // The validated request
 // ---------------------------------------------------------------------------
 
+/// **Internal**: not part of the consumer API; it may change without notice.
+///
 /// A request whose every field passed its check, in the engine's own types. It
 /// is what the engine step receives (and what a test seam sees, see
 /// [`answer_with`]).
@@ -210,17 +264,80 @@ impl ValidatedRequest {
 }
 
 /// Answers a typed request: the version is checked first, then the request goes
-/// through the same path as a decoded one ([`answer`]).
+/// through the same path as a decoded one ([`answer`]). This is the main entry
+/// for a Rust caller.
 ///
 /// # Errors
 /// One [`ContractError`]: the first problem found, in the order version, then
 /// the fields in the contract's fixed order, then the derived values and the
-/// result size (BR1.1, BR1.7).
+/// result size (BR1.1, BR1.7). Its `code` is one of:
+///
+/// * `invalid-field`, with the `field` and the `rule` (a malformed version is
+///   the rule `version-format`; each field of [`TypedGridRequest`] names its
+///   rules);
+/// * `unsupported-version`, for a well-formed version this build does not
+///   support, listing the supported versions;
+/// * `limit-exceeded`, naming the limit: a field above its limit, or a result
+///   of more than 200,000 positions (`positions`, with a suggestion);
+/// * `unrepresentable-value`, for an exact value beyond `2^127 - 1`, which no
+///   request within the documented limits reaches;
+/// * `internal-failure` (rule `engine-failure`), only if the engine itself
+///   fails.
+///
+/// A typed request never gets `malformed-request` or the decoder's rules
+/// (`required`, `wrong-type`, `unknown-field`, `whole-number`): its types rule
+/// them out.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::ErrorCode;
+/// use timetravel_engine::api::{TypedGridRequest, TypedMeter, TypedTempo, answer_typed};
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // The request of `fixtures/raw/invalid-tempo-text-abc.json`, typed.
+/// let request = TypedGridRequest {
+///     version: "0.1".to_owned(),
+///     tempo: TypedTempo {
+///         value: "abc".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     start_bar: 1,
+///     bar_count: 1,
+///     divisions: vec![5, 6],
+///     frame_rounding: FrameRounding::Off,
+/// };
+/// match answer_typed(&request) {
+///     Ok(_) => panic!("a tempo of abc is refused"),
+///     Err(error) => {
+///         assert_eq!(error.code, ErrorCode::InvalidField);
+///         assert_eq!(error.code.as_str(), "invalid-field");
+///         assert_eq!(error.field.as_deref(), Some("tempo.value"));
+///         assert_eq!(error.rule.as_deref(), Some("tempo-text"));
+///         assert_eq!(
+///             error.message,
+///             "Tempo must be written as digits with an optional decimal point and digits, \
+///              such as 120 or 133.3."
+///         );
+///     }
+/// }
+/// ```
 pub fn answer_typed(request: &TypedGridRequest) -> Result<GridResult, ContractError> {
     answer(&request.to_request()?)
 }
 
-/// Answers a request in the internal (decoded) form.
+/// Answers a request in its decoded form: a [`GridRequest`] read by
+/// [`decode_request`], or built field by field. The decoder's own checks (size,
+/// JSON, unknown fields, field types) have already run or do not apply; the
+/// version and every field value are checked here, as for a typed request.
 ///
 /// # Errors
 /// One [`ContractError`]: an unsupported version, then the first failing field
@@ -232,12 +349,42 @@ pub fn answer(request: &GridRequest) -> Result<GridResult, ContractError> {
 /// Answers an encoded request: the shared decoder, then the same path as
 /// [`answer`].
 ///
+/// The input is the bytes of one UTF-8 JSON request, as the command line tool
+/// reads it and the bridge receives it, and it gets the same answer as through
+/// them. The shared decoder enforces the encoded-request limits here too: more
+/// than 1,048,576 bytes is `limit-exceeded` (`request-bytes`), and valid JSON
+/// nested more than 64 levels deep is `limit-exceeded` (`json-nesting-depth`).
+///
 /// # Errors
 /// One [`ContractError`]: a decoder error or any error of [`answer`].
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::encode_result;
+/// use timetravel_engine::api::answer_encoded;
+///
+/// // The request of `fixtures/grid/one-bar-divisions-5-6.json`, as JSON bytes.
+/// let request = br#"{"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[5,6]}"#;
+/// let Ok(result) = answer_encoded(request) else {
+///     panic!("the fixture's request is valid");
+/// };
+/// assert_eq!(result.range.end_frame_exclusive, "96000");
+/// assert_eq!(result.positions[1].time.frame, "4000");
+/// assert_eq!(result.positions[2].time.frame, "4800");
+///
+/// // Encoded, it is the text the command line tool and the bridge write.
+/// assert!(encode_result(&result).starts_with(
+///     r#"{"kind":"grid-result","version":"0.1","range":{"startBar":1,"barCount":1,"firstFrame":"0","endFrameExclusive":"96000","frameCount":"96000"},"#
+/// ));
+/// ```
 pub fn answer_encoded(input: &[u8]) -> Result<GridResult, ContractError> {
     answer(&decode_request(input)?)
 }
 
+/// **Internal**: a test seam, not part of the consumer API; it may change
+/// without notice.
+///
 /// The checks of [`answer`] with the engine step supplied by the caller.
 ///
 /// `build` runs only for a request whose version and fields all passed. This is
@@ -254,6 +401,8 @@ where
     answer_checked(request, |valid| build(valid).map_err(BuildFailure::Exact))
 }
 
+/// **Internal**: not part of the consumer API; it may change without notice.
+///
 /// Maps a failure of the exact layer to the contract's error: a result beyond
 /// `2^127 - 1` is `unrepresentable-value` (BR2.5); any other arithmetic fault
 /// cannot be caused by a request and is an `internal-failure`.

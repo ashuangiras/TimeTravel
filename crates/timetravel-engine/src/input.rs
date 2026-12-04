@@ -1,3 +1,5 @@
+//! **Internal**: not part of the consumer API; it may change without notice.
+//!
 //! The shared vocabulary of the engine's input checks (BR1.1 to BR1.6).
 //!
 //! The engine's blocks (`TimelineDefinition`, `RangeResolver`, `GridGenerator`)

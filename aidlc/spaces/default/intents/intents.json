@@ -6,5 +6,13 @@
     "scope": "mvp",
     "status": "complete",
     "request": "c6053a5d"
+  },
+  {
+    "uuid": "01a23eff-19f6-7dac-a635-596311a77fb0",
+    "slug": "public-api-docs",
+    "dirName": "261204-public-api-docs",
+    "scope": "bugfix",
+    "status": "complete",
+    "request": "6e2081af"
   }
 ]

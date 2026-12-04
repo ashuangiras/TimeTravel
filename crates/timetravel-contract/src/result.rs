@@ -4,12 +4,19 @@
 //! frame counts and fraction components are canonical decimal strings; only the
 //! small bounded fields (bar, span, division numbers) are JSON integers. Field
 //! order is the contract's, so every surface writes identical text.
+//!
+//! Frames count from the origin, bar 1 beat 1, which is frame 0. No component
+//! of a result is negative, and none is above `2^127 - 1`.
 
 use serde::{Deserialize, Serialize};
 
 use crate::error::ContractError;
 
 /// A fraction in lowest terms with a positive denominator; `0/1` for zero.
+///
+/// Both parts are canonical decimal strings: base 10, no sign, no leading
+/// zeros, `"0"` for zero. Read them as exact integers; for example `1/12`
+/// seconds stays `1/12`, never `0.0833`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Fraction {
     /// The numerator, a canonical decimal string.
@@ -19,6 +26,14 @@ pub struct Fraction {
 }
 
 /// A point in time: `frame + remainder` frames from the origin.
+///
+/// A frame is a sample frame: one time step of the audio across all its
+/// channels (one sample per channel at the same instant), so a sample rate of
+/// 48 kHz is 48,000 frames a second whatever the number of channels.
+///
+/// `frame` is the floor, the last whole frame at or before the point, and
+/// `remainder` is the exact part of a frame after it. One seventh of a beat at
+/// 120 quarter-note BPM and 48 kHz is frame `3428` with remainder `4/7`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FramePosition {
     /// The whole-frame address (the floor), a canonical decimal string.
@@ -28,6 +43,9 @@ pub struct FramePosition {
 }
 
 /// A bar or beat-span boundary in the ruler.
+///
+/// It is a [`FramePosition`] with, only when `frameRounding: "nearest"` was
+/// requested, the nearest whole frame.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct BoundaryPoint {
@@ -43,15 +61,23 @@ pub struct BoundaryPoint {
 /// A position's bar, beat span and exact fraction of that span.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MusicalCoordinate {
-    /// The bar number.
+    /// The bar number, counting from 1.
     pub bar: u64,
-    /// The beat-span number within the bar.
+    /// The beat-span number within the bar, counting from 1: one span per
+    /// entry of the request's beat grouping.
     pub span: u64,
     /// The fraction of that span, at least 0 and less than 1.
     pub fraction: Fraction,
 }
 
 /// The resolved range, half-open: `[firstFrame, endFrameExclusive)`.
+///
+/// `first_frame` is the first whole frame at or after the range start (its
+/// ceiling) and `end_frame_exclusive` the first whole frame at or after the
+/// range end, so every frame from the first up to, not including, the end is
+/// in the range, and adjacent ranges meet with no gap and no overlap. At 128
+/// quarter-note BPM, 4/4 and 44.1 kHz a bar is 82,687.5 frames: bar 1 is
+/// frames 0 to 82,687 (end `82688`) and bar 2 starts at frame 82,688.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Range {
@@ -68,6 +94,9 @@ pub struct Range {
 }
 
 /// A beat span in the ruler.
+///
+/// The end of one span is the start of the next; the last span of a bar ends
+/// where the next bar starts.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct BeatSpan {
     /// The beat-span number within the bar.
@@ -88,11 +117,16 @@ pub struct Bar {
     pub start: BoundaryPoint,
     /// Where the bar ends.
     pub end: BoundaryPoint,
-    /// The bar's beat spans.
+    /// The bar's beat spans, one for each entry of the beat grouping, in order.
     pub beat_spans: Vec<BeatSpan>,
 }
 
 /// One tick, held once however many divisions reach it.
+///
+/// A division's ticks split each beat span into equal parts, counting the
+/// span's start and not its end, which belongs to the next span. A span's
+/// start is a position only when at least one requested division is available
+/// in that span, and then every available requested division reaches it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Position {
@@ -104,8 +138,12 @@ pub struct Position {
     pub elapsed_seconds: Fraction,
     /// One frame when the position lies on a frame, otherwise the frame before
     /// and the frame after.
+    ///
+    /// The position is never replaced by a rounded frame: a tick at frame 3,428
+    /// plus 4/7 has the frames `3428` and `3429`.
     pub frames: Vec<String>,
     /// The nearest whole frame; present only when `frameRounding` was requested.
+    /// An exact half goes to the later frame.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nearest_frame: Option<String>,
     /// Every requested division that reaches the position, ascending.
@@ -113,6 +151,13 @@ pub struct Position {
 }
 
 /// A division too fine for a beat group, for that group in every bar.
+///
+/// A division whose step in a beat group is shorter than one frame is reported
+/// here, never dropped silently, and adds no positions in that group. One entry
+/// per division and beat-group number applies to every bar of the range, so
+/// there are at most 2,048 entries (64 divisions by 32 groups), listed by
+/// division and then by span. A step of exactly one frame or more is
+/// available.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnavailableSpan {
@@ -127,6 +172,9 @@ pub struct UnavailableSpan {
 }
 
 /// The answer to a supported request.
+///
+/// The same request under the same version gives identical data through the
+/// library, the command line tool and the bridge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct GridResult {
@@ -136,13 +184,18 @@ pub struct GridResult {
     pub range: Range,
     /// The ruler: every bar of the range, always present.
     pub bars: Vec<Bar>,
-    /// Every distinct tick, in ascending exact musical order.
+    /// Every distinct tick, in ascending exact musical order, at most 200,000
+    /// (more is refused with `limit-exceeded`, limit `positions`). It is empty
+    /// when the request has no divisions.
     pub positions: Vec<Position>,
     /// The divisions too fine for a beat group.
     pub unavailable_spans: Vec<UnavailableSpan>,
 }
 
 /// One outcome document: a result or an error, told apart by `kind`.
+///
+/// The command line tool writes one of these per run and the bridge returns
+/// one per call; [`crate::decode_outcome`] reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Outcome {
