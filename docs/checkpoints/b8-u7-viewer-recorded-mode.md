@@ -30,6 +30,16 @@ Engine, bridge, contract, worker and loader files and `fixtures/grid/` are uncha
 
 The independent review of `88f43d4` found that `check-shipped-markers.sh` read its lists through here-documents, and on this machine a here-document of 512 bytes or more hangs (the fixture-name list was 445 bytes, so about three more fixtures would have hung `check.sh`). It is fixed in `c0aeeb2` with loops over a variable, and three new tests with about 3,000 bytes of names run under a hang guard (they hung before the fix). The same commit makes a test-seam run of `check-recorded.sh` end with "SEAM RUN, NOT A REAL RUN", names the report by commit and time, widens the stale-build check to `fixtures/` and the build inputs, lets a selection cleared and chosen again at the same position alert again, and adds a plain test that the planner's pin requests equal the two pin fixtures.
 
+## After the merge
+
+Merged as `e9f690c` (the merged tree equals the candidate `c0aeeb2` apart from documents). On that exact commit:
+
+- `bash scripts/check.sh` **passed in 8 min 33 s** (aim about five minutes: missed; the machine was slower than in the earlier runs, lint 32 s and tests 2 min 49 s).
+- `bash scripts/check-recorded.sh` **passed**: 13 of 13 browser checks; steps before coverage 3 min 22 s against the ten-minute aim; coverage 1 min 27 s apart; whole script 4 min 50 s.
+- The delivery check was a **full run, passed** in 4 min 25 s (Full run: yes, all ten steps). The checkout the script was started from had the hook-written audit file modified; the verified clone had no uncommitted changes.
+
+If a later run is not a full pass, `main` is not accepted.
+
 ## Notes
 
 - A first 60 FPS attempt stopped on the 10 s frame guard ("no animation frame in 10000 ms") because the display had gone to sleep (display sleep is 10 minutes). The runs were repeated under `caffeinate -d -i`. This is the stall seen in B7, now with the frame guard shown to fire.

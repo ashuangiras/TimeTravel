@@ -70,7 +70,7 @@ The first frame-rate attempt (on `88f43d4`) stopped during the third workload wi
 
 ## Owner approval
 
-On 2026-12-04 the owner approved B8 after the second review returned READY. The checkpoint's own re-run of `bash scripts/check.sh` passed in 7 min 35 s (aim about five minutes: missed). The owner recorded workload 3 as mixed (two of three runs on `c0aeeb2` read "missed" at a rounded 60.0 FPS; cause not found) and asked for no back-to-back comparison before the merge. After the merge, `check.sh`, `check-recorded.sh` and the full no-omit delivery check run on the exact merged `main` commit; B8 closes only if all three pass.
+On 2026-12-04 the owner approved B8 after the second review returned READY. The checkpoint's own re-run of `bash scripts/check.sh` passed in 7 min 35 s (aim about five minutes: missed). The owner recorded workload 3 as mixed (two of three runs on `c0aeeb2` read "missed" at a rounded 60.0 FPS; cause not found) and asked for no back-to-back comparison before the merge. After the merge (`e9f690c`), on that exact commit: `check.sh` PASSED in 8 min 33 s; `check-recorded.sh` PASSED (13 of 13; steps before coverage 3 min 22 s, coverage 1 min 27 s apart, whole script 4 min 50 s); the delivery check was a full run, passed in 4 min 25 s. B8 is closed.
 
 ## Documents-only proof
 
