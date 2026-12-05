@@ -1,0 +1,13 @@
+{
+  "name": "resolve-wide-intermediate-fits",
+  "description": "Bar 1,000,000 at 0.000001 BPM and 1 MHz, fraction 1/(10^19 + 51): the time as one fraction has a 40-digit numerator, beyond 2^127 - 1, but every reduced output fits, so the point is answered (D4).",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"0.000001","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"points":[{"bar":1000000,"span":1,"fraction":{"numerator":"1","denominator":"10000000000000000051"}}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [
+      {"coordinate":{"bar":1000000,"span":1,"fraction":{"numerator":"1","denominator":"10000000000000000051"}},"time":{"frame":"239999760000000000000","remainder":{"numerator":"60000000000000","denominator":"10000000000000000051"}},"elapsedSeconds":{"numerator":"2399997600000000012239987820000000","denominator":"10000000000000000051"},"frames":["239999760000000000000","239999760000000000001"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "resolve-span-out-of-range",
+  "description": "Span 5 in a bar of four spans.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":5,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[0].span", "rule": "allowed-range",
+                "message": "Points[0] span must be from 1 to 4." }
+}

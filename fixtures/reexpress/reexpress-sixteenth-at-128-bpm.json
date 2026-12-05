@@ -1,0 +1,12 @@
+{
+  "name": "reexpress-sixteenth-at-128-bpm",
+  "description": "A sixteenth at 128 BPM at three rates.",
+  "request": {"version":"0.2","operation":"reexpress","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"points":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"4"}}}],"sampleRates":[44100,48000,96000]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.2",
+    "points": [
+      {"elapsedSeconds":{"numerator":"15","denominator":"128"},"atRates":[{"sampleRate":44100,"time":{"frame":"5167","remainder":{"numerator":"31","denominator":"32"}},"frames":["5167","5168"]},{"sampleRate":48000,"time":{"frame":"5625","remainder":{"numerator":"0","denominator":"1"}},"frames":["5625"]},{"sampleRate":96000,"time":{"frame":"11250","remainder":{"numerator":"0","denominator":"1"}},"frames":["11250"]}]}
+    ]
+  }
+}

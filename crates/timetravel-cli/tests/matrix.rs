@@ -11,6 +11,15 @@
 //! bridge's answers to that request equal the library's (the library's equals the
 //! independent reference model's in `reference_model.rs`).
 //!
+//! Contract 0.2 adds three tests that compare the same 821 requests with the
+//! frozen 0.1 baseline (`fixtures/compat/outcomes-0-1.tsv`, never written here)
+//! on all three surfaces: as written, then with the leading version rewritten to
+//! `0.2` and `operation` omitted, then with `"operation":"grid"` inserted after
+//! the version. The expected answer is the baseline line (the exact text for an
+//! error, the byte length and SHA-256 for a result); under 0.2 only the version
+//! at the start of the answer changes, and the test writes it back to `0.1` in
+//! place before it compares.
+//!
 //! Every test is `#[ignore]`d: `cargo test --workspace` and the coverage run do
 //! not run them. `scripts/check.sh` runs them as step 4c with
 //!
@@ -31,7 +40,7 @@ use timetravel_contract::{ErrorCode, GridRequest, Outcome, decode_outcome, decod
 mod support;
 use support::{
     describe_difference, library_text, line_label, remove_node_scratch, run_node, run_program,
-    workspace_root,
+    sha256_hex, workspace_root,
 };
 
 // ---- the matrix files ------------------------------------------------------------
@@ -530,6 +539,264 @@ fn matrix_a_difference_is_reported_with_its_line_its_section_and_the_surface() {
     let both = compare_line(&line.label(), &library, &bridge, &bridge);
     assert_eq!(both.len(), 2, "{both:?}");
     assert!(compare_line(&line.label(), &library, &library, &library).is_empty());
+}
+
+// ---- contract 0.2: the matrix against the frozen 0.1 baseline ----------------------------------------
+
+/// One matrix line of `fixtures/compat/outcomes-0-1.tsv`: what the unchanged 0.1
+/// build (commit 1e5d6a6) answered. The file is read here and never written.
+struct BaselineLine {
+    /// `grid-result` or `error`.
+    kind: String,
+    /// The byte length of the exact response text.
+    length: usize,
+    /// The SHA-256 of the exact response text, in lowercase hexadecimal.
+    digest: String,
+    /// The full text of an error (a result is kept as its digest only).
+    text: Option<String>,
+}
+
+/// The 821 `matrix/<n>` lines of the baseline, in order of `n`.
+fn matrix_baseline() -> Vec<BaselineLine> {
+    let path = workspace_root().join("fixtures/compat/outcomes-0-1.tsv");
+    let content = fs::read_to_string(&path).expect("fixtures/compat/outcomes-0-1.tsv");
+    let mut found: Vec<(usize, BaselineLine)> = Vec::new();
+    for line in content.lines().filter(|line| !line.starts_with('#')) {
+        let columns: Vec<&str> = line.split('\t').collect();
+        let Some(number) = columns[0].strip_prefix("matrix/") else {
+            continue;
+        };
+        let number: usize = number.parse().expect("a matrix line number");
+        let kind = columns[1];
+        assert!(
+            matches!((kind, columns.len()), ("grid-result", 4) | ("error", 5)),
+            "matrix/{number}: a baseline line of kind {kind:?}"
+        );
+        found.push((
+            number,
+            BaselineLine {
+                kind: kind.to_owned(),
+                length: columns[2].parse().expect("a byte length"),
+                digest: columns[3].to_owned(),
+                text: columns.get(4).map(|text| (*text).to_owned()),
+            },
+        ));
+    }
+    let numbers: Vec<usize> = found.iter().map(|(number, _)| *number).collect();
+    assert_eq!(
+        numbers,
+        (1..=821).collect::<Vec<_>>(),
+        "the baseline holds matrix/1 to matrix/821 in order"
+    );
+    found.into_iter().map(|(_, line)| line).collect()
+}
+
+/// How the matrix requests are sent.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Variant {
+    /// As written: version 0.1.
+    AsWritten,
+    /// The leading version rewritten to 0.2, `operation` omitted.
+    OmittedAt0_2,
+    /// The leading version rewritten to 0.2 and `"operation":"grid"` inserted
+    /// right after the version member.
+    GridAt0_2,
+}
+
+const HEAD_0_1: &str = r#"{"version":"0.1","#;
+
+impl Variant {
+    fn request(self, line: &MatrixLine) -> Vec<u8> {
+        let tail = line.text.strip_prefix(HEAD_0_1).unwrap_or_else(|| {
+            panic!(
+                "{}: a request that does not start with {HEAD_0_1}",
+                line.label()
+            )
+        });
+        match self {
+            Self::AsWritten => line.text.clone(),
+            Self::OmittedAt0_2 => format!(r#"{{"version":"0.2",{tail}"#),
+            Self::GridAt0_2 => format!(r#"{{"version":"0.2","operation":"grid",{tail}"#),
+        }
+        .into_bytes()
+    }
+}
+
+/// Requires `text` to be the baseline's answer to `line`: the exact text for an
+/// error, the byte length and the SHA-256 for a result. For a replay under 0.2 the
+/// leading `"version":"0.2"` of the answer is first written back to `0.1` in
+/// place (the same length, no second copy of a large answer), and the answer
+/// must carry 0.2 to begin with: every matrix request is version 0.1 and each
+/// error the matrix has is found after the version was identified.
+fn matches_baseline(
+    line: &MatrixLine,
+    baseline: &BaselineLine,
+    text: String,
+    variant: Variant,
+    surface: &str,
+) -> Result<(), String> {
+    let label = line.label();
+    let mut bytes = text.into_bytes();
+    if variant != Variant::AsWritten {
+        let marker = br#""version":"0.2""#;
+        let head = &bytes[..bytes.len().min(64)];
+        let at = head
+            .windows(marker.len())
+            .position(|window| window == marker)
+            .ok_or_else(|| {
+                format!(
+                    "{label}: {surface}: the answer does not carry version 0.2 at its start: {}",
+                    String::from_utf8_lossy(head)
+                )
+            })?;
+        bytes[at + marker.len() - 4..at + marker.len() - 1].copy_from_slice(b"0.1");
+    }
+    let text = String::from_utf8(bytes).map_err(|_| format!("{label}: {surface}: not UTF-8"))?;
+    match baseline.kind.as_str() {
+        "error" => {
+            let expected = baseline
+                .text
+                .as_deref()
+                .expect("an error line holds its text");
+            if let Some(message) = describe_difference(&label, surface, expected, &text) {
+                return Err(format!("the baseline error differs: {message}"));
+            }
+            Ok(())
+        }
+        _ if text.len() != baseline.length => Err(format!(
+            "{label}: {surface}: {} bytes, the baseline has {}",
+            text.len(),
+            baseline.length
+        )),
+        _ if sha256_hex(text.as_bytes()) != baseline.digest => Err(format!(
+            "{label}: {surface}: the SHA-256 differs from the baseline"
+        )),
+        _ => Ok(()),
+    }
+}
+
+/// The 821 requests, sent as `variant` to the library (the dispatcher), the real
+/// program and the compiled bridge, each answer compared with its baseline line.
+/// Never more than one large answer is held at a time: the bridge's answers are
+/// files read one by one, and each surface's text is dropped after its check.
+fn matrix_against_baseline(folder: &str, variant: Variant) {
+    let started = Instant::now();
+    let lines = matrix_lines();
+    assert_eq!(lines.len(), 821);
+    let baseline = matrix_baseline();
+
+    // The matrix has no error found before the version was identified (the
+    // request cap, empty or non-UTF-8 input, not JSON, nesting depth, a
+    // duplicate key, a non-object, the version's own faults): all 821 requests
+    // start with the version 0.1, and the only errors in the baseline are the
+    // three refusals for size, found after it. So every replayed answer is 0.2.
+    for (line, base) in lines.iter().zip(&baseline) {
+        assert!(line.text.starts_with(HEAD_0_1), "{}", line.label());
+        let refused = base.text.as_deref().is_some_and(|text| {
+            text.contains(r#""code":"limit-exceeded""#)
+                && text.contains(r#""limit":{"name":"positions""#)
+        });
+        assert_eq!(
+            base.kind == "error",
+            refused,
+            "{}: a baseline error that is not the refusal for size",
+            line.label()
+        );
+        assert_eq!(
+            base.kind == "grid-result",
+            line.expects_result,
+            "{}: the baseline kind against the manifest",
+            line.label()
+        );
+    }
+
+    let inputs: Vec<Vec<u8>> = lines.iter().map(|line| variant.request(line)).collect();
+    let node_started = Instant::now();
+    let batch = run_node(folder, &inputs, true)
+        .unwrap_or_else(|message| panic!("the compiled-bridge step could not run: {message}"));
+    let node_time = node_started.elapsed();
+    assert_eq!(batch.len(), 821);
+
+    let mut problems: Vec<String> = Vec::new();
+    let (mut library_time, mut program_time) = (Duration::ZERO, Duration::ZERO);
+    for (index, (line, base)) in lines.iter().zip(&baseline).enumerate() {
+        let input = &inputs[index];
+
+        let at = Instant::now();
+        let library = library_text(input);
+        library_time += at.elapsed();
+        if let Err(message) = matches_baseline(line, base, library, variant, "library") {
+            problems.push(message);
+        }
+
+        let at = Instant::now();
+        let program = run_program(input).and_then(|run| run.outcome_line());
+        program_time += at.elapsed();
+        match program {
+            Ok(outcome) if outcome.on_stdout == line.expects_result => {
+                if let Err(message) =
+                    matches_baseline(line, base, outcome.text, variant, "timetravel program")
+                {
+                    problems.push(message);
+                }
+            }
+            Ok(outcome) => problems.push(format!(
+                "{}: timetravel program: the outcome arrived on standard {}",
+                line.label(),
+                if outcome.on_stdout { "output" } else { "error" }
+            )),
+            Err(message) => {
+                problems.push(format!("{}: timetravel program: {message}", line.label()))
+            }
+        }
+
+        match batch.answer(index) {
+            Ok(text) => {
+                if let Err(message) = matches_baseline(line, base, text, variant, "compiled bridge")
+                {
+                    problems.push(message);
+                }
+            }
+            Err(message) => problems.push(format!("{}: compiled bridge: {message}", line.label())),
+        }
+    }
+    remove_node_scratch(folder);
+
+    println!(
+        "matrix against the 0.1 baseline ({}): 821 lines on three surfaces in {}: \
+         Node batch {}, library {}, real program {} (one process per request)",
+        match variant {
+            Variant::AsWritten => "as written, version 0.1",
+            Variant::OmittedAt0_2 => "version 0.2, operation omitted",
+            Variant::GridAt0_2 => "version 0.2, operation grid",
+        },
+        seconds(started.elapsed()),
+        seconds(node_time),
+        seconds(library_time),
+        seconds(program_time),
+    );
+    if !problems.is_empty() {
+        fail_with(&problems, "the matrix against the baseline");
+    }
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_equals_its_0_1_baseline_on_the_library_the_program_and_the_bridge() {
+    matrix_against_baseline("matrix/baseline", Variant::AsWritten);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_2_with_operation_omitted_equals_the_baseline_but_the_version()
+{
+    matrix_against_baseline("matrix/replay-omitted", Variant::OmittedAt0_2);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_2_with_operation_grid_equals_the_baseline_but_the_version() {
+    matrix_against_baseline("matrix/replay-grid", Variant::GridAt0_2);
 }
 
 // ---- divisions 24,000 and 24,001 (the CLI half of the split check) ----------------------------------

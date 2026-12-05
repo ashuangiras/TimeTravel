@@ -1,0 +1,13 @@
+{
+  "name": "resolve-one-seventh-matches-grid",
+  "description": "One seventh of a beat: the grid's own position (positions[1] of one-seventh-of-a-beat-and-nearest).",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}}],"divisions":[7],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"3428","remainder":{"numerator":"4","denominator":"7"}},"elapsedSeconds":{"numerator":"1","denominator":"14"},"frames":["3428","3429"],"nearestFrame":"3429","divisions":[7]}
+    ],
+    "unavailableSpans": []
+  }
+}

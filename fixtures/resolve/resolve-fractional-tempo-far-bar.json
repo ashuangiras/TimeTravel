@@ -1,0 +1,14 @@
+{
+  "name": "resolve-fractional-tempo-far-bar",
+  "description": "133.3 BPM: a point between frames and the first point of bar 1,010,000, the bar-number limit.",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"133.3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"2"}},{"bar":1010000,"span":1,"fraction":{"numerator":"0","denominator":"1"}}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"32408","remainder":{"numerator":"136","denominator":"1333"}},"elapsedSeconds":{"numerator":"900","denominator":"1333"},"frames":["32408","32409"],"nearestFrame":"32408","divisions":[]},
+      {"coordinate":{"bar":1010000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"87285735033","remainder":{"numerator":"1011","denominator":"1333"}},"elapsedSeconds":{"numerator":"2423997600","denominator":"1333"},"frames":["87285735033","87285735034"],"nearestFrame":"87285735034","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

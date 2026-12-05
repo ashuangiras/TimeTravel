@@ -1,0 +1,7 @@
+{
+  "name": "resolve-unknown-field-start-bar",
+  "description": "startBar belongs to grid only.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[],\"startBar\":1}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "startBar", "rule": "unknown-field",
+                "message": "The request has a field the resolve operation does not define: startBar." }
+}

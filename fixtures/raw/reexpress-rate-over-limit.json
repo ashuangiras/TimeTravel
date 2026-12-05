@@ -1,0 +1,8 @@
+{
+  "name": "reexpress-rate-over-limit",
+  "description": "A target rate of 1,000,001 Hz.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"reexpress\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"frame\":\"0\"}],\"sampleRates\":[1000001]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "limit-exceeded", "field": "sampleRates[0]",
+                "limit": { "name": "sample-rate", "value": "1000000" },
+                "message": "Sample rates[0] is above the limit of 1000000." }
+}

@@ -1,8 +1,15 @@
 //! The contract version: one string, `major.minor`, such as `0.1` (BR1.3).
 
-/// The version this build speaks and the highest one it supports. Every result
-/// and every error this build writes carries it.
+/// The version of an error that no supported version was identified for, and of
+/// every error built outside a decoded request (a command line argument, a read
+/// or write failure, a caught panic, the WebAssembly start failure, the
+/// encoder's fallback text). It stays `0.1` in this release (D2); the latest
+/// version is [`LATEST_VERSION`].
 pub const CURRENT_VERSION: &str = "0.1";
+
+/// The latest version this build speaks. A request names one exact version;
+/// there is no "latest" on the wire.
+pub const LATEST_VERSION: &str = "0.2";
 
 /// Every supported version. A request names one exact version; there is no
 /// "latest".
@@ -18,10 +25,13 @@ pub const CURRENT_VERSION: &str = "0.1";
 /// # Examples
 ///
 /// ```
-/// use timetravel_contract::{CURRENT_VERSION, ContractVersion, SUPPORTED_VERSIONS, is_major_minor};
+/// use timetravel_contract::{
+///     CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,
+/// };
 ///
-/// assert_eq!(SUPPORTED_VERSIONS, ["0.1"]);
+/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2"]);
 /// assert_eq!(CURRENT_VERSION, "0.1");
+/// assert_eq!(LATEST_VERSION, "0.2");
 ///
 /// // `99` is not written major.minor (`invalid-field`, rule `version-format`);
 /// // `99.0` is, but it is not supported (`unsupported-version`).
@@ -29,8 +39,9 @@ pub const CURRENT_VERSION: &str = "0.1";
 /// assert!(is_major_minor("99.0"));
 /// assert!(ContractVersion::parse("99.0").is_some_and(|version| !version.is_supported()));
 /// assert!(ContractVersion::parse("0.1").is_some_and(|version| version.is_supported()));
+/// assert!(ContractVersion::parse("0.2").is_some_and(|version| version.is_supported()));
 /// ```
-pub const SUPPORTED_VERSIONS: [&str; 1] = [CURRENT_VERSION];
+pub const SUPPORTED_VERSIONS: [&str; 2] = [CURRENT_VERSION, LATEST_VERSION];
 
 /// A contract version in the `major.minor` form. A value can be well formed and
 /// still unsupported (`99.0`).
@@ -49,10 +60,25 @@ pub fn is_major_minor(text: &str) -> bool {
 }
 
 impl ContractVersion {
-    /// The version this build speaks.
+    /// The version of an error with no identified version ([`CURRENT_VERSION`],
+    /// `0.1`). It is what a 0.1 request names; a request that wants the latest
+    /// contract names [`ContractVersion::latest`].
     #[must_use]
     pub fn current() -> Self {
         Self(CURRENT_VERSION.to_owned())
+    }
+
+    /// The latest version this build speaks ([`LATEST_VERSION`], `0.2`).
+    #[must_use]
+    pub fn latest() -> Self {
+        Self(LATEST_VERSION.to_owned())
+    }
+
+    /// Whether this is version `0.1`: the version whose requests have no
+    /// `operation` field and whose answers are the first slice's.
+    #[must_use]
+    pub fn is_0_1(&self) -> bool {
+        self.0 == CURRENT_VERSION
     }
 
     /// Reads a version written `major.minor`, or `None` when it is not.

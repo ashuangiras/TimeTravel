@@ -1,0 +1,8 @@
+{
+  "name": "reexpress-too-many-rates",
+  "description": "Nine target rates, one beyond the limit.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"reexpress\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"frame\":\"0\"}],\"sampleRates\":[8000,11025,16000,22050,32000,44100,48000,88200,96000]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "limit-exceeded", "field": "sampleRates",
+                "limit": { "name": "sample-rates-per-request", "value": "8" },
+                "message": "The request lists more than 8 sample rates." }
+}

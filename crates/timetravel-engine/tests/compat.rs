@@ -34,9 +34,9 @@ use std::path::{Path, PathBuf};
 
 use timetravel_contract::fixtures::parse_grid_fixture;
 use timetravel_contract::{
-    ContractError, ErrorCode, GridResult, Outcome, decode_request, encode_outcome,
+    Answer, ContractError, ErrorCode, GridResult, Outcome, decode_request, encode_outcome,
 };
-use timetravel_engine::api::answer_encoded;
+use timetravel_engine::api::{answer_any_encoded, answer_encoded};
 
 use compat_sha256::sha256_hex;
 use compat_variants::{GENERATOR_VERSION, GROUPS, Intent, Kind, SEED, generate};
@@ -335,8 +335,38 @@ fn classify(result: &Result<GridResult, ContractError>) -> String {
     }
 }
 
+/// What a surface answers to a grid-shaped request: a grid result or an error.
+type GridAnswer = fn(&[u8]) -> Result<GridResult, ContractError>;
+
+/// The dispatcher (`answer_any_encoded`, the entry the command line tool and the
+/// bridge run), seen as a grid answer. Every request of this file is a grid
+/// request (or an error), so any other kind of result is a failure.
+fn answer_dispatched(input: &[u8]) -> Result<GridResult, ContractError> {
+    match answer_any_encoded(input)? {
+        Answer::Grid(result) => Ok(result),
+        other => panic!("the dispatcher answered a grid request with {other:?}"),
+    }
+}
+
 fn is_superseded(class: &str) -> bool {
     class.starts_with("error:not-yet-supported")
+}
+
+/// The class U1 recorded for a well-formed version it did not support.
+const UNSUPPORTED_VERSION_CLASS: &str = "error:unsupported-version";
+
+/// Whether the answer is a grid result at contract version 0.2, which U1 did
+/// not support.
+fn is_answered_at_0_2(outcome: &Result<GridResult, ContractError>) -> bool {
+    outcome.as_ref().is_ok_and(|result| result.version == "0.2")
+}
+
+/// Whether this is the one variant of a group that names the version `"0.2"`:
+/// the first request of the kind `version-other`, which the generator renders
+/// compactly with `version` as the first member. It is the only request whose
+/// outcome may differ from U1's, because 0.2 is supported now.
+fn is_the_version_0_2_variant(kind_name: &str, request: &str) -> bool {
+    kind_name == "version-other" && request.starts_with(r#"{"version":"0.2","#)
 }
 
 /// The variants of every group exactly as the observation generated them, the
@@ -437,10 +467,19 @@ fn compat_the_four_success_fixtures_are_frozen_by_their_digests() {
 
 #[test]
 fn compat_each_group_gets_the_observed_u1_answer_byte_for_byte() {
+    each_group_gets_the_observed_answer(answer_encoded);
+}
+
+#[test]
+fn compat_each_group_gets_the_observed_u1_answer_byte_for_byte_through_the_dispatcher() {
+    each_group_gets_the_observed_answer(answer_dispatched);
+}
+
+fn each_group_gets_the_observed_answer(answer: GridAnswer) {
     let groups = groups();
     assert_eq!(groups.len(), 4);
     for group in &groups {
-        let outcome = answer_encoded(group.canonical_request.as_bytes());
+        let outcome = answer(group.canonical_request.as_bytes());
         let text = encode_outcome(&outcome);
         assert_eq!(
             sha256_hex(text.as_bytes()),
@@ -518,6 +557,15 @@ fn compat_the_observation_names_the_generator_that_is_regenerated_here() {
 
 #[test]
 fn compat_every_variant_that_reduces_to_a_group_gets_exactly_the_groups_answer() {
+    every_equivalent_variant_gets_the_groups_answer(answer_encoded);
+}
+
+#[test]
+fn compat_every_variant_that_reduces_to_a_group_gets_the_groups_answer_through_the_dispatcher() {
+    every_equivalent_variant_gets_the_groups_answer(answer_dispatched);
+}
+
+fn every_equivalent_variant_gets_the_groups_answer(answer: GridAnswer) {
     let groups = groups();
     let mut compared = 0;
     for (group_name, kind_name, kind) in regenerated() {
@@ -526,7 +574,7 @@ fn compat_every_variant_that_reduces_to_a_group_gets_exactly_the_groups_answer()
         }
         let group = group_answer(&groups, &group_name);
         for request in &kind.requests {
-            let outcome = answer_encoded(request.as_bytes());
+            let outcome = answer(request.as_bytes());
             let text = encode_outcome(&outcome);
             assert!(
                 text == group.answer_text,
@@ -545,6 +593,18 @@ fn compat_every_variant_that_reduces_to_a_group_gets_exactly_the_groups_answer()
 
 #[test]
 fn compat_refused_variants_keep_their_observed_outcome_and_not_yet_supported_is_superseded() {
+    refused_variants_keep_their_observed_outcome(answer_encoded);
+}
+
+#[test]
+fn compat_refused_variants_keep_their_observed_outcome_through_the_dispatcher() {
+    // The same class assertions as above, on the entry the program and the
+    // bridge run. The `99.0` variants stay in the unsupported-version class: the
+    // class label does not depend on the list of supported versions.
+    refused_variants_keep_their_observed_outcome(answer_dispatched);
+}
+
+fn refused_variants_keep_their_observed_outcome(answer_of: GridAnswer) {
     let groups = groups();
     let observed = observations();
     let mut superseded_total = 0;
@@ -556,8 +616,12 @@ fn compat_refused_variants_keep_their_observed_outcome_and_not_yet_supported_is_
         let group = group_answer(&groups, group_name);
         let mut now: BTreeMap<String, usize> = BTreeMap::new();
         let mut same_as_group = 0;
+        // From contract 0.2 the version `"0.2"` is supported, so the one variant
+        // that spells it is a grid request at 0.2 and is answered, where U1
+        // refused it as `unsupported-version`. Every other variant keeps its class.
+        let mut answered_at_0_2 = 0;
         for request in &kind.requests {
-            let outcome = answer_encoded(request.as_bytes());
+            let outcome = answer_of(request.as_bytes());
             let class = classify(&outcome);
             assert!(
                 !is_superseded(&class),
@@ -566,8 +630,28 @@ fn compat_refused_variants_keep_their_observed_outcome_and_not_yet_supported_is_
             if outcome.is_ok() && encode_outcome(&outcome) == group.answer_text {
                 same_as_group += 1;
             }
+            let is_the_0_2_variant = is_the_version_0_2_variant(kind_name, request);
+            if is_the_0_2_variant {
+                assert!(
+                    is_answered_at_0_2(&outcome),
+                    "{group_name} / {kind_name}: the version 0.2 variant is not a 0.2 grid result:\n{request}"
+                );
+                answered_at_0_2 += 1;
+            }
+            assert!(
+                is_the_0_2_variant || !is_answered_at_0_2(&outcome),
+                "{group_name} / {kind_name}: a variant other than the version 0.2 one is now \
+                 answered at 0.2:\n{request}"
+            );
             *now.entry(class).or_insert(0) += 1;
         }
+        // Exactly one variant of the kind `version-other` spells "0.2"; no other
+        // kind has one.
+        assert_eq!(
+            answered_at_0_2,
+            usize::from(kind_name == "version-other"),
+            "{group_name} / {kind_name}"
+        );
         // Every observed class other than the superseded one keeps at least as
         // many requests (a request that U1 refused with it is refused with it).
         let mut superseded = 0;
@@ -577,8 +661,13 @@ fn compat_refused_variants_keep_their_observed_outcome_and_not_yet_supported_is_
                 continue;
             }
             let got = now.get(class).copied().unwrap_or(0);
+            let now_supported = if class == UNSUPPORTED_VERSION_CLASS {
+                answered_at_0_2
+            } else {
+                0
+            };
             assert!(
-                got >= count,
+                got + now_supported >= count,
                 "{group_name} / {kind_name}: U1 gave {count} x {class}, U2 gives {got}\n\
                  U2's outcomes for the kind: {now:?}\nfirst request of the class: {}",
                 then.examples
@@ -595,10 +684,21 @@ fn compat_refused_variants_keep_their_observed_outcome_and_not_yet_supported_is_
         );
         // The first request of every observed class, checked one by one.
         for (class, request) in &then.examples {
-            let got = classify(&answer_encoded(request.as_bytes()));
+            let answer = answer_of(request.as_bytes());
+            let got = classify(&answer);
             if is_superseded(class) {
                 assert!(!is_superseded(&got), "{request}");
                 *table.entry((kind_name.clone(), got)).or_insert(0) += 1;
+            } else if class == UNSUPPORTED_VERSION_CLASS
+                && is_the_version_0_2_variant(kind_name, request)
+            {
+                // The `"0.2"` variant: a supported version now, answered as a
+                // grid result at 0.2.
+                assert!(
+                    is_answered_at_0_2(&answer),
+                    "{group_name} / {kind_name}: {request}"
+                );
+                assert_eq!(got, "grid-result", "{group_name} / {kind_name}: {request}");
             } else {
                 assert_eq!(&got, class, "{group_name} / {kind_name}: {request}");
             }

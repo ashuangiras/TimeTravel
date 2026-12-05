@@ -34,8 +34,17 @@ use std::sync::OnceLock;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use timetravel_contract::encode_outcome;
-use timetravel_engine::api::answer_encoded;
+use timetravel_contract::encode_answer_outcome;
+use timetravel_engine::api::answer_any_encoded;
+
+// The SHA-256 of the observation programs, included by path as `compat_0_2.rs`
+// of the engine does: no dependency is added. `agreement.rs` digests the
+// results it compares with the frozen 0.1 baseline.
+#[path = "../../../timetravel-measure/src/compat_sha256.rs"]
+mod compat_sha256;
+// Used by `agreement.rs` only; `process.rs` and `matrix.rs` leave it unused.
+#[allow(unused_imports)]
+pub use compat_sha256::sha256_hex;
 
 /// How long one run of the `timetravel` program may take (far above the
 /// largest result's time, short enough that a hung child cannot hang the check).
@@ -255,9 +264,12 @@ pub fn run_program(input: &[u8]) -> Result<ProcessRun, String> {
     )
 }
 
-/// The library's text for a request: the comparison point of every check.
+/// The library's text for a request: the comparison point of every check. It
+/// is the dispatcher (`answer_any_encoded`) the program and the compiled bridge
+/// run, so the other surfaces are compared with the same entry. For a grid
+/// request it is the text `answer_encoded` gives, byte for byte.
 pub fn library_text(input: &[u8]) -> String {
-    encode_outcome(&answer_encoded(input))
+    encode_answer_outcome(&answer_any_encoded(input))
 }
 
 // ---- the difference reporter ------------------------------------------------------

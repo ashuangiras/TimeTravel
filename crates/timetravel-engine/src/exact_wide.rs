@@ -14,6 +14,11 @@
 //! allow in this file, and the only division (`checked_div`) is by a greatest
 //! common divisor or a denominator already known to be non-zero, and reports a
 //! zero divisor instead of panicking.
+//!
+//! The split entries (`split_product`, `add_remainders`, `seconds`, `scaled`)
+//! serve `SplitTime`: they keep the intermediate as an unreduced, unnarrowed
+//! ratio, split it into a whole frame and a remainder, and apply the bound to
+//! the reduced parts of the result only.
 
 use num_bigint::{BigInt, Sign};
 
@@ -108,6 +113,90 @@ pub(super) fn mul(left: ExactFraction, right: ExactFraction) -> Result<ExactFrac
     let numerator = present(big(left.numerator).checked_mul(&big(right.numerator)))?;
     let denominator = present(big(left.denominator).checked_mul(&big(right.denominator)))?;
     reduce(numerator, denominator)
+}
+
+/// Splits `numerator / denominator` into its whole part and its remainder, a
+/// non-negative value with a positive denominator. The remainder is reduced and
+/// both parts are judged against the bound; the quotient itself is never
+/// narrowed to 128 bits before it is split.
+fn split_ratio(
+    numerator: BigInt,
+    denominator: BigInt,
+) -> Result<(i128, ExactFraction), ExactError> {
+    let whole = present(numerator.checked_div(&denominator))?;
+    let product = present(whole.checked_mul(&denominator))?;
+    let rest = present(numerator.checked_sub(&product))?;
+    Ok((
+        i128::try_from(&whole).map_err(|_| ExactError::Overflow)?,
+        reduce(rest, denominator)?,
+    ))
+}
+
+/// A time of `whole` frames and a `remainder` in `[0, 1)` as one unreduced ratio
+/// `(whole x d + n) / d`.
+fn time_ratio(whole: i128, remainder: ExactFraction) -> Result<(BigInt, BigInt), ExactError> {
+    let denominator = big(remainder.denominator);
+    let scaled = present(big(whole).checked_mul(&denominator))?;
+    let numerator = present(scaled.checked_add(&big(remainder.numerator)))?;
+    Ok((numerator, denominator))
+}
+
+/// `left x right` split into a whole frame and a remainder, without forming the
+/// reduced product (whose numerator may be beyond the bound while both parts
+/// fit). Both inputs are non-negative.
+pub(super) fn split_product(
+    left: ExactFraction,
+    right: ExactFraction,
+) -> Result<(i128, ExactFraction), ExactError> {
+    let numerator = present(big(left.numerator).checked_mul(&big(right.numerator)))?;
+    let denominator = present(big(left.denominator).checked_mul(&big(right.denominator)))?;
+    split_ratio(numerator, denominator)
+}
+
+/// `left + right` for two remainders in `[0, 1)`: whether the sum reached 1, and
+/// what is left after it. The reduced sum before the carry is never required to
+/// fit: `(2^127 - 2)/(2^127 - 1)` twice has a reduced numerator of `2^128 - 4`,
+/// yet the result is a carry and `(2^127 - 3)/(2^127 - 1)`.
+pub(super) fn add_remainders(
+    left: ExactFraction,
+    right: ExactFraction,
+) -> Result<(bool, ExactFraction), ExactError> {
+    let a = present(big(left.numerator).checked_mul(&big(right.denominator)))?;
+    let b = present(big(right.numerator).checked_mul(&big(left.denominator)))?;
+    let denominator = present(big(left.denominator).checked_mul(&big(right.denominator)))?;
+    let sum = present(a.checked_add(&b))?;
+    if sum >= denominator {
+        let rest = present(sum.checked_sub(&denominator))?;
+        Ok((true, reduce(rest, denominator)?))
+    } else {
+        Ok((false, reduce(sum, denominator)?))
+    }
+}
+
+/// `(whole + remainder) / divisor`, exactly, reduced: the bound is applied to
+/// the reduced result only.
+pub(super) fn seconds(
+    whole: i128,
+    remainder: ExactFraction,
+    divisor: i128,
+) -> Result<ExactFraction, ExactError> {
+    let (numerator, denominator) = time_ratio(whole, remainder)?;
+    reduce(numerator, present(denominator.checked_mul(&big(divisor)))?)
+}
+
+/// `(whole + remainder) x numerator / denominator`, split into a whole frame and
+/// a remainder.
+pub(super) fn scaled(
+    whole: i128,
+    remainder: ExactFraction,
+    numerator: i128,
+    denominator: i128,
+) -> Result<(i128, ExactFraction), ExactError> {
+    let (time_numerator, time_denominator) = time_ratio(whole, remainder)?;
+    split_ratio(
+        present(time_numerator.checked_mul(&big(numerator)))?,
+        present(time_denominator.checked_mul(&big(denominator)))?,
+    )
 }
 
 #[cfg(test)]

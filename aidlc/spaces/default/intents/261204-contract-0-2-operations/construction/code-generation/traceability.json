@@ -1,0 +1,252 @@
+{
+  "stage": "code-generation",
+  "version": 1,
+  "upstream_ids": ["D1", "D2", "D4", "D5", "D10", "D11", "D13", "R1", "R2", "R3"],
+  "coverage": [
+    { "id": "D1", "status": "OK", "target": "crates/timetravel-contract/src/decode.rs" },
+    { "id": "D2", "status": "OK", "target": "crates/timetravel-contract/src/error.rs" },
+    { "id": "D4", "status": "OK", "target": "crates/timetravel-engine/src/operations.rs" },
+    { "id": "D5", "status": "OK", "target": "crates/timetravel-engine/src/api.rs" },
+    { "id": "D10", "status": "OK", "target": "crates/timetravel-contract/src/decode.rs" },
+    { "id": "D11", "status": "OK", "target": "crates/timetravel-contract/src/limits.rs" },
+    { "id": "D13", "status": "OK", "target": "crates/timetravel-engine/tests/inverse.rs" },
+    { "id": "R1", "status": "OK", "target": "crates/timetravel-engine/src/api.rs" },
+    { "id": "R2", "status": "OK", "target": "aidlc/spaces/default/intents/261130-time-grid-engine/inception/contract-design/contract-summary.md" },
+    { "id": "R3", "status": "OK", "target": "crates/timetravel-engine/src/api.rs" }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "decision": "operation is optional and defaults to grid from 0.2 only; a 0.1 request keeps the 0.1 decoder and rejects the field",
+      "plan_steps": ["3", "4", "8"],
+      "files": [
+        "crates/timetravel-contract/src/decode.rs",
+        "crates/timetravel-contract/src/request.rs",
+        "crates/timetravel-engine/src/api.rs",
+        "fixtures/envelope/grid-0-2-default-operation.json",
+        "fixtures/envelope/grid-0-2-explicit-operation.json",
+        "fixtures/raw/operation-in-0-1-request.json",
+        "fixtures/raw/operation-not-in-0-2.json",
+        "fixtures/raw/operation-wrong-type.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/operations.rs::operation_omitted_means_grid_and_naming_grid_decodes_the_same_request",
+        "crates/timetravel-contract/tests/operations.rs::operation_of_the_wrong_type_or_value_is_refused_at_step_3b_with_the_request_version",
+        "crates/timetravel-contract/tests/operations.rs::operation_in_a_0_1_request_is_an_unknown_field_whatever_its_value",
+        "crates/timetravel-contract/tests/operations.rs::the_grid_only_entry_refuses_the_other_operations_with_allowed_value_on_operation",
+        "crates/timetravel-contract/tests/operations.rs::a_0_1_request_decodes_the_same_through_both_entries",
+        "crates/timetravel-engine/tests/operations.rs::ops_answer_encoded_keeps_refusing_the_new_operations",
+        "crates/timetravel-engine/tests/compat_0_2.rs::compat_a_0_1_request_naming_an_operation_is_unknown_field_even_as_grid",
+        "crates/timetravel-engine/tests/compat_0_2.rs::compat_the_light_set_replayed_under_0_2_gives_the_baseline_answers_with_only_the_version_changed",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_a_0_1_request_naming_an_operation_is_an_unknown_field_on_every_surface",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_the_light_set_replayed_under_0_2_gives_the_baseline_answers_with_only_the_version_changed",
+        "crates/timetravel-cli/tests/matrix.rs::matrix_every_line_replayed_under_0_2_with_operation_omitted_equals_the_baseline_but_the_version",
+        "crates/timetravel-cli/tests/matrix.rs::matrix_every_line_replayed_under_0_2_with_operation_grid_equals_the_baseline_but_the_version",
+        "crates/timetravel-bridge/src/lib.rs::bridge_a_0_1_request_naming_an_operation_is_an_unknown_field"
+      ]
+    },
+    {
+      "id": "D2",
+      "decision": "an error carries the identified supported version; errors before identification carry 0.1; only version-99-0.json changes among the 0.1 fixtures",
+      "plan_steps": ["3", "4", "7", "8"],
+      "files": [
+        "crates/timetravel-contract/src/error.rs",
+        "crates/timetravel-contract/src/version.rs",
+        "crates/timetravel-contract/src/decode.rs",
+        "crates/timetravel-engine/src/api.rs",
+        "fixtures/raw/version-99-0.json",
+        "fixtures/raw/grid-0-2-error-carries-0-2.json",
+        "fixtures/raw/duplicate-key-before-version.json",
+        "fixtures/compat/outcomes-0-1.tsv"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/operations.rs::versions_the_supported_set_is_0_1_and_0_2_and_0_1_stays_the_error_version",
+        "crates/timetravel-contract/tests/operations.rs::an_error_found_after_the_version_is_identified_carries_that_version",
+        "crates/timetravel-contract/tests/operations.rs::an_error_found_before_the_version_is_identified_carries_0_1",
+        "crates/timetravel-contract/tests/operations.rs::at_version_changes_the_envelope_version_and_nothing_else",
+        "crates/timetravel-contract/tests/vocabulary.rs::vocabulary_the_supported_versions_are_exactly_0_1_and_0_2",
+        "crates/timetravel-engine/tests/operations.rs::ops_an_error_carries_the_version_the_decoder_identified_and_otherwise_0_1",
+        "crates/timetravel-engine/tests/compat_0_2.rs::baseline_is_the_frozen_0_1_capture",
+        "crates/timetravel-engine/tests/compat_0_2.rs::compat_the_dispatcher_answers_the_legacy_requests_as_the_baseline_does",
+        "crates/timetravel-engine/tests/compat_0_2.rs::compat_version_99_0_is_the_one_baseline_line_that_changes",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_legacy_requests_through_the_dispatcher_equal_the_frozen_baseline_on_every_surface",
+        "crates/timetravel-cli/tests/matrix.rs::matrix_every_line_equals_its_0_1_baseline_on_the_library_the_program_and_the_bridge",
+        "crates/timetravel-bridge/src/lib.rs::bridge_a_0_2_error_carries_the_request_version",
+        "crates/timetravel-bridge/src/lib.rs::bridge_an_unsupported_version_lists_the_supported_ones"
+      ]
+    },
+    {
+      "id": "D4",
+      "decision": "results stay exact; only a reduced output beyond 2^127 - 1 is refused; wide intermediates never refuse (RS5)",
+      "plan_steps": ["5", "6"],
+      "files": [
+        "crates/timetravel-engine/src/exact.rs",
+        "crates/timetravel-engine/src/exact_wide.rs",
+        "crates/timetravel-engine/src/operations.rs",
+        "fixtures/resolve/resolve-wide-intermediate-fits.json",
+        "fixtures/raw/resolve-output-beyond-bound.json"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/operations.rs::ops_rs5_a_wide_intermediate_is_answered_because_every_reduced_output_fits",
+        "crates/timetravel-engine/tests/operations.rs::ops_an_output_beyond_the_bound_refuses_the_whole_request_and_names_the_point",
+        "crates/timetravel-engine/tests/operations.rs::ops_reexpress_a_frame_at_the_bound_is_accepted_and_beyond_it_is_refused",
+        "crates/timetravel-engine/tests/exact.rs::exact_split_time_keeps_whole_and_remainder_apart",
+        "crates/timetravel-engine/tests/exact.rs::exact_split_time_keeps_a_sum_whose_single_fraction_is_beyond_the_bound",
+        "crates/timetravel-engine/tests/exact.rs::exact_split_time_product_is_kept_when_only_the_single_fraction_is_beyond_the_bound",
+        "crates/timetravel-engine/tests/exact.rs::exact_split_time_sum_of_remainders_that_carries_past_the_bound",
+        "crates/timetravel-engine/tests/exact.rs::exact_split_time_is_refused_only_when_a_reduced_part_is_beyond_the_bound",
+        "crates/timetravel-engine/tests/exact.rs::exact_split_time_scaled_to_another_rate_is_exact",
+        "crates/timetravel-engine/tests/exact.rs::exact_property_split_time_matches_an_independent_exact_model",
+        "crates/timetravel-engine/tests/fixtures.rs::fixtures_every_envelope_resolve_and_reexpress_example_gives_its_recorded_result"
+      ]
+    },
+    {
+      "id": "D5",
+      "decision": "batches are all-or-nothing; the first failing item under the documented order is reported",
+      "plan_steps": ["3", "4", "6"],
+      "files": [
+        "crates/timetravel-contract/src/decode.rs",
+        "crates/timetravel-engine/src/api.rs",
+        "crates/timetravel-engine/src/operations.rs",
+        "fixtures/raw/resolve-shape-before-value.json",
+        "fixtures/raw/resolve-first-failing-point.json",
+        "fixtures/raw/resolve-output-beyond-bound.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/operations.rs::shape_faults_are_found_in_the_fixed_order_and_the_lowest_index_wins",
+        "crates/timetravel-contract/tests/operations.rs::unknown_fields_are_found_in_the_documented_order",
+        "crates/timetravel-contract/tests/operations.rs::the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case",
+        "crates/timetravel-engine/tests/operations.rs::ops_the_first_failing_point_is_reported_whole_point_by_whole_point",
+        "crates/timetravel-engine/tests/operations.rs::ops_the_timeline_fields_are_judged_before_the_points",
+        "crates/timetravel-engine/tests/operations.rs::ops_an_output_beyond_the_bound_refuses_the_whole_request_and_names_the_point",
+        "crates/timetravel-engine/tests/fixtures.rs::fixtures_raw_every_case_gives_its_recorded_error_on_the_library",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_the_nineteen_raw_cases_added_by_0_2_are_identical_and_equal_their_committed_errors"
+      ]
+    },
+    {
+      "id": "D10",
+      "decision": "canonical decimal text is required; unreduced fractions are accepted and returned reduced; item-form is checked at the point",
+      "plan_steps": ["3", "4"],
+      "files": [
+        "crates/timetravel-contract/src/decode.rs",
+        "crates/timetravel-contract/src/request.rs",
+        "fixtures/resolve/resolve-unreduced-input.json",
+        "fixtures/raw/resolve-numerator-leading-zero.json",
+        "fixtures/raw/reexpress-both-forms.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/operations.rs::exact_text_accepts_only_canonical_decimal_text_and_knows_the_bound",
+        "crates/timetravel-contract/tests/operations.rs::exact_integers_must_be_canonical_text_at_the_component_path",
+        "crates/timetravel-contract/tests/operations.rs::integer_tokens_keep_the_whole_number_spelling_rule_in_the_new_fields",
+        "crates/timetravel-contract/tests/operations.rs::a_reexpress_point_needs_exactly_one_form_or_it_is_item_form_at_the_point",
+        "crates/timetravel-contract/tests/operations.rs::a_missing_field_of_the_operation_is_required_at_its_path",
+        "crates/timetravel-engine/tests/operations.rs::ops_an_unreduced_fraction_is_accepted_and_returned_reduced",
+        "crates/timetravel-engine/tests/fixtures.rs::fixtures_every_envelope_resolve_and_reexpress_example_gives_its_recorded_result"
+      ]
+    },
+    {
+      "id": "D11",
+      "decision": "limits: 10,000 points per request, bar number 1,010,000, eight target sample rates",
+      "plan_steps": ["3", "4", "6", "7", "10"],
+      "files": [
+        "crates/timetravel-contract/src/limits.rs",
+        "crates/timetravel-contract/src/messages.rs",
+        "crates/timetravel-engine/src/api.rs",
+        "fixtures/raw/resolve-bar-over-limit.json",
+        "fixtures/raw/reexpress-too-many-rates.json",
+        "fixtures/raw/reexpress-rate-over-limit.json",
+        "measure/batch-wasm.mjs"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/operations.rs::ops_the_point_count_is_checked_before_any_entry_is_judged",
+        "crates/timetravel-engine/tests/operations.rs::ops_bar_and_span_are_judged_in_order_and_at_their_boundaries",
+        "crates/timetravel-engine/tests/operations.rs::ops_reexpress_the_rates_are_counted_then_checked_one_by_one",
+        "crates/timetravel-engine/tests/operations.rs::ops_reexpress_ten_thousand_points_at_eight_rates_answer_in_order",
+        "crates/timetravel-engine/tests/api.rs::api_every_limit_name_in_the_contracts_limits_table_is_returned_by_a_request",
+        "crates/timetravel-contract/tests/vocabulary.rs::vocabulary_the_0_2_rules_and_limits_are_documented_and_constructible",
+        "crates/timetravel-contract/tests/error_matrix.rs::error_matrix_every_reachable_rule_and_limit_has_a_case_and_every_case_is_documented",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_the_generated_10001_point_request_is_refused_identically"
+      ]
+    },
+    {
+      "id": "D13",
+      "decision": "shared inverse fixtures; the resolve side runs in 0.2 (the engine ships no locate)",
+      "plan_steps": ["2", "5", "7"],
+      "files": [
+        "fixtures/inverse/inverse-4-4-fractional-bar-boundary.json",
+        "fixtures/inverse/inverse-7-8-fractional-boundaries.json",
+        "fixtures/inverse/inverse-7-8-uneven-whole-frames.json",
+        "crates/timetravel-contract/src/fixtures.rs",
+        "crates/timetravel-engine/tests/inverse.rs",
+        "crates/timetravel-engine/tests/reference_model.rs"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/inverse.rs::inverse_the_three_files_hold_twenty_distinct_pairs",
+        "crates/timetravel-engine/tests/inverse.rs::inverse_every_pair_resolves_to_its_time_and_seconds_as_a_request_of_its_own",
+        "crates/timetravel-engine/tests/inverse.rs::inverse_each_file_resolves_as_one_batch_in_the_pairs_order",
+        "crates/timetravel-engine/tests/inverse.rs::inverse_a_coordinate_the_grid_reaches_gives_the_grids_own_position",
+        "crates/timetravel-engine/tests/reference_model.rs::operations_the_inverse_pairs_are_exact_inverses_in_both_directions",
+        "crates/timetravel-engine/tests/reference_model.rs::operations_the_model_finds_the_coordinate_of_a_time_with_the_boundary_in_the_later_span",
+        "crates/timetravel-engine/tests/reference_model.rs::operations_each_committed_file_equals_what_the_model_writes",
+        "crates/timetravel-contract/tests/fixtures_format.rs::fixtures_the_three_inverse_files_parse_with_twenty_pairs",
+        "crates/timetravel-contract/tests/fixtures_format.rs::fixtures_an_inverse_case_is_strict_canonical_and_reduced",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_inverse_pairs_resolve_exactly_on_every_surface"
+      ]
+    },
+    {
+      "id": "R1",
+      "decision": "a written component above 2^127 - 1 is refused at its own field path, even if the fraction would reduce to fit",
+      "plan_steps": ["3", "4", "5", "6"],
+      "files": [
+        "crates/timetravel-contract/src/request.rs",
+        "crates/timetravel-engine/src/api.rs",
+        "fixtures/raw/resolve-input-component-above-bound.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/operations.rs::exact_text_accepts_only_canonical_decimal_text_and_knows_the_bound",
+        "crates/timetravel-contract/tests/operations.rs::the_decoder_keeps_counts_ranges_zero_denominators_and_huge_components_for_step_6",
+        "crates/timetravel-engine/tests/operations.rs::ops_an_input_component_beyond_the_bound_is_refused_at_its_own_path",
+        "crates/timetravel-engine/tests/operations.rs::ops_reexpress_a_frame_at_the_bound_is_accepted_and_beyond_it_is_refused",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_the_nineteen_raw_cases_added_by_0_2_are_identical_and_equal_their_committed_errors"
+      ]
+    },
+    {
+      "id": "R2",
+      "decision": "the existing contract summary is amended in the same squash merge",
+      "plan_steps": ["2", "3"],
+      "files": [
+        "aidlc/spaces/default/intents/261130-time-grid-engine/inception/contract-design/contract-summary.md",
+        "docs/proposals/contract-0.2.diff",
+        "docs/proposals/contract-0.2.md"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/error_matrix.rs::error_matrix_every_reachable_rule_and_limit_has_a_case_and_every_case_is_documented",
+        "crates/timetravel-contract/tests/vocabulary.rs::vocabulary_every_documented_rule_can_be_produced_and_no_other_exists",
+        "crates/timetravel-contract/tests/vocabulary.rs::vocabulary_the_0_2_rules_and_limits_are_documented_and_constructible",
+        "crates/timetravel-engine/tests/api.rs::api_every_limit_name_in_the_contracts_limits_table_is_returned_by_a_request"
+      ],
+      "commit": "3139dad"
+    },
+    {
+      "id": "R3",
+      "decision": "an empty sampleRates list is allowed-range; divisions is always present on resolve results; rates keep their order and repeats",
+      "plan_steps": ["3", "4", "6"],
+      "files": [
+        "crates/timetravel-contract/src/result.rs",
+        "crates/timetravel-engine/src/operations.rs",
+        "crates/timetravel-engine/src/api.rs",
+        "fixtures/raw/reexpress-no-rates.json",
+        "fixtures/resolve/resolve-7-8-keeps-order-and-duplicates.json"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/operations.rs::ops_reexpress_the_rates_are_counted_then_checked_one_by_one",
+        "crates/timetravel-engine/tests/operations.rs::ops_reexpress_a_repeated_rate_is_answered_again_in_the_requests_order",
+        "crates/timetravel-engine/tests/operations.rs::ops_resolve_answers_every_point_in_request_order_with_repeats",
+        "crates/timetravel-contract/tests/operations.rs::a_resolve_result_keeps_request_order_and_repeats_and_always_has_divisions",
+        "crates/timetravel-contract/tests/operations.rs::a_reexpress_result_keeps_the_rates_in_request_order_with_repeats_and_nearest_frame_when_set",
+        "crates/timetravel-cli/tests/agreement.rs::agreement_the_nineteen_raw_cases_added_by_0_2_are_identical_and_equal_their_committed_errors"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "resolve-input-component-above-bound",
+  "description": "A denominator of 2^127, one beyond the bound (decision R1).",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"1\",\"denominator\":\"170141183460469231731687303715884105728\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "unrepresentable-value", "field": "points[0].fraction.denominator", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

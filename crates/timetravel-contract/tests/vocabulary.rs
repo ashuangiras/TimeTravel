@@ -194,19 +194,84 @@ fn vocabulary_not_yet_supported_stays_reserved_in_the_vocabulary() {
 }
 
 #[test]
-fn vocabulary_the_supported_versions_are_exactly_0_1() {
-    assert_eq!(SUPPORTED_VERSIONS, ["0.1"]);
+fn vocabulary_the_supported_versions_are_exactly_0_1_and_0_2() {
+    assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2"]);
     let unsupported = ContractError::unsupported_version("99.0");
     assert_eq!(unsupported.version, "0.1");
     assert_eq!(unsupported.requested_version.as_deref(), Some("99.0"));
     assert_eq!(
         unsupported.supported_versions.as_deref(),
-        Some(&["0.1".to_owned()][..])
+        Some(&["0.1".to_owned(), "0.2".to_owned()][..])
+    );
+    assert_eq!(
+        unsupported.message,
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2."
     );
     let malformed = ContractError::version_format("99");
     assert_eq!(malformed.version, "0.1");
     assert_eq!(malformed.requested_version.as_deref(), Some("99"));
     assert_eq!(malformed.rule.as_deref(), Some("version-format"));
+}
+
+#[test]
+fn vocabulary_the_0_2_rules_and_limits_are_documented_and_constructible() {
+    // `decimal-text` and `item-form` are rules of `invalid-field`; the three new
+    // limits are `limit-exceeded`, with the values the summary's table gives.
+    let decimal_text = ContractError::decimal_text("points[3].frame");
+    assert_eq!(decimal_text.code, ErrorCode::InvalidField);
+    assert_eq!(decimal_text.field.as_deref(), Some("points[3].frame"));
+    assert_eq!(decimal_text.rule.as_deref(), Some("decimal-text"));
+    let item_form = ContractError::item_form("points[3]");
+    assert_eq!(item_form.rule.as_deref(), Some("item-form"));
+    let text = summary();
+    for needle in [
+        "| `points-per-request` | 10,000 |",
+        "| `bar-number` | 1,010,000 |",
+        "| `sample-rates-per-request` | 8 |",
+    ] {
+        assert!(text.contains(needle), "the limits table lacks {needle:?}");
+    }
+    for (error, name, value) in [
+        (
+            ContractError::points_per_request(),
+            "points-per-request",
+            "10000",
+        ),
+        (
+            ContractError::bar_number_limit("points[0].bar"),
+            "bar-number",
+            "1010000",
+        ),
+        (
+            ContractError::sample_rates_per_request(),
+            "sample-rates-per-request",
+            "8",
+        ),
+    ] {
+        assert_eq!(error.code, ErrorCode::LimitExceeded, "{name}");
+        let limit = error.limit.as_ref().expect("a limit");
+        assert_eq!((limit.name.as_str(), limit.value.as_str()), (name, value));
+    }
+    assert_eq!(limits::POINTS_PER_REQUEST.to_string(), "10000");
+    assert_eq!(limits::BAR_NUMBER.to_string(), "1010000");
+    assert_eq!(limits::SAMPLE_RATES_PER_REQUEST.to_string(), "8");
+    // The field paths of an item use the same label function as the others.
+    for (path, message) in [
+        (
+            "points[0].bar",
+            "Points[0] bar must be a whole number of 1 or more.",
+        ),
+        (
+            "points[12].fraction.denominator",
+            "Points[12] fraction denominator must be a whole number of 1 or more.",
+        ),
+        (
+            "sampleRates[2]",
+            "Sample rates[2] must be a whole number of 1 or more.",
+        ),
+    ] {
+        assert_eq!(ContractError::positive_whole_number(path).message, message);
+    }
 }
 
 #[test]
@@ -268,6 +333,8 @@ fn vocabulary_every_documented_rule_can_be_produced_and_no_other_exists() {
     add(ContractError::allowed_value("tempo.note"));
     add(ContractError::allowed_range("meter.numerator"));
     add(ContractError::grouping_sum(4));
+    add(ContractError::decimal_text("points[0].fraction.numerator"));
+    add(ContractError::item_form("points[0]"));
     add(ContractError::unrepresentable_value());
     add(ContractError::not_yet_supported());
     add(ContractError::engine_failure());

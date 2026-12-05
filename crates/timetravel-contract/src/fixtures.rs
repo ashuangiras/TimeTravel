@@ -1,18 +1,23 @@
 //! **Internal**: not part of the consumer API; it may change without notice.
 //!
-//! The fixture formats of contract section C4: grid fixtures (`RecordedExample`)
-//! and raw-input cases (`RawInputCase`).
+//! The fixture formats of contract section C4: grid fixtures (`RecordedExample`),
+//! raw-input cases (`RawInputCase`) and, from contract 0.2, operation examples
+//! (`RecordedExample` for `grid`, `resolve` and `reexpress`) and inverse cases
+//! (`InverseCase`).
 //!
 //! U1 records its own fixtures in these formats and U2 reuses them. The shapes
 //! are strict, as the schema says (`additionalProperties: false`). A grid
-//! fixture keeps its request exactly as written, so a check can send it
-//! unchanged; its expected outcome is typed.
+//! fixture and an operation example keep their request exactly as written, so a
+//! check can send it unchanged; the expected outcome is typed.
 
 use serde::Deserialize;
 use serde_json::value::RawValue;
 
+use crate::encode::string_literal;
 use crate::error::ContractError;
-use crate::result::Outcome;
+use crate::number::WholeNumber;
+use crate::request::{ExactText, Meter, Tempo};
+use crate::result::{AnswerOutcome, Fraction, FramePosition, MusicalCoordinate, Outcome};
 
 /// Why a fixture file could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,6 +34,114 @@ pub struct GridFixture {
     pub request: String,
     /// The expected result or error.
     pub expected: Outcome,
+}
+
+/// An operation example (contract 0.2): one request of any operation and its
+/// expected result or error. The same shape as a [`GridFixture`], with the
+/// expected outcome of any operation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OperationExample {
+    /// The stable, unique example name.
+    pub name: String,
+    /// What the example shows.
+    pub description: String,
+    /// The request document exactly as it would be sent.
+    pub request: String,
+    /// The expected result or error.
+    pub expected: AnswerOutcome,
+}
+
+/// The timeline of an inverse case: the four fields every operation shares.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InverseTimeline {
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+}
+
+/// One coordinate and the time it names, on the case's timeline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InversePair {
+    /// The coordinate, with its fraction in lowest terms.
+    pub coordinate: MusicalCoordinate,
+    /// The exact time of the coordinate.
+    pub time: FramePosition,
+    /// The exact elapsed seconds of the time.
+    pub elapsed_seconds: Fraction,
+}
+
+/// An inverse case (contract 0.2): coordinate and time pairs on one timeline.
+/// `resolve` is checked against them from 0.2 (each coordinate resolves to its
+/// time and seconds), and the operation that locates a time, planned for 0.3,
+/// must reproduce them unchanged in the other direction.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InverseCase {
+    /// The stable, unique case name.
+    pub name: String,
+    /// What the case shows.
+    pub description: String,
+    /// The timeline all the pairs belong to.
+    pub timeline: InverseTimeline,
+    /// The pairs, at least one.
+    pub pairs: Vec<InversePair>,
+}
+
+impl InverseCase {
+    /// The 0.2 `resolve` request document (compact JSON, with `"version":"0.2"`
+    /// and `"operation":"resolve"`, the four timeline fields, no `divisions` and
+    /// no `frameRounding`) whose `points` are the coordinates of the pairs at
+    /// `pair_indexes`, in that order. An index past the last pair is ignored.
+    #[must_use]
+    pub fn resolve_request_text(&self, pair_indexes: &[usize]) -> String {
+        let points = pair_indexes
+            .iter()
+            .filter_map(|index| self.pairs.get(*index))
+            .map(|pair| {
+                let coordinate = &pair.coordinate;
+                format!(
+                    r#"{{"bar":{},"span":{},"fraction":{{"numerator":{},"denominator":{}}}}}"#,
+                    coordinate.bar,
+                    coordinate.span,
+                    string_literal(&coordinate.fraction.numerator),
+                    string_literal(&coordinate.fraction.denominator),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(",");
+        let timeline = &self.timeline;
+        let dotted = if timeline.tempo.dotted {
+            r#","dotted":true"#
+        } else {
+            ""
+        };
+        let grouping = timeline
+            .beat_grouping
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            concat!(
+                r#"{{"version":"0.2","operation":"resolve","#,
+                r#""tempo":{{"value":{value},"note":{note}{dotted}}},"#,
+                r#""meter":{{"numerator":{numerator},"denominator":{denominator}}},"#,
+                r#""beatGrouping":[{grouping}],"sampleRate":{rate},"points":[{points}]}}"#
+            ),
+            value = string_literal(&timeline.tempo.value),
+            note = string_literal(&timeline.tempo.note),
+            dotted = dotted,
+            numerator = timeline.meter.numerator,
+            denominator = timeline.meter.denominator,
+            grouping = grouping,
+            rate = timeline.sample_rate,
+            points = points,
+        )
+    }
 }
 
 /// Raw input exactly as it arrives at the command line or the bridge.
@@ -152,5 +265,229 @@ pub fn parse_raw_input_case(text: &str) -> Result<RawInputCase, FixtureError> {
         description: wire.description,
         input,
         expected,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OperationExampleWire {
+    name: String,
+    description: String,
+    request: Box<RawValue>,
+    expected: AnswerOutcome,
+}
+
+/// Reads an operation example file (contract 0.2).
+///
+/// # Errors
+/// A [`FixtureError`] when the text is not an operation example of the C4
+/// shape: an unknown or missing property, a request that is not a JSON object,
+/// or an expected outcome that is not a result of one of the three operations
+/// or an error.
+pub fn parse_operation_example(text: &str) -> Result<OperationExample, FixtureError> {
+    let wire: OperationExampleWire =
+        serde_json::from_str(text).map_err(|error| fail(error.to_string()))?;
+    let request = wire.request.get();
+    if !request.starts_with('{') {
+        return Err(fail("an example's request must be a JSON object"));
+    }
+    Ok(OperationExample {
+        name: wire.name,
+        description: wire.description,
+        request: request.to_owned(),
+        expected: wire.expected,
+    })
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FractionWire {
+    numerator: String,
+    denominator: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TempoWire {
+    value: String,
+    note: String,
+    #[serde(default)]
+    dotted: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MeterWire {
+    numerator: u64,
+    denominator: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimelineWire {
+    tempo: TempoWire,
+    meter: MeterWire,
+    #[serde(rename = "beatGrouping")]
+    beat_grouping: Vec<u64>,
+    #[serde(rename = "sampleRate")]
+    sample_rate: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CoordinateWire {
+    bar: u64,
+    span: u64,
+    fraction: FractionWire,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TimeWire {
+    frame: String,
+    remainder: FractionWire,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PairWire {
+    coordinate: CoordinateWire,
+    time: TimeWire,
+    #[serde(rename = "elapsedSeconds")]
+    elapsed_seconds: FractionWire,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InverseCaseWire {
+    name: String,
+    description: String,
+    timeline: TimelineWire,
+    pairs: Vec<PairWire>,
+}
+
+/// An exact integer of a pair: canonical decimal text of at most `2^127 - 1`,
+/// read as a number.
+fn exact_value(text: &str, what: &str) -> Result<u128, FixtureError> {
+    let exact = ExactText::parse(text)
+        .filter(|exact| !exact.exceeds_bound())
+        .ok_or_else(|| {
+            fail(format!(
+                "{what} must be canonical decimal text up to 2^127 - 1"
+            ))
+        })?;
+    exact
+        .as_str()
+        .parse()
+        .map_err(|_| fail(format!("{what} is not a number")))
+}
+
+fn greatest_common_divisor(mut left: u128, mut right: u128) -> u128 {
+    while right != 0 {
+        (left, right) = (right, left % right);
+    }
+    left
+}
+
+/// A fraction of a pair: canonical, with a positive denominator and in lowest
+/// terms (`0/1` for zero); with `below_one`, also below 1.
+fn exact_fraction(
+    wire: FractionWire,
+    what: &str,
+    below_one: bool,
+) -> Result<Fraction, FixtureError> {
+    let numerator = exact_value(&wire.numerator, &format!("{what} numerator"))?;
+    let denominator = exact_value(&wire.denominator, &format!("{what} denominator"))?;
+    if denominator == 0 {
+        return Err(fail(format!("{what} has a zero denominator")));
+    }
+    if greatest_common_divisor(numerator, denominator) != 1 {
+        return Err(fail(format!("{what} is not in lowest terms")));
+    }
+    if below_one && numerator >= denominator {
+        return Err(fail(format!("{what} must be below 1")));
+    }
+    Ok(Fraction {
+        numerator: wire.numerator,
+        denominator: wire.denominator,
+    })
+}
+
+fn inverse_pair(wire: PairWire, index: usize) -> Result<InversePair, FixtureError> {
+    let label = format!("pair {index}");
+    if wire.coordinate.bar == 0 || wire.coordinate.span == 0 {
+        return Err(fail(format!("{label}: a bar and a span count from 1")));
+    }
+    exact_value(&wire.time.frame, &format!("{label} time frame"))?;
+    Ok(InversePair {
+        coordinate: MusicalCoordinate {
+            bar: wire.coordinate.bar,
+            span: wire.coordinate.span,
+            fraction: exact_fraction(
+                wire.coordinate.fraction,
+                &format!("{label} coordinate fraction"),
+                true,
+            )?,
+        },
+        time: FramePosition {
+            frame: wire.time.frame,
+            remainder: exact_fraction(
+                wire.time.remainder,
+                &format!("{label} time remainder"),
+                true,
+            )?,
+        },
+        elapsed_seconds: exact_fraction(
+            wire.elapsed_seconds,
+            &format!("{label} elapsed seconds"),
+            false,
+        )?,
+    })
+}
+
+/// Reads an inverse case file (contract 0.2). The shape is strict, and the
+/// parser checks what the format promises: every coordinate fraction and time
+/// remainder is below 1, every fraction is canonical and in lowest terms with a
+/// positive denominator, every frame is canonical decimal text, and a bar and a
+/// span count from 1.
+///
+/// # Errors
+/// A [`FixtureError`] when the text is not an inverse case of the C4 shape, or
+/// has no pairs.
+pub fn parse_inverse_case(text: &str) -> Result<InverseCase, FixtureError> {
+    let wire: InverseCaseWire =
+        serde_json::from_str(text).map_err(|error| fail(error.to_string()))?;
+    if wire.pairs.is_empty() {
+        return Err(fail("an inverse case needs at least one pair"));
+    }
+    let timeline = InverseTimeline {
+        tempo: Tempo {
+            value: wire.timeline.tempo.value,
+            note: wire.timeline.tempo.note,
+            dotted: wire.timeline.tempo.dotted,
+        },
+        meter: Meter {
+            numerator: WholeNumber::from(wire.timeline.meter.numerator),
+            denominator: WholeNumber::from(wire.timeline.meter.denominator),
+        },
+        beat_grouping: wire
+            .timeline
+            .beat_grouping
+            .into_iter()
+            .map(WholeNumber::from)
+            .collect(),
+        sample_rate: WholeNumber::from(wire.timeline.sample_rate),
+    };
+    let pairs = wire
+        .pairs
+        .into_iter()
+        .enumerate()
+        .map(|(index, pair)| inverse_pair(pair, index))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(InverseCase {
+        name: wire.name,
+        description: wire.description,
+        timeline,
+        pairs,
     })
 }

@@ -1,0 +1,7 @@
+{
+  "name": "reexpress-no-rates",
+  "description": "An empty sampleRates list.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"reexpress\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"frame\":\"0\"}],\"sampleRates\":[]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "sampleRates", "rule": "allowed-range",
+                "message": "Sample rates must list at least one rate." }
+}

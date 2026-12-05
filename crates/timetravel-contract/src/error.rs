@@ -7,6 +7,8 @@
 use serde::{Deserialize, Serialize};
 use std::ops::Deref;
 
+use crate::version::ContractVersion;
+
 /// The stable error codes.
 ///
 /// Match on the variant; [`ErrorCode::as_str`] gives the code as written on the
@@ -26,7 +28,8 @@ pub enum ErrorCode {
     /// It names the `field` and the `rule`: `required`, `wrong-type`,
     /// `unknown-field`, `whole-number`, `version-format`,
     /// `positive-whole-number`, `tempo-text`, `greater-than-zero`,
-    /// `allowed-value`, `allowed-range` or `grouping-sum`.
+    /// `allowed-value`, `allowed-range` or `grouping-sum`, and from contract
+    /// 0.2 also `decimal-text` and `item-form`.
     InvalidField,
     /// The version is well formed but not supported.
     ///
@@ -39,8 +42,11 @@ pub enum ErrorCode {
     LimitExceeded,
     /// A required exact result is beyond `2^127 - 1`.
     ///
-    /// Rule `exact-value-bound`, limit `exact-integer-magnitude`. No request
-    /// within the documented limits reaches it.
+    /// Rule `exact-value-bound`, limit `exact-integer-magnitude`. No grid
+    /// request within the documented limits reaches it. From contract 0.2 a
+    /// `resolve` or `reexpress` request can, and then `field` names the request
+    /// component (`points[0].fraction.denominator`) or the point whose output
+    /// needs the value (`points[1]`).
     UnrepresentableValue,
     /// The request passed the decoder but is outside the first slice.
     ///
@@ -79,8 +85,10 @@ impl ErrorCode {
 /// The names are those of [`crate::limits`]: `request-bytes`,
 /// `json-nesting-depth`, `tempo-whole-digits`, `tempo-decimal-digits`,
 /// `sample-rate`, `start-bar`, `bar-count`, `division`,
-/// `divisions-per-request` and `positions` (all `limit-exceeded`), and
-/// `exact-integer-magnitude` (`unrepresentable-value`).
+/// `divisions-per-request` and `positions` (all `limit-exceeded`), from
+/// contract 0.2 also `points-per-request`, `bar-number` and
+/// `sample-rates-per-request`, and `exact-integer-magnitude`
+/// (`unrepresentable-value`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
     /// The public limit name, for example `tempo-whole-digits`.
@@ -94,11 +102,13 @@ pub struct Limit {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorBody {
-    /// The contract version of the error document. This build writes `"0.1"`
-    /// ([`CURRENT_VERSION`](crate::CURRENT_VERSION)) on every error, whatever
-    /// version the request named. The version the request named is in
-    /// `requested_version`, which appears only on the `version-format` and
-    /// `unsupported-version` errors.
+    /// The contract version of the error document. A request's own version
+    /// once the decoder has identified it as a supported one (an error found
+    /// after that point, from contract 0.2, D2). Before that, and for every
+    /// error built outside a decoded request, `"0.1"`
+    /// ([`CURRENT_VERSION`](crate::CURRENT_VERSION)). The version the request
+    /// named is in `requested_version`, which appears only on the
+    /// `version-format` and `unsupported-version` errors.
     pub version: String,
     /// The version the request named. It appears only on the `version-format`
     /// (`invalid-field`) and `unsupported-version` errors; every other error
@@ -178,5 +188,24 @@ impl Deref for ContractError {
 impl From<ErrorBody> for ContractError {
     fn from(body: ErrorBody) -> Self {
         Self(Box::new(body))
+    }
+}
+
+impl ContractError {
+    /// The same error with the envelope `version` set to the request's version,
+    /// which is how an error found after the decoder identified a supported
+    /// version carries it (contract 0.2, D2). Nothing else changes. An error
+    /// found before that, and every error built outside a decoded request,
+    /// keeps [`CURRENT_VERSION`](crate::CURRENT_VERSION) (`0.1`).
+    #[must_use]
+    pub fn at_version(mut self, version: &ContractVersion) -> Self {
+        self.0.version = version.as_str().to_owned();
+        self
+    }
+
+    /// The same error with `field` set to `path`.
+    pub(crate) fn at_field(mut self, path: &str) -> Self {
+        self.0.field = Some(path.to_owned());
+        self
     }
 }

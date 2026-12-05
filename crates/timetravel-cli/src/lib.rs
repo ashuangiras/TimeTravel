@@ -4,6 +4,9 @@
 //! the engine call as parameters, so every failure path can be tested through
 //! injected streams and an injected (even panicking) engine call, with no test
 //! switch in the shipped program. `main` builds the real streams and calls it.
+//! The engine call may return any result that converts to a contract `Answer`
+//! (a grid result, or the answer of any operation of contract 0.2), and the
+//! runner writes it as one line with `encode_answer`.
 
 mod runner;
 

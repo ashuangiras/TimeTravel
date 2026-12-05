@@ -1,0 +1,15 @@
+{
+  "name": "resolve-128-bpm-between-frames",
+  "description": "128 BPM at 44.1 kHz: a tick between frames, the bar line on a half frame, and a point no division reaches.",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"points":[{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":1,"span":3,"fraction":{"numerator":"2","denominator":"3"}}],"divisions":[5],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4134","remainder":{"numerator":"3","denominator":"8"}},"elapsedSeconds":{"numerator":"3","denominator":"32"},"frames":["4134","4135"],"nearestFrame":"4134","divisions":[5]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"nearestFrame":"82688","divisions":[5]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"55125","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"5","denominator":"4"},"frames":["55125"],"nearestFrame":"55125","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

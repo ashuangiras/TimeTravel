@@ -32,14 +32,19 @@ const RAW_CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/raw
 
 /// The documented entries no request reaches, with the reason (BR4.1). They are
 /// removed from the documented side by name.
+///
+/// `exact-value-bound` is no longer here: from 0.2 a `resolve` request reaches
+/// it on the wire (`resolve-output-beyond-bound`). `exact-integer-magnitude`
+/// stays, because it is the limit reported under `unrepresentable-value`, never
+/// under `limit-exceeded`.
 const NOT_REACHABLE_BY_A_REQUEST: [(&str, &str); 6] = [
     (
-        "exact-value-bound",
-        "no wire request reaches 2^127 - 1; tested in the exact-value layer",
+        "exact-integer-magnitude",
+        "the limit named inside unrepresentable-value (rule exact-value-bound); it is reported there, never as a limit-exceeded case",
     ),
     (
-        "exact-integer-magnitude",
-        "the limit behind exact-value-bound; tested in the exact-value layer",
+        "points-per-request",
+        "reached only by a 10,001-point request that is generated and never stored (it is 660,241 bytes); tested through the engine's api.rs limits test and on all three surfaces in agreement.rs",
     ),
     (
         "first-slice-subset",
@@ -230,20 +235,25 @@ fn error_matrix_every_reachable_rule_and_limit_has_a_case_and_every_case_is_docu
 fn error_matrix_the_table_readers_find_the_whole_tables() {
     // A reader that found nothing would make the completeness check vacuous.
     let rules = documented_rules();
-    assert_eq!(rules.len(), 21, "{rules:?}");
+    assert_eq!(rules.len(), 23, "{rules:?}");
     let limits = documented_limits();
-    assert_eq!(limits.len(), 11, "{limits:?}");
+    assert_eq!(limits.len(), 14, "{limits:?}");
 
     let reachable = documented();
-    // 21 rules and 11 limits, less 6 no request reaches, plus unsupported-version.
-    assert_eq!(reachable.len(), 21 + 11 - 6 + 1, "{reachable:?}");
+    // 23 rules and 14 limits, less 6 no request reaches, plus unsupported-version.
+    assert_eq!(reachable.len(), 23 + 14 - 6 + 1, "{reachable:?}");
     for (code, name) in [
         ("malformed-request", "empty-input"),
         ("malformed-request", "duplicate-key"),
         ("invalid-field", "required"),
         ("invalid-field", "grouping-sum"),
+        ("invalid-field", "decimal-text"),
+        ("invalid-field", "item-form"),
         ("limit-exceeded", "request-bytes"),
         ("limit-exceeded", "positions"),
+        ("limit-exceeded", "bar-number"),
+        ("limit-exceeded", "sample-rates-per-request"),
+        ("unrepresentable-value", "exact-value-bound"),
         ("unsupported-version", ""),
     ] {
         assert!(

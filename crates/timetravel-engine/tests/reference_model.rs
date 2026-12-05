@@ -178,15 +178,15 @@ mod model {
         if dotted { value * ratio(3, 2) } else { value }
     }
 
-    struct Timeline {
-        bar_length: BigRational,
+    pub struct Timeline {
+        pub bar_length: BigRational,
         /// Length of each span, in frames.
-        lengths: Vec<BigRational>,
+        pub lengths: Vec<BigRational>,
         /// Start of each span within the bar.
-        starts: Vec<BigRational>,
+        pub starts: Vec<BigRational>,
     }
 
-    fn timeline(request: &RefRequest) -> Timeline {
+    pub fn timeline(request: &RefRequest) -> Timeline {
         let tempo = tempo_value(&request.tempo_text);
         let counted = counted_note_value(&request.note, request.dotted);
         let frames_a_minute = ratio(60, 1) * ratio(request.sample_rate, 1);
@@ -1185,7 +1185,7 @@ mod recorded {
     /// A JSON string literal. The names and descriptions are plain printable
     /// text, so only the quote and the backslash are escaped; anything else is a
     /// mistake in the example and stops the writer.
-    fn json_string(text: &str) -> String {
+    pub fn json_string(text: &str) -> String {
         let mut written = String::with_capacity(text.len() + 2);
         written.push('"');
         for character in text.chars() {
@@ -1306,9 +1306,17 @@ mod recorded {
     /// way every time (a fixed layout, a trailing newline, no timestamp). The
     /// result is the independent model's answer to the example's request.
     pub fn render(example: &Example) -> String {
-        let result = solve(&example.request).unwrap_or_else(|refusal| {
+        render_as(example, "0.1", &example.request.to_json())
+    }
+
+    /// The same file for a request sent under another contract version: the
+    /// request text is the one given and the result carries that version (a 0.2
+    /// grid request is a 0.1 request with the new version string).
+    pub fn render_as(example: &Example, version: &str, request_text: &str) -> String {
+        let mut result = solve(&example.request).unwrap_or_else(|refusal| {
             panic!("{}: the model refused it: {refusal:?}", example.name)
         });
+        result.version = version.to_owned();
         let bars: Vec<String> = result.bars.iter().map(bar).collect();
         let positions: Vec<String> = result.positions.iter().map(position).collect();
         let spans: Vec<String> = result.unavailable_spans.iter().map(unavailable).collect();
@@ -1316,7 +1324,7 @@ mod recorded {
             "{{\n  \"name\": {},\n  \"description\": {},\n  \"request\": {},\n  \"expected\": {{\n    \"kind\": \"grid-result\",\n    \"version\": {},\n    \"range\": {},\n{}{}{}  }}\n}}\n",
             json_string(example.name),
             json_string(example.description),
-            example.request.to_json(),
+            request_text,
             json_string(&result.version),
             range(&result.range),
             list("bars", &bars, false),
@@ -1332,7 +1340,7 @@ mod recorded {
             )
         });
         assert_eq!(read.name, example.name);
-        assert_eq!(read.request, example.request.to_json());
+        assert_eq!(read.request, request_text);
         assert!(
             read.expected == Outcome::GridResult(result),
             "{}: the writer's text does not hold the model's result",
@@ -2361,5 +2369,922 @@ fn regenerate_recorded_examples() {
         assert!(!U1_RECORDS.contains(&name), "{name} is a frozen U1 file");
         let path = grid_directory().join(format!("{name}.json"));
         fs::write(&path, text).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    }
+}
+
+// ===========================================================================
+// The 0.2 operations: the model of `resolve` and `reexpress`, and the files
+// it writes (contract 0.2, plan step 2)
+// ===========================================================================
+
+mod operations {
+    //! `resolve`, `reexpress` and the shared inverse pairs, computed the slow
+    //! and obvious way with `BigRational`, from the contract text alone. No
+    //! engine code is called (none exists for these operations yet), and no
+    //! result of the grid engine is read.
+    //!
+    //! * `resolve`: the time of (bar, span, fraction) in frames is
+    //!   `(bar - 1) x barLength + spanStart + fraction x spanLength`; the
+    //!   seconds are the time over the sample rate; a requested division `d`
+    //!   is a member when `d` is available in the span (`d <= spanLength`) and
+    //!   `fraction x d` is a whole number.
+    //! * `reexpress`: the seconds are the time over the source rate, and the
+    //!   time at another rate is the seconds times that rate.
+    //! * the inverse (the coordinate of a time): `bar = floor(t / barLength) +
+    //!   1`, the span is the one whose `[start, end)` holds the offset in the
+    //!   bar (a boundary belongs to the later span), and the fraction is
+    //!   `(offset - start) / spanLength`.
+    //!
+    //! The files are written by hand-made layout functions, in the contract's
+    //! field order, as the grid files are; the 19 error documents of
+    //! `fixtures/raw/` are written by hand and are not here.
+
+    use std::collections::BTreeSet;
+
+    use num_rational::BigRational;
+
+    use super::cases;
+    use super::model::{RefRequest, Timeline, ratio, timeline};
+    use super::recorded::{self, json_string};
+
+    /// The command that writes the operation files.
+    pub const COMMAND: &str = "cargo test -p timetravel-engine --test reference_model -- --ignored --exact regenerate_operation_examples";
+
+    /// The largest a stored file may be, in bytes.
+    pub const SIZE_LIMIT: usize = 60_000;
+
+    // -- values -----------------------------------------------------------------
+
+    pub fn rat(numerator: i128, denominator: i128) -> BigRational {
+        BigRational::new(numerator.into(), denominator.into())
+    }
+
+    /// A coordinate as it is written in a request: the fraction's text is kept
+    /// as sent (it may not be in lowest terms).
+    #[derive(Debug, Clone, Copy)]
+    pub struct Coordinate {
+        pub bar: u64,
+        pub span: u64,
+        pub numerator: i128,
+        pub denominator: i128,
+    }
+
+    const fn at(bar: u64, span: u64, numerator: i128, denominator: i128) -> Coordinate {
+        Coordinate {
+            bar,
+            span,
+            numerator,
+            denominator,
+        }
+    }
+
+    /// A `reexpress` input: a coordinate or a frame position.
+    #[derive(Debug, Clone, Copy)]
+    pub enum Input {
+        Coordinate(Coordinate),
+        Frame {
+            frame: i128,
+            remainder: Option<(i128, i128)>,
+        },
+    }
+
+    /// The coordinate of a time.
+    pub struct Located {
+        pub bar: u64,
+        pub span: u64,
+        pub fraction: BigRational,
+    }
+
+    // -- the mathematics ----------------------------------------------------------
+
+    /// The time, in frames, of a bar, a span (from 1) and a fraction of it.
+    pub fn time_at(
+        timeline: &Timeline,
+        bar: u64,
+        span: u64,
+        fraction: &BigRational,
+    ) -> BigRational {
+        let index = usize::try_from(span - 1).expect("a small span");
+        ratio(bar - 1, 1) * &timeline.bar_length
+            + &timeline.starts[index]
+            + fraction * &timeline.lengths[index]
+    }
+
+    fn time_of(timeline: &Timeline, coordinate: &Coordinate) -> BigRational {
+        time_at(
+            timeline,
+            coordinate.bar,
+            coordinate.span,
+            &rat(coordinate.numerator, coordinate.denominator),
+        )
+    }
+
+    /// The coordinate of a time in frames.
+    pub fn coordinate_of(timeline: &Timeline, time: &BigRational) -> Located {
+        let bars = (time / &timeline.bar_length).floor();
+        let offset = time - &bars * &timeline.bar_length;
+        let bars_before: u64 = bars
+            .to_integer()
+            .to_string()
+            .parse()
+            .expect("a count of bars");
+        let bar = bars_before + 1;
+        // The last span that starts at or before the offset: a boundary belongs
+        // to the later span.
+        let (index, start) = timeline
+            .starts
+            .iter()
+            .enumerate()
+            .rfind(|(_, start)| **start <= offset)
+            .expect("the first span starts at 0");
+        Located {
+            bar,
+            span: u64::try_from(index + 1).expect("a small span"),
+            fraction: (offset - start) / &timeline.lengths[index],
+        }
+    }
+
+    /// The pair's two directions are exact inverses: the coordinate gives the
+    /// time, the time gives the coordinate back, and that gives the time back.
+    /// Returns the time.
+    fn assert_inverse(label: &str, timeline: &Timeline, coordinate: &Coordinate) -> BigRational {
+        let fraction = rat(coordinate.numerator, coordinate.denominator);
+        assert!(
+            fraction.numer().to_string() == coordinate.numerator.to_string()
+                && fraction.denom().to_string() == coordinate.denominator.to_string(),
+            "{label}: the pair's fraction is not in lowest terms"
+        );
+        assert!(
+            fraction >= ratio(0, 1) && fraction < ratio(1, 1),
+            "{label}: the fraction is not in [0, 1)"
+        );
+        let time = time_of(timeline, coordinate);
+        let located = coordinate_of(timeline, &time);
+        assert_eq!(
+            (located.bar, located.span),
+            (coordinate.bar, coordinate.span),
+            "{label}: the time {time} does not locate to the coordinate's bar and span"
+        );
+        assert_eq!(
+            located.fraction, fraction,
+            "{label}: the time {time} does not locate to the coordinate's fraction"
+        );
+        assert_eq!(
+            time_at(timeline, located.bar, located.span, &located.fraction),
+            time,
+            "{label}: the located coordinate does not give the time back"
+        );
+        time
+    }
+
+    // -- the texts of a request -------------------------------------------------------
+
+    fn numbers(values: &[u64]) -> String {
+        let texts: Vec<String> = values.iter().map(u64::to_string).collect();
+        format!("[{}]", texts.join(","))
+    }
+
+    fn input_fraction(numerator: i128, denominator: i128) -> String {
+        format!("{{\"numerator\":\"{numerator}\",\"denominator\":\"{denominator}\"}}")
+    }
+
+    fn coordinate_text(coordinate: &Coordinate) -> String {
+        format!(
+            "{{\"bar\":{},\"span\":{},\"fraction\":{}}}",
+            coordinate.bar,
+            coordinate.span,
+            input_fraction(coordinate.numerator, coordinate.denominator)
+        )
+    }
+
+    fn timeline_fields(request: &RefRequest) -> String {
+        let dotted = if request.dotted {
+            ",\"dotted\":true"
+        } else {
+            ""
+        };
+        format!(
+            "\"tempo\":{{\"value\":\"{}\",\"note\":\"{}\"{dotted}}},\"meter\":{{\"numerator\":{},\"denominator\":{}}},\"beatGrouping\":{},\"sampleRate\":{}",
+            request.tempo_text,
+            request.note,
+            request.numerator,
+            request.denominator,
+            numbers(&request.grouping),
+            request.sample_rate
+        )
+    }
+
+    fn rounding(request: &RefRequest) -> &'static str {
+        if request.nearest {
+            ",\"frameRounding\":\"nearest\""
+        } else {
+            ""
+        }
+    }
+
+    /// The `resolve` request, compact, in the contract's field order.
+    fn resolve_request(
+        request: &RefRequest,
+        points: &[Coordinate],
+        divisions: Option<&[u64]>,
+    ) -> String {
+        let points: Vec<String> = points.iter().map(coordinate_text).collect();
+        let divisions = divisions.map_or_else(String::new, |list| {
+            format!(",\"divisions\":{}", numbers(list))
+        });
+        format!(
+            "{{\"version\":\"0.2\",\"operation\":\"resolve\",{},\"points\":[{}]{divisions}{}}}",
+            timeline_fields(request),
+            points.join(","),
+            rounding(request)
+        )
+    }
+
+    fn input_text(input: &Input) -> String {
+        match input {
+            Input::Coordinate(coordinate) => {
+                format!("{{\"coordinate\":{}}}", coordinate_text(coordinate))
+            }
+            Input::Frame {
+                frame,
+                remainder: None,
+            } => format!("{{\"frame\":\"{frame}\"}}"),
+            Input::Frame {
+                frame,
+                remainder: Some((numerator, denominator)),
+            } => format!(
+                "{{\"frame\":\"{frame}\",\"remainder\":{}}}",
+                input_fraction(*numerator, *denominator)
+            ),
+        }
+    }
+
+    /// The `reexpress` request, compact, in the contract's field order.
+    fn reexpress_request(request: &RefRequest, inputs: &[Input], rates: &[u64]) -> String {
+        let inputs: Vec<String> = inputs.iter().map(input_text).collect();
+        format!(
+            "{{\"version\":\"0.2\",\"operation\":\"reexpress\",{},\"points\":[{}],\"sampleRates\":{}{}}}",
+            timeline_fields(request),
+            inputs.join(","),
+            numbers(rates),
+            rounding(request)
+        )
+    }
+
+    // -- the texts of a result --------------------------------------------------------
+
+    fn fraction_text(value: &BigRational) -> String {
+        format!(
+            "{{\"numerator\":\"{}\",\"denominator\":\"{}\"}}",
+            value.numer(),
+            value.denom()
+        )
+    }
+
+    /// `{"frame":"...","remainder":{...}}` for a time in frames.
+    fn position_text(time: &BigRational) -> String {
+        let floor = time.floor();
+        format!(
+            "{{\"frame\":\"{}\",\"remainder\":{}}}",
+            floor.to_integer(),
+            fraction_text(&(time - &floor))
+        )
+    }
+
+    /// The whole frames a time sits between: one when it is on a frame, else
+    /// the frame before and the frame after.
+    fn frames_text(time: &BigRational) -> String {
+        let floor = time.floor();
+        if *time == floor {
+            return format!("[\"{}\"]", floor.to_integer());
+        }
+        format!(
+            "[\"{}\",\"{}\"]",
+            floor.to_integer(),
+            (&floor + ratio(1, 1)).to_integer()
+        )
+    }
+
+    /// `,"nearestFrame":"..."` when asked: an exact half goes to the later frame.
+    fn nearest_text(request: &RefRequest, time: &BigRational) -> String {
+        if request.nearest {
+            format!(
+                ",\"nearestFrame\":\"{}\"",
+                (time + ratio(1, 2)).floor().to_integer()
+            )
+        } else {
+            String::new()
+        }
+    }
+
+    fn resolved_point(
+        request: &RefRequest,
+        timeline: &Timeline,
+        coordinate: &Coordinate,
+        divisions: &BTreeSet<u64>,
+    ) -> String {
+        let fraction = rat(coordinate.numerator, coordinate.denominator);
+        let time = time_of(timeline, coordinate);
+        let length = &timeline.lengths[usize::try_from(coordinate.span - 1).expect("small")];
+        let members: Vec<u64> = divisions
+            .iter()
+            .copied()
+            .filter(|&division| ratio(division, 1) <= *length)
+            .filter(|&division| (&fraction * ratio(division, 1)).is_integer())
+            .collect();
+        format!(
+            "{{\"coordinate\":{{\"bar\":{},\"span\":{},\"fraction\":{}}},\"time\":{},\"elapsedSeconds\":{},\"frames\":{}{},\"divisions\":{}}}",
+            coordinate.bar,
+            coordinate.span,
+            fraction_text(&fraction),
+            position_text(&time),
+            fraction_text(&(&time / ratio(request.sample_rate, 1))),
+            frames_text(&time),
+            nearest_text(request, &time),
+            numbers(&members)
+        )
+    }
+
+    /// The grid's list for the same timeline and divisions: per division
+    /// ascending, per span number ascending.
+    fn unavailable_spans(timeline: &Timeline, divisions: &BTreeSet<u64>) -> Vec<String> {
+        let mut spans = Vec::new();
+        for &division in divisions {
+            for (index, length) in timeline.lengths.iter().enumerate() {
+                if ratio(division, 1) > *length {
+                    spans.push(format!(
+                        "{{\"division\":{division},\"span\":{},\"reason\":\"step-shorter-than-one-frame\",\"framesPerStep\":{}}}",
+                        index + 1,
+                        fraction_text(&(length / ratio(division, 1)))
+                    ));
+                }
+            }
+        }
+        spans
+    }
+
+    fn reexpressed_point(
+        request: &RefRequest,
+        timeline: &Timeline,
+        input: &Input,
+        rates: &[u64],
+    ) -> String {
+        let time = match input {
+            Input::Coordinate(coordinate) => time_of(timeline, coordinate),
+            Input::Frame { frame, remainder } => {
+                let remainder = remainder.map_or_else(|| ratio(0, 1), |(n, d)| rat(n, d));
+                rat(*frame, 1) + remainder
+            }
+        };
+        let seconds = &time / ratio(request.sample_rate, 1);
+        let at_rates: Vec<String> = rates
+            .iter()
+            .map(|&rate| {
+                let at_rate = &seconds * ratio(rate, 1);
+                format!(
+                    "{{\"sampleRate\":{rate},\"time\":{},\"frames\":{}{}}}",
+                    position_text(&at_rate),
+                    frames_text(&at_rate),
+                    nearest_text(request, &at_rate)
+                )
+            })
+            .collect();
+        format!(
+            "{{\"elapsedSeconds\":{},\"atRates\":[{}]}}",
+            fraction_text(&seconds),
+            at_rates.join(",")
+        )
+    }
+
+    // -- the layout of a file -----------------------------------------------------------
+
+    /// `    "key": [` with one entry to a line, `]` closing; `[]` when there are none.
+    fn list(key: &str, lines: &[String], last: bool) -> String {
+        let comma = if last { "" } else { "," };
+        if lines.is_empty() {
+            return format!("    \"{key}\": []{comma}\n");
+        }
+        let entries: Vec<String> = lines.iter().map(|line| format!("      {line}")).collect();
+        format!("    \"{key}\": [\n{}\n    ]{comma}\n", entries.join(",\n"))
+    }
+
+    /// A recorded example: the C4 shape, with the request compact on one line.
+    fn example_file(name: &str, description: &str, request: &str, expected: &str) -> String {
+        format!(
+            "{{\n  \"name\": {},\n  \"description\": {},\n  \"request\": {request},\n  \"expected\": {{\n{expected}  }}\n}}\n",
+            json_string(name),
+            json_string(description),
+        )
+    }
+
+    // -- the files -----------------------------------------------------------------------
+
+    /// One file the model writes: the folder under `fixtures/`, the name (also the
+    /// file name) and the text.
+    pub struct Document {
+        pub folder: &'static str,
+        pub name: &'static str,
+        pub text: String,
+    }
+
+    fn timeline_a() -> RefRequest {
+        cases::base()
+    }
+
+    fn timeline_b() -> RefRequest {
+        RefRequest {
+            tempo_text: "128".to_owned(),
+            sample_rate: 44_100,
+            ..cases::base()
+        }
+    }
+
+    fn timeline_c() -> RefRequest {
+        RefRequest {
+            numerator: 7,
+            denominator: 8,
+            grouping: vec![2, 2, 3],
+            ..cases::base()
+        }
+    }
+
+    fn timeline_d() -> RefRequest {
+        RefRequest {
+            tempo_text: "133.3".to_owned(),
+            ..cases::base()
+        }
+    }
+
+    fn timeline_e() -> RefRequest {
+        RefRequest {
+            numerator: 7,
+            denominator: 8,
+            grouping: vec![2, 2, 3],
+            ..timeline_b()
+        }
+    }
+
+    fn timeline_x() -> RefRequest {
+        RefRequest {
+            tempo_text: "0.000001".to_owned(),
+            sample_rate: 1_000_000,
+            ..cases::base()
+        }
+    }
+
+    fn nearest(request: RefRequest) -> RefRequest {
+        RefRequest {
+            nearest: true,
+            ..request
+        }
+    }
+
+    /// One `resolve` file.
+    fn resolve_file(
+        name: &'static str,
+        description: &str,
+        request: &RefRequest,
+        points: &[Coordinate],
+        divisions: Option<&[u64]>,
+    ) -> Document {
+        let timeline = timeline(request);
+        let distinct: BTreeSet<u64> = divisions.unwrap_or_default().iter().copied().collect();
+        let answered: Vec<String> = points
+            .iter()
+            .map(|point| resolved_point(request, &timeline, point, &distinct))
+            .collect();
+        let expected = format!(
+            "    \"kind\": \"resolve-result\",\n    \"version\": \"0.2\",\n{}{}",
+            list("points", &answered, false),
+            list(
+                "unavailableSpans",
+                &unavailable_spans(&timeline, &distinct),
+                true
+            )
+        );
+        Document {
+            folder: "resolve",
+            name,
+            text: example_file(
+                name,
+                description,
+                &resolve_request(request, points, divisions),
+                &expected,
+            ),
+        }
+    }
+
+    /// One `reexpress` file.
+    fn reexpress_file(
+        name: &'static str,
+        description: &str,
+        request: &RefRequest,
+        inputs: &[Input],
+        rates: &[u64],
+    ) -> Document {
+        let timeline = timeline(request);
+        let answered: Vec<String> = inputs
+            .iter()
+            .map(|input| reexpressed_point(request, &timeline, input, rates))
+            .collect();
+        let expected = format!(
+            "    \"kind\": \"reexpress-result\",\n    \"version\": \"0.2\",\n{}",
+            list("points", &answered, true)
+        );
+        Document {
+            folder: "reexpress",
+            name,
+            text: example_file(
+                name,
+                description,
+                &reexpress_request(request, inputs, rates),
+                &expected,
+            ),
+        }
+    }
+
+    /// One grid file under 0.2 (the envelope): the 0.1 result with version 0.2.
+    fn envelope_file(name: &'static str, description: &'static str, named: bool) -> Document {
+        let example = recorded::Example {
+            name,
+            description,
+            request: RefRequest {
+                divisions: vec![5, 6],
+                ..cases::base()
+            },
+        };
+        let version_one = example.request.to_json();
+        let from = "{\"version\":\"0.1\",";
+        assert!(version_one.starts_with(from));
+        let to = if named {
+            "{\"version\":\"0.2\",\"operation\":\"grid\","
+        } else {
+            "{\"version\":\"0.2\","
+        };
+        let request = version_one.replacen(from, to, 1);
+        Document {
+            folder: "envelope",
+            name,
+            text: recorded::render_as(&example, "0.2", &request),
+        }
+    }
+
+    /// One inverse file: a timeline and coordinate, time and seconds triples. The
+    /// writer asserts that each pair is its own inverse.
+    fn inverse_file(
+        name: &'static str,
+        description: &str,
+        request: &RefRequest,
+        coordinates: &[Coordinate],
+    ) -> Document {
+        let timeline = timeline(request);
+        let pairs: Vec<String> = coordinates
+            .iter()
+            .map(|coordinate| {
+                let label = format!("{name}: {coordinate:?}");
+                let time = assert_inverse(&label, &timeline, coordinate);
+                format!(
+                    "{{\"coordinate\":{},\"time\":{},\"elapsedSeconds\":{}}}",
+                    coordinate_text(coordinate),
+                    position_text(&time),
+                    fraction_text(&(&time / ratio(request.sample_rate, 1)))
+                )
+            })
+            .collect();
+        let entries: Vec<String> = pairs.iter().map(|pair| format!("    {pair}")).collect();
+        let text = format!(
+            "{{\n  \"name\": {},\n  \"description\": {},\n  \"timeline\": {{{}}},\n  \"pairs\": [\n{}\n  ]\n}}\n",
+            json_string(name),
+            json_string(description),
+            timeline_fields(request),
+            entries.join(",\n")
+        );
+        Document {
+            folder: "inverse",
+            name,
+            text,
+        }
+    }
+
+    /// All 20 documents, in folder order: 2 envelope, 8 resolve, 4 reexpress and
+    /// 3 inverse files (the 20 inverse pairs are IV1 to IV3 of the draft).
+    #[allow(clippy::too_many_lines)]
+    pub fn documents() -> Vec<Document> {
+        let rates = [44_100, 48_000, 96_000];
+        vec![
+            envelope_file(
+                "grid-0-2-default-operation",
+                "The one-bar {5, 6} request at 0.2 with operation omitted; the 0.1 result with version 0.2.",
+                false,
+            ),
+            envelope_file(
+                "grid-0-2-explicit-operation",
+                "The one-bar {5, 6} request at 0.2 naming the grid operation; the 0.1 result with version 0.2.",
+                true,
+            ),
+            resolve_file(
+                "resolve-one-seventh-matches-grid",
+                "One seventh of a beat: the grid's own position (positions[1] of one-seventh-of-a-beat-and-nearest).",
+                &nearest(timeline_a()),
+                &[at(1, 1, 1, 7)],
+                Some(&[7]),
+            ),
+            resolve_file(
+                "resolve-128-bpm-between-frames",
+                "128 BPM at 44.1 kHz: a tick between frames, the bar line on a half frame, and a point no division reaches.",
+                &nearest(timeline_b()),
+                &[at(1, 1, 1, 5), at(2, 1, 0, 1), at(1, 3, 2, 3)],
+                Some(&[5]),
+            ),
+            resolve_file(
+                "resolve-7-8-keeps-order-and-duplicates",
+                "7/8 grouped 2+2+3: answers in request order, repeats kept.",
+                &timeline_c(),
+                &[at(1, 3, 1, 3), at(1, 1, 1, 2), at(1, 3, 1, 3)],
+                Some(&[3]),
+            ),
+            resolve_file(
+                "resolve-fractional-tempo-far-bar",
+                "133.3 BPM: a point between frames and the first point of bar 1,010,000, the bar-number limit.",
+                &nearest(timeline_d()),
+                &[at(1, 2, 1, 2), at(1_010_000, 1, 0, 1)],
+                None,
+            ),
+            resolve_file(
+                "resolve-wide-intermediate-fits",
+                "Bar 1,000,000 at 0.000001 BPM and 1 MHz, fraction 1/(10^19 + 51): the time as one fraction has a 40-digit numerator, beyond 2^127 - 1, but every reduced output fits, so the point is answered (D4).",
+                &timeline_x(),
+                &[at(1_000_000, 1, 1, 10_000_000_000_000_000_051)],
+                None,
+            ),
+            resolve_file(
+                "resolve-unreduced-input",
+                "Fractions not in lowest terms are accepted and returned reduced (D10).",
+                &timeline_a(),
+                &[at(1, 1, 2, 14), at(1, 2, 0, 5)],
+                None,
+            ),
+            resolve_file(
+                "resolve-unavailable-division",
+                "Division 24,001 is unavailable in every one-beat span: listed once per span, as for a grid request, and never a member.",
+                &timeline_a(),
+                &[at(1, 2, 0, 1), at(1, 1, 1, 6)],
+                Some(&[6, 24_001]),
+            ),
+            resolve_file(
+                "resolve-no-points",
+                "An empty points list is valid.",
+                &timeline_a(),
+                &[],
+                Some(&[]),
+            ),
+            reexpress_file(
+                "reexpress-one-seventh-at-three-rates",
+                "One seventh of a beat at 44.1, 48 and 96 kHz.",
+                &timeline_a(),
+                &[Input::Coordinate(at(1, 1, 1, 7))],
+                &rates,
+            ),
+            reexpress_file(
+                "reexpress-sixteenth-at-128-bpm",
+                "A sixteenth at 128 BPM at three rates.",
+                &timeline_b(),
+                &[Input::Coordinate(at(1, 1, 1, 4))],
+                &rates,
+            ),
+            reexpress_file(
+                "reexpress-frame-input",
+                "Frame 1 at 48 kHz, at 44.1 and 96 kHz.",
+                &timeline_a(),
+                &[Input::Frame {
+                    frame: 1,
+                    remainder: None,
+                }],
+                &[44_100, 96_000],
+            ),
+            reexpress_file(
+                "reexpress-bar-line-at-its-own-rate",
+                "The 128 BPM bar line, 82,687 + 1/2 frames at 44.1 kHz, given as a frame position: at its own rate it comes back unchanged; at 48 and 96 kHz it lands on whole frames.",
+                &nearest(timeline_b()),
+                &[Input::Frame {
+                    frame: 82_687,
+                    remainder: Some((1, 2)),
+                }],
+                &rates,
+            ),
+            inverse_file(
+                "inverse-4-4-fractional-bar-boundary",
+                "128 BPM 4/4 at 44.1 kHz: the bar line falls between frames.",
+                &timeline_b(),
+                &[
+                    at(1, 1, 0, 1),
+                    at(1, 1, 1, 5),
+                    at(1, 2, 1, 15),
+                    at(1, 4, 165_371, 165_375),
+                    at(2, 1, 0, 1),
+                    at(2, 1, 4, 165_375),
+                ],
+            ),
+            inverse_file(
+                "inverse-7-8-uneven-whole-frames",
+                "120 BPM 7/8 grouped 2+2+3 at 48 kHz: every boundary on a whole frame.",
+                &timeline_c(),
+                &[
+                    at(1, 2, 0, 1),
+                    at(1, 2, 23_999, 24_000),
+                    at(1, 3, 0, 1),
+                    at(1, 3, 1, 7),
+                    at(1, 3, 35_999, 36_000),
+                    at(2, 1, 0, 1),
+                ],
+            ),
+            inverse_file(
+                "inverse-7-8-fractional-boundaries",
+                "128 BPM 7/8 grouped 2+2+3 at 44.1 kHz: span boundaries and the bar line between frames, and the last bar a coordinate can name.",
+                &timeline_e(),
+                &[
+                    at(1, 2, 0, 1),
+                    at(1, 3, 0, 1),
+                    at(1, 3, 1, 3),
+                    at(1, 3, 55_124, 55_125),
+                    at(2, 1, 0, 1),
+                    at(2, 1, 1, 47_250),
+                    at(2, 3, 2, 7),
+                    at(1_010_000, 1, 0, 1),
+                ],
+            ),
+        ]
+    }
+}
+
+fn fixtures_directory() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
+}
+
+/// The path of one operation file.
+fn operation_path(folder: &str, name: &str) -> PathBuf {
+    fixtures_directory()
+        .join(folder)
+        .join(format!("{name}.json"))
+}
+
+#[test]
+fn operations_the_set_is_two_envelope_eight_resolve_four_reexpress_and_three_inverse_files() {
+    let documents = operations::documents();
+    let count = |folder: &str| documents.iter().filter(|d| d.folder == folder).count();
+    assert_eq!(documents.len(), 14 + 3);
+    assert_eq!(
+        (
+            count("envelope"),
+            count("resolve"),
+            count("reexpress"),
+            count("inverse")
+        ),
+        (2, 8, 4, 3)
+    );
+    let names: std::collections::BTreeSet<&str> = documents.iter().map(|d| d.name).collect();
+    assert_eq!(names.len(), documents.len(), "the names are unique");
+    // 20 inverse pairs in all: six, six and eight.
+    let pairs: usize = documents
+        .iter()
+        .filter(|d| d.folder == "inverse")
+        .map(|d| d.text.matches("\"elapsedSeconds\"").count())
+        .sum();
+    assert_eq!(pairs, 20);
+}
+
+#[test]
+fn operations_the_inverse_pairs_are_exact_inverses_in_both_directions() {
+    // `documents()` asserts it for every pair as it writes the pair: a pair whose
+    // time does not locate back to its coordinate stops the writer. Here it runs.
+    let documents = operations::documents();
+    assert_eq!(
+        documents.iter().filter(|d| d.folder == "inverse").count(),
+        3
+    );
+}
+
+#[test]
+fn operations_the_model_finds_the_coordinate_of_a_time_with_the_boundary_in_the_later_span() {
+    let request = cases::base();
+    let timeline = model::timeline(&request);
+    // 48,000 frames is the start of span 3 of 4/4 at 120 BPM and 48 kHz, which
+    // is also the end of span 2: it belongs to span 3.
+    let located = operations::coordinate_of(&timeline, &operations::rat(48_000, 1));
+    assert_eq!((located.bar, located.span), (1, 3));
+    assert_eq!(located.fraction, operations::rat(0, 1));
+    // The bar line, 96,000 frames, belongs to bar 2, span 1.
+    let located = operations::coordinate_of(&timeline, &operations::rat(96_000, 1));
+    assert_eq!((located.bar, located.span), (2, 1));
+    // A time between frames: 1/7 of a beat is 24,000/7 frames.
+    let located = operations::coordinate_of(&timeline, &operations::rat(24_000, 7));
+    assert_eq!((located.bar, located.span), (1, 1));
+    assert_eq!(located.fraction, operations::rat(1, 7));
+}
+
+#[test]
+fn operations_hand_worked_numbers_of_the_contract_draft() {
+    let documents = operations::documents();
+    let text = |name: &str| {
+        documents
+            .iter()
+            .find(|document| document.name == name)
+            .unwrap_or_else(|| panic!("no document {name}"))
+            .text
+            .replace(char::is_whitespace, "")
+    };
+    // RS1: 3,428 + 4/7 frames, nearest 3,429, seconds 1/14, division 7.
+    let one_seventh = text("resolve-one-seventh-matches-grid");
+    assert!(one_seventh.contains(
+        "\"time\":{\"frame\":\"3428\",\"remainder\":{\"numerator\":\"4\",\"denominator\":\"7\"}},\"elapsedSeconds\":{\"numerator\":\"1\",\"denominator\":\"14\"},\"frames\":[\"3428\",\"3429\"],\"nearestFrame\":\"3429\",\"divisions\":[7]"
+    ));
+    // RS5: every reduced output fits although the time as one fraction does not.
+    let wide = text("resolve-wide-intermediate-fits");
+    assert!(wide.contains("\"time\":{\"frame\":\"239999760000000000000\",\"remainder\":{\"numerator\":\"60000000000000\",\"denominator\":\"10000000000000000051\"}}"));
+    assert!(wide.contains("\"elapsedSeconds\":{\"numerator\":\"2399997600000000012239987820000000\",\"denominator\":\"10000000000000000051\"}"));
+    // RS6: unreduced inputs are accepted (sent as 2/14, once, in the request) and
+    // returned reduced (1/7).
+    let unreduced = text("resolve-unreduced-input");
+    assert_eq!(
+        unreduced
+            .matches("\"numerator\":\"2\",\"denominator\":\"14\"")
+            .count(),
+        1
+    );
+    assert!(unreduced.contains("\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"1\",\"denominator\":\"7\"}}"));
+    // RS7: 24,001 is listed unavailable in all four spans and never a member: the
+    // request is the only place that holds both divisions together.
+    let unavailable = text("resolve-unavailable-division");
+    assert_eq!(unavailable.matches("\"division\":24001").count(), 4);
+    assert_eq!(unavailable.matches("\"divisions\":[6,24001]").count(), 1);
+    assert_eq!(unavailable.matches("\"divisions\":[6]").count(), 2);
+    // RE3: frame 1 at 48 kHz is 147/160 of a frame at 44.1 kHz.
+    let frame = text("reexpress-frame-input");
+    assert!(frame.contains(
+        "\"time\":{\"frame\":\"0\",\"remainder\":{\"numerator\":\"147\",\"denominator\":\"160\"}}"
+    ));
+    // RE4: the bar line comes back exactly at its own rate.
+    let bar_line = text("reexpress-bar-line-at-its-own-rate");
+    assert!(bar_line.contains("\"sampleRate\":44100,\"time\":{\"frame\":\"82687\",\"remainder\":{\"numerator\":\"1\",\"denominator\":\"2\"}},\"frames\":[\"82687\",\"82688\"],\"nearestFrame\":\"82688\""));
+}
+
+#[test]
+fn operations_each_committed_file_equals_what_the_model_writes() {
+    for document in operations::documents() {
+        let path = operation_path(document.folder, document.name);
+        let committed = fs::read_to_string(&path).unwrap_or_else(|error| {
+            panic!(
+                "{}: {error} (write the operation files with: {})",
+                path.display(),
+                operations::COMMAND
+            )
+        });
+        assert!(
+            committed == document.text,
+            "{}: {}",
+            path.display(),
+            text_difference(&committed, &document.text)
+        );
+    }
+}
+
+#[test]
+fn operations_each_file_is_at_most_60000_bytes() {
+    for document in operations::documents() {
+        assert!(
+            document.text.len() <= operations::SIZE_LIMIT,
+            "{} would be {} bytes, over the {} byte limit",
+            document.name,
+            document.text.len(),
+            operations::SIZE_LIMIT
+        );
+    }
+}
+
+/// Writes the 17 operation examples and the three inverse files into
+/// `fixtures/envelope/`, `fixtures/resolve/`, `fixtures/reexpress/` and
+/// `fixtures/inverse/`, each the independent model's answer. The 19 error
+/// documents of `fixtures/raw/` are written by hand and not here. A file over
+/// the size limit is refused before anything is written, and every inverse
+/// pair must be its own inverse in both directions before its file is made.
+#[test]
+#[ignore = "writes fixtures/envelope, resolve, reexpress and inverse; run on purpose with --ignored --exact regenerate_operation_examples"]
+fn regenerate_operation_examples() {
+    let documents = operations::documents();
+    for document in &documents {
+        assert!(
+            document.text.len() <= operations::SIZE_LIMIT,
+            "{} would be {} bytes, over the {} byte limit",
+            document.name,
+            document.text.len(),
+            operations::SIZE_LIMIT
+        );
+    }
+    for document in documents {
+        let path = operation_path(document.folder, document.name);
+        let folder = path.parent().expect("a folder");
+        fs::create_dir_all(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+        fs::write(&path, document.text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
     }
 }

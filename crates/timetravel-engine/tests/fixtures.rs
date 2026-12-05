@@ -10,10 +10,14 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use timetravel_contract::fixtures::{
-    GridFixture, RawInputCase, parse_grid_fixture, parse_raw_input_case,
+    GridFixture, OperationExample, RawInputCase, parse_grid_fixture, parse_operation_example,
+    parse_raw_input_case,
 };
-use timetravel_contract::{ContractError, ErrorCode, Outcome, decode_request, limits};
-use timetravel_engine::api::{answer, answer_encoded};
+use timetravel_contract::{
+    Answer, AnswerOutcome, ContractError, ErrorCode, Outcome, decode_request, encode_answer,
+    encode_answer_outcome, encode_error, limits,
+};
+use timetravel_engine::api::{answer, answer_any_encoded, answer_encoded};
 
 fn directory(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -167,13 +171,22 @@ fn fixtures_grid_the_one_bar_fixture_holds_the_acceptance_numbers() {
 #[test]
 fn fixtures_raw_every_case_gives_its_recorded_error_on_the_library() {
     let cases = raw_cases();
-    assert!(!cases.is_empty());
+    // The 29 cases of contract 0.1 and the 19 that 0.2 adds.
+    assert_eq!(cases.len(), 29 + 19);
     for (path, case) in &cases {
         assert_eq!(&stem(path), &case.name);
-        let outcome = answer_encoded(&case.input.to_bytes());
+        // Through the dispatcher, the entry the command line tool and the bridge
+        // call, and by the exact text of the error document.
+        let outcome = answer_any_encoded(&case.input.to_bytes());
         assert_eq!(
             outcome.as_ref().err(),
             Some(&case.expected),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            encode_answer_outcome(&outcome),
+            encode_error(&case.expected),
             "{}",
             case.name
         );
@@ -186,6 +199,85 @@ fn fixtures_raw_every_case_gives_its_recorded_error_on_the_library() {
             case.name
         );
     }
+}
+
+fn operation_examples(folder: &str) -> Vec<(PathBuf, OperationExample)> {
+    files(folder)
+        .into_iter()
+        .map(|path| {
+            let text = fs::read_to_string(&path).expect("a readable example");
+            let example = parse_operation_example(&text)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+            (path, example)
+        })
+        .collect()
+}
+
+#[test]
+fn fixtures_every_envelope_resolve_and_reexpress_example_gives_its_recorded_result() {
+    // 2 envelope documents, 8 resolve and 4 reexpress (contract 0.2, section 4).
+    for (folder, count) in [("envelope", 2), ("resolve", 8), ("reexpress", 4)] {
+        let examples = operation_examples(folder);
+        assert_eq!(examples.len(), count, "{folder}");
+        for (path, example) in examples {
+            assert_eq!(stem(&path), example.name);
+            assert!(!example.description.is_empty());
+            let AnswerOutcome::Answer(expected) = &example.expected else {
+                panic!("{}: a success example expects a result", path.display());
+            };
+            let actual = answer_any_encoded(example.request.as_bytes());
+            let Ok(actual) = actual else {
+                panic!("{}: {:?}", example.name, actual.err());
+            };
+            // The text is the contract's text for the recorded result, byte for byte.
+            assert_eq!(
+                encode_answer(&actual),
+                encode_answer(expected),
+                "{}",
+                example.name
+            );
+            let kind_of = |answer: &Answer| match answer {
+                Answer::Grid(_) => "grid",
+                Answer::Resolve(_) => "resolve",
+                Answer::Reexpress(_) => "reexpress",
+            };
+            assert_eq!(kind_of(&actual), kind_of(expected), "{}", example.name);
+        }
+    }
+}
+
+#[test]
+fn fixtures_the_envelope_examples_are_the_0_1_grid_answer_with_the_version_changed() {
+    // A 0.2 grid request, with `operation` omitted or named, is the 0.1 request
+    // with the version `0.2`, and its answer the 0.1 answer with `0.2`.
+    let envelope = operation_examples("envelope");
+    let omitted = envelope
+        .iter()
+        .find(|(_, example)| example.name == "grid-0-2-default-operation")
+        .map(|(_, example)| example)
+        .expect("the default-operation example");
+    assert!(!omitted.request.contains(r#""operation""#));
+    let named = envelope
+        .iter()
+        .find(|(_, example)| example.name == "grid-0-2-explicit-operation")
+        .map(|(_, example)| example)
+        .expect("the explicit-operation example");
+    assert!(named.request.contains(r#""operation":"grid""#));
+    let old = answer_encoded(
+        omitted
+            .request
+            .replace(r#""version":"0.2""#, r#""version":"0.1""#)
+            .as_bytes(),
+    )
+    .expect("the 0.1 request");
+    let old_text = timetravel_contract::encode_result(&old);
+    let AnswerOutcome::Answer(expected) = &omitted.expected else {
+        panic!("a result");
+    };
+    assert_eq!(
+        encode_answer(expected).replacen(r#""version":"0.2""#, r#""version":"0.1""#, 1),
+        old_text
+    );
 }
 
 #[test]

@@ -1,0 +1,11 @@
+{
+  "name": "resolve-no-points",
+  "description": "An empty points list is valid.",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[],"divisions":[]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [],
+    "unavailableSpans": []
+  }
+}

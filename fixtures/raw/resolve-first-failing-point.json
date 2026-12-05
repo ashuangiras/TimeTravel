@@ -1,0 +1,7 @@
+{
+  "name": "resolve-first-failing-point",
+  "description": "Points 1 and 2 both have value faults: the lower index is reported (D5).",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},{\"bar\":1,\"span\":9,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"1\",\"denominator\":\"0\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[1].span", "rule": "allowed-range",
+                "message": "Points[1] span must be from 1 to 4." }
+}

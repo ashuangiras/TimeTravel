@@ -2,8 +2,11 @@
 //!
 //! One call takes one request as text and returns one outcome as text: the
 //! result document on success or the error document on failure, told apart by
-//! `kind`. It measures the UTF-8 length of the text against the byte cap, then
-//! calls the shared decoder and `EngineApi`. It has no logic of its own.
+//! `kind`. The request may be of any operation contract 0.1 and 0.2 define
+//! (`grid`, and from 0.2 `resolve` and `reexpress`); the result's `kind` names
+//! it (`grid-result`, `resolve-result`, `reexpress-result`). It measures the
+//! UTF-8 length of the text against the byte cap, then calls the shared decoder
+//! and `EngineApi`. It has no logic of its own.
 //!
 //! # From JavaScript
 //!
@@ -54,8 +57,8 @@
 //! `wasm-bindgen` macro, which is why the export below is compiled only for the
 //! WebAssembly target.
 
-use timetravel_contract::{ContractError, encode_error, encode_outcome, limits};
-use timetravel_engine::api::answer_encoded;
+use timetravel_contract::{ContractError, encode_answer_outcome, encode_error, limits};
+use timetravel_engine::api::answer_any_encoded;
 
 /// Answers one request given as text and returns one outcome document.
 ///
@@ -63,9 +66,11 @@ use timetravel_engine::api::answer_encoded;
 ///
 /// The UTF-8 length of `text` is checked against the 1,048,576-byte cap first
 /// (`limit-exceeded`, `request-bytes`); then the request is answered exactly
-/// as `timetravel_engine::api::answer_encoded` answers its bytes. The document
-/// is compact JSON on one line: byte for byte the line the command line tool
-/// writes for the same request, without the newline.
+/// as `timetravel_engine::api::answer_any_encoded` answers its bytes, whatever
+/// its operation (a 0.1 request is a grid request; a 0.2 request may be a
+/// `grid`, `resolve` or `reexpress` request). The document is compact JSON on
+/// one line: byte for byte the line the command line tool writes for the same
+/// request, without the newline.
 ///
 /// # Examples
 ///
@@ -94,6 +99,14 @@ use timetravel_engine::api::answer_encoded;
 ///     handle_request(&abc),
 ///     r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"tempo.value","rule":"tempo-text","message":"Tempo must be written as digits with an optional decimal point and digits, such as 120 or 133.3."}"#
 /// );
+///
+/// // A contract 0.2 `resolve` request (`fixtures/resolve/resolve-no-points.json`)
+/// // is answered by the same entry, with a `resolve-result` document.
+/// let resolve = r#"{"version":"0.2","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[]}"#;
+/// assert_eq!(
+///     handle_request(resolve),
+///     r#"{"kind":"resolve-result","version":"0.2","points":[],"unavailableSpans":[]}"#
+/// );
 /// ```
 #[must_use]
 pub fn handle_request(text: &str) -> String {
@@ -101,7 +114,7 @@ pub fn handle_request(text: &str) -> String {
     if text.len() > limits::REQUEST_BYTES {
         return encode_error(&ContractError::request_bytes());
     }
-    encode_outcome(&answer_encoded(text.as_bytes()))
+    encode_answer_outcome(&answer_any_encoded(text.as_bytes()))
 }
 
 /// The error document for a bridge that failed to start (`wasm-start-failure`),
@@ -134,9 +147,12 @@ mod tests {
     use std::fs;
     use std::path::Path;
 
-    use timetravel_contract::fixtures::{RawInput, parse_grid_fixture, parse_raw_input_case};
+    use timetravel_contract::fixtures::{
+        RawInput, parse_grid_fixture, parse_operation_example, parse_raw_input_case,
+    };
     use timetravel_contract::{
-        ContractError, ErrorCode, Outcome, decode_outcome, encode_error, encode_result, limits,
+        Answer, AnswerOutcome, ContractError, ErrorCode, Outcome, decode_answer, decode_outcome,
+        encode_answer, encode_error, encode_result, limits,
     };
 
     use super::{handle_request, start_failure_document};
@@ -207,7 +223,7 @@ mod tests {
         assert_eq!(error.code, ErrorCode::UnsupportedVersion);
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned()][..])
+            Some(&["0.1".to_owned(), "0.2".to_owned()][..])
         );
     }
 
@@ -271,6 +287,53 @@ mod tests {
             let (text, expected) = raw_text(name);
             assert_eq!(handle_request(&text), encode_error(&expected), "{name}");
         }
+    }
+
+    #[test]
+    fn bridge_a_resolve_and_a_reexpress_request_return_their_result_documents() {
+        // One fixture of each new operation: the document is the recorded
+        // result, byte for byte, and its `kind` names the operation.
+        for (folder, name, kind) in [
+            ("resolve", "resolve-unavailable-division", "resolve-result"),
+            ("reexpress", "reexpress-frame-input", "reexpress-result"),
+        ] {
+            let example = parse_operation_example(&fixture(folder, name)).expect("an example");
+            let AnswerOutcome::Answer(expected) = &example.expected else {
+                panic!("{name} expects a result");
+            };
+            let document = handle_request(&example.request);
+            assert_eq!(document, encode_answer(expected), "{name}");
+            assert!(
+                document.starts_with(&format!(r#"{{"kind":"{kind}","version":"0.2""#)),
+                "{name}: {document}"
+            );
+            match (kind, decode_answer(&document)) {
+                ("resolve-result", Ok(AnswerOutcome::Answer(Answer::Resolve(_))))
+                | ("reexpress-result", Ok(AnswerOutcome::Answer(Answer::Reexpress(_)))) => {}
+                (_, other) => panic!("{name}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn bridge_a_0_1_request_naming_an_operation_is_an_unknown_field() {
+        let (text, expected) = raw_text("operation-in-0-1-request");
+        let document = handle_request(&text);
+        assert_eq!(document, encode_error(&expected));
+        let error = error_of(&document);
+        assert_eq!(error.code, ErrorCode::InvalidField);
+        assert_eq!(error.field.as_deref(), Some("operation"));
+        assert_eq!(error.rule.as_deref(), Some("unknown-field"));
+        assert_eq!(error.version, "0.1");
+    }
+
+    #[test]
+    fn bridge_a_0_2_error_carries_the_request_version() {
+        // A request identified as 0.2 and then refused: the error says 0.2 (D2).
+        let (text, expected) = raw_text("resolve-bar-over-limit");
+        let document = handle_request(&text);
+        assert_eq!(document, encode_error(&expected));
+        assert_eq!(error_of(&document).version, "0.2");
     }
 
     #[test]

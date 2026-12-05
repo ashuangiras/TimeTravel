@@ -210,6 +210,22 @@ bash scripts/test-check-shipped-markers.sh
 bash scripts/test-check-recorded.sh
 ```
 
+## 7. The 10,000-point, eight-rate batch through the compiled bridge (contract 0.2)
+
+`batch-wasm.mjs` sends the largest typical 0.2 requests through the compiled WebAssembly bridge in **Node** (not a browser, so it says nothing about browser memory) and checks every answer against its own recomputation. It is not part of `scripts/check.sh`, ships in nothing, and prints no verdict on time or memory. It uses its own report layout (CHECKS, MEASURED, ESTIMATES, COMPARISON), not the fixed layout of sections 1 to 3.
+
+```bash
+cargo build -p timetravel-bridge --target wasm32-unknown-unknown --release --locked
+wasm-bindgen --target nodejs --no-typescript --out-name timetravel_bridge --out-dir target/batch-wasm/pkg target/wasm32-unknown-unknown/release/timetravel_bridge.wasm
+node measure/batch-wasm.mjs target/batch-wasm/pkg [--max-minutes 10]
+```
+
+- **The requests** are generated in memory from valid inputs only: 10,000 coordinates (point i: bar 1 + ⌊i/4⌋, span 1 + i mod 4, fraction (1 + i mod 4)/5 for even i and (1 + i mod 6)/7 for odd i, so every fraction is below 1) on a 128 quarter-note BPM, 4/4, 44.1 kHz timeline, with `frameRounding` `nearest`. The first case is `reexpress` with the eight rates 8,000, 11,025, 16,000, 22,050, 32,000, 44,100, 48,000 and 96,000; the second, labelled the extra line, is `resolve` with divisions 5 and 7. Before the call it asserts every fraction is below 1, bars are 1 to 2,500, spans 1 to 4 and the request is under 1,048,576 bytes.
+- **The checks** parse the response and compare each point (and each of the 80,000 `reexpress` conversions) with a recomputation in BigInt rationals written in the script, with no engine or contract code: `kind`, `version`, the exact key sets, point order, the eight `sampleRate` values in request order, `time.frame`, `time.remainder`, `frames`, `nearestFrame`, `elapsedSeconds` (and for `resolve` the coordinate echo, `divisions` and an empty `unavailableSpans`). The first miss stops the case with its path and the script exits 1. The five warm calls must return the cold call's text byte for byte.
+- **Each case runs in its own child process**, so each has one fresh WebAssembly instance and its own resident memory. The WebAssembly linear memory is read from the instance's exported `memory` (`buffer.byteLength`), before the call, after the cold call and after five warm calls (it never shrinks, so the last is the peak). The glue `wasm-bindgen --target nodejs` writes keeps its instance private, so the script catches the instance as the glue creates it. The Node process's resident set size is a separate line and is never added to the linear memory; its peak (`process.resourceUsage().maxRSS`) includes the script's own parse and recomputation. Times are one cold call and the median and maximum of five warm calls of `handleRequest` alone, with no verdict.
+- **Estimates** (the computed valid-input response and request sizes, and the inferred 53 to 70 MiB of linear memory for the `reexpress` response) are a separate table, and the comparison prints one difference line per figure. The computed sizes count the trailing newline of the command line tool, so a measured bridge response is 1 byte shorter.
+- **The hang guard** is `hang-guard.mjs` with `--max-minutes` (default 10), held by the parent process, which starts each case as a child and kills it at the limit (exit 3, never a pass): a hung WebAssembly call would block its own process's timers. Exit codes: 0 every check passed, 1 a check missed, 2 usage, 3 stopped by the guard. Record the commit and the state of `crates/` beside any figure; the script prints both, and the `.wasm` does not record its own commit.
+
 ## Serving the viewer
 
 ```bash
@@ -241,4 +257,5 @@ trunk serve --offline          # http://127.0.0.1:8080/ (127.0.0.1 only, set in 
 | `keyboard-latency.mjs` | The keyboard-latency script of U6: key to frame on loaded data and the five phases of a press that waits for a window (section 5b) |
 | `viewer-driver.mjs` | What the scripts above share: opening the measurement build, rows, marks, memory reads, the injection counter, the skip link |
 | `browser-checks.mjs` | The browser checks |
+| `batch-wasm.mjs` | The 10,000-point `reexpress` (eight rates) and `resolve` batches through the compiled bridge in Node, checked point by point against a BigInt recomputation (section 7) |
 | `cdp.mjs`, `bidi.mjs`, `browsers.mjs` | The Chrome and Firefox drivers and the choice between them; `cdp.mjs` also attaches to the page's dedicated workers so their requests and console output are seen |

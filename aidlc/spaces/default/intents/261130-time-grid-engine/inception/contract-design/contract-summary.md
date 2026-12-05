@@ -1,6 +1,6 @@
 # Contract Summary — TimeTravel
 
-This document pins the written agreements across TimeTravel's boundaries before any code is built. Nothing here travels over a network. The agreements are the shared messages (request, result, error), the command line process, the browser bridge and the recorded-response files, plus the handoffs inside the viewer that the unit edges rely on. The first-slice encoding (what the walking skeleton U1 speaks) is the initial subset of these contracts; later units extend it under the versioning rules below. [CQ1] [CQ7]
+This document pins the written agreements across TimeTravel's boundaries before any code is built. Nothing here travels over a network. The agreements are the shared messages (request, result, error), the command line process, the browser bridge and the recorded-response files, plus the handoffs inside the viewer that the unit edges rely on. The first-slice encoding (what the walking skeleton U1 speaks) is the initial subset of these contracts; later units extend it under the versioning rules below. Contract version `0.2` adds an `operation` field and two operations beside the grid, `resolve` and `reexpress` (see "Operations (from 0.2)"); every answer to a request identified as `0.1` is unchanged. [CQ1] [CQ7] [SUB]
 
 ## Sources
 
@@ -9,6 +9,7 @@ This document pins the written agreements across TimeTravel's boundaries before 
 - **CMP** the component catalogue and decisions: `../domain-design/components.md` and `decisions.md` (`GridContract`, `EngineApi`, `CommandLineTool`, `BrowserBridge`, `RecordedResponses`, and the six viewer blocks).
 - **REQ** the requirements: `../requirements-analysis/requirements.md` (FR1 to FR7, NFR1 to NFR10).
 - **CQ** the answered contract questions: `contract-design-questions.md` (Q1 to Q19, confirmed in the consolidated summary; Q17, Q18 and Q19 hold the owner's review changes).
+- **SUB** the owner's decisions for version `0.2` (D1, D2, D4, D5, D10, D11 and D13, 2026-12-04), with their working and fixtures: `docs/proposals/substrate-review.md` and `docs/proposals/contract-0.2.md` at the repository root.
 
 ## Contracts
 
@@ -26,11 +27,11 @@ The Rust library entry point (`EngineApi`) has no contract of its own. It speaks
 ### Rules that apply to every message
 
 - **Format.** UTF-8 JSON, one document per request, result or error. [CQ2]
-- **Exactness.** No exact value is a JSON decimal. JSON integers are used only for the small bounded fields listed in the schema. Every frame address, frame count, tempo and exact-fraction numerator and denominator is a **canonical decimal string**: base 10, no sign for non-negative values, no leading zeros, and `"0"` for zero. [CQ3] [CQ14]
-- **Exact fractions.** A fraction is `{ "numerator": "…", "denominator": "…" }` in lowest terms, with a positive denominator, and `0/1` for zero. [CQ3]
-- **Magnitude.** The maximum magnitude of a normalized exact integer component on the wire is `2^127 − 1` (170141183460469231731687303715884105727). A required exact result above it returns `unrepresentable-value`. An intermediate product may exceed the bound even when the reduced result fits, so the engine uses checked arithmetic with reduction or wider intermediates and never gives up exactness to accept a value. The bound is a defensive guard that no legal wire request can reach: within the field limits below, the largest frame address is about 6.2 × 10^22 (tempo 0.000001 counting a thirty-second note, meter 32/1, start bar 1,000,000 plus 10,000 bars, sample rate 1,000,000) and fraction components stay far below the bound. It is therefore tested directly in the exact-value layer; see "Where each limit is tested". [CQ8] [CQ17] [CQ18]
+- **Exactness.** No exact value is a JSON decimal. JSON integers are used only for the small bounded fields listed in the schema. Every frame address, frame count, tempo and exact-fraction numerator and denominator is a **canonical decimal string**: base 10, no sign for non-negative values, no leading zeros, and `"0"` for zero. From `0.2`, a request's exact integer components (a frame, and each numerator and denominator in `points`) must be canonical decimal strings too; any other spelling is `invalid-field` with the rule `decimal-text`. The tempo keeps its own spelling rules (see "Tempo text"). [CQ3] [CQ14] [SUB D10]
+- **Exact fractions.** A fraction is `{ "numerator": "…", "denominator": "…" }` in lowest terms, with a positive denominator, and `0/1` for zero. A fraction in a `0.2` request need not be in lowest terms (`2/14` is accepted and read as `1/7`), but its denominator must be 1 or more; results always give fractions reduced. [CQ3] [SUB D10]
+- **Magnitude.** The maximum magnitude of a normalized exact integer component on the wire is `2^127 − 1` (170141183460469231731687303715884105727). A required exact result above it returns `unrepresentable-value`. An intermediate product may exceed the bound even when the reduced result fits, so the engine uses checked arithmetic with reduction or wider intermediates and never gives up exactness to accept a value. For a grid request the bound is a defensive guard that no legal wire request can reach: within the field limits below, the largest frame address is about 6.2 × 10^22 (tempo 0.000001 counting a thirty-second note, meter 32/1, start bar 1,000,000 plus 10,000 bars, sample rate 1,000,000) and fraction components stay far below the bound. It is therefore tested directly in the exact-value layer; see "Where each limit is tested". From `0.2`, `resolve` and `reexpress` requests carry exact fractions and frames of their own, so a legal request can reach the bound: a request component above it, or a point whose reduced output needs a component above it, returns `unrepresentable-value` naming that component or point. Results are never rounded to fit, and a wide intermediate alone never refuses a point whose reduced outputs fit. [CQ8] [CQ17] [CQ18] [SUB D4]
 - **Frame positions.** A position in time is `{ "frame": "<whole-frame address, the floor>", "remainder": <fraction in [0, 1)> }`, meaning `frame + remainder` frames from the origin. The viewer subtracts the exact viewport origin from such a position before converting the offset to pixels. [CQ3] [CMP]
-- **Version.** One string, `"major.minor"`, such as `"0.1"`. [CQ6] [CQ14]
+- **Version.** One string, `"major.minor"`, such as `"0.1"`. The supported versions are `0.1` and `0.2`. [CQ6] [CQ14] [SUB D1]
 
 ### The shared decoder and who owns what
 
@@ -38,14 +39,14 @@ The Rust library entry point (`EngineApi`) has no contract of its own. It speaks
 
 | Who | Responsibility |
 |-----|----------------|
-| `GridContract` (shared decoder) | Steps 1 to 5 of the check order below, and encoding results and errors |
+| `GridContract` (shared decoder) | Steps 1 to 5 of the check order below (with step 3b from `0.2`), and encoding results and errors |
 | `CommandLineTool` | Enforces the byte cap while reading standard input, then calls the shared decoder |
 | `BrowserBridge` | Enforces the same cap on the UTF-8 byte length of the string it receives, then calls the shared decoder |
 | `EngineApi` | Semantic validation (steps 6 to 8) for **every** request, whether it was decoded or is a typed Rust request; for a typed request it also checks the version against the supported set that `GridContract` owns |
 
 The byte cap is 1,048,576 bytes of UTF-8 (1 MiB); a document of exactly that size is accepted and one byte more is `limit-exceeded`. A typed Rust call has no encoded document, so it starts at step 6 (in U1, at the two narrow limit checks of step 5b) and is not subject to the byte cap; it still follows every field, arithmetic and result-size limit. The CLI and the bridge never implement steps 1 to 5 themselves, so they cannot diverge. [CQ17] [CMP]
 
-**Large integers.** The encoded-request decoder preserves the original integer token (or an exact representation of it) until its field-limit check has classified it, so a correctly spelled positive integer above a documented maximum returns `limit-exceeded` for that field even when it is too large for the native request type, and one below the minimum returns `positive-whole-number`. The typed Rust API applies the same semantic limits to the values its types can represent; it may use bounded integer types and does not need to carry raw JSON tokens or arbitrary-size integers. The Rust types are a Functional Design choice. [CQ19]
+**Large integers.** The encoded-request decoder preserves the original integer token (or an exact representation of it) until its field-limit check has classified it, so a correctly spelled positive integer above a documented maximum returns `limit-exceeded` for that field even when it is too large for the native request type, and one below the minimum returns `positive-whole-number`. The typed Rust API applies the same semantic limits to the values its types can represent; it may use bounded integer types and does not need to carry raw JSON tokens or arbitrary-size integers. The Rust types are a Functional Design choice. From `0.2` the same holds for a request's exact integer strings: the decoder checks their spelling at step 5 (`decimal-text`) and passes them on exactly, whatever their length, so a component above `2^127 − 1` is classified at step 6; it also passes on the entry counts of `points` and `sampleRates` as supplied. [CQ19] [SUB D10]
 
 ### What U1 and U2 each validate
 
@@ -74,17 +75,18 @@ Consequences, all deliberate:
 ### Specification
 
 ```yaml
-# shared-schema: TimeTravel messages, contract version 0.1 (JSON Schema vocabulary written as YAML)
+# shared-schema: TimeTravel messages, contract versions 0.1 and 0.2 (JSON Schema vocabulary written as YAML)
 # Annotations: x-rule names the invalid-field rule; x-limit names a documented input limit.
 # A breach of `minimum` or `pattern` is invalid-field (the x-rule); a value above an x-limit maximum is limit-exceeded.
 # Request schemas are strict (additionalProperties: false). Response schemas are open: callers ignore unknown fields.
+# A field or definition marked 0.2 exists only in a 0.2 request or result; a 0.1 request that uses one gets unknown-field.
 definitions:
-  Version:            # one string; supported versions at 0.1: ["0.1"]
+  Version:            # one string; supported versions at 0.2: ["0.1", "0.2"]
     type: string
     pattern: '^[0-9]+\.[0-9]+$'
-  DecimalString:      # frame addresses, frame counts, fraction components
+  DecimalString:      # frame addresses, frame counts, fraction components; in a 0.2 request another spelling is invalid-field, rule decimal-text
     type: string
-    pattern: '^(0|[1-9][0-9]*)$'          # magnitude at most 2^127 - 1
+    pattern: '^(0|[1-9][0-9]*)$'          # magnitude at most 2^127 - 1; above it: unrepresentable-value
   Fraction:
     type: object
     required: [numerator, denominator]
@@ -119,6 +121,7 @@ definitions:
       version:
         type: string                   # missing: required; not a string: wrong-type; not major.minor: version-format
         pattern: '^[0-9]+\.[0-9]+$'    # well formed but not supported: unsupported-version
+      operation: { const: grid }       # 0.2 only, optional, default grid; checked at step 3b (see Operation). In a 0.1 request: unknown-field
       tempo:
         type: object
         additionalProperties: false
@@ -233,12 +236,116 @@ definitions:
             reason:        { const: step-shorter-than-one-frame }
             framesPerStep: { $ref: '#/definitions/Fraction' }
 
+  # ---- 0.2: the operation envelope, resolve and reexpress ----
+  Operation:          # 0.2 only; optional, default grid. Step 3b: not a string (null included): wrong-type; then another string: allowed-value
+    type: string
+    enum: [grid, resolve, reexpress]
+  FractionInput:      # 0.2: a fraction in a request; any terms (2/14 reads as 1/7)
+    type: object
+    additionalProperties: false        # another field: unknown-field
+    required: [numerator, denominator]
+    properties:
+      numerator:   { $ref: '#/definitions/DecimalString' }
+      denominator: { $ref: '#/definitions/DecimalString' }   # 0: positive-whole-number
+  CoordinateInput:    # 0.2: a coordinate in a request, written as results write it
+    type: object
+    additionalProperties: false        # another field: unknown-field
+    required: [bar, span, fraction]
+    properties:
+      bar:      { type: integer, minimum: 1, x-limit: { name: bar-number, maximum: 1010000 } }   # below 1: positive-whole-number
+      span:     { type: integer, minimum: 1 }                # below 1: positive-whole-number; above the number of beatGrouping entries: allowed-range
+      fraction: { $ref: '#/definitions/FractionInput' }      # at least 0; 1 or more: allowed-range
+  ResolveRequest:     # 0.2: coordinates to times
+    type: object
+    additionalProperties: false        # startBar, barCount, sampleRates or any other field: unknown-field
+    required: [version, operation, tempo, meter, beatGrouping, sampleRate, points]
+    properties:                        # listed in the fixed checking order; divisions and frameRounding are optional
+      version:      { $ref: '#/definitions/GridRequest/properties/version' }        # a version that defines resolve: 0.2
+      operation:    { const: resolve }
+      tempo:        { $ref: '#/definitions/GridRequest/properties/tempo' }
+      meter:        { $ref: '#/definitions/GridRequest/properties/meter' }
+      beatGrouping: { $ref: '#/definitions/GridRequest/properties/beatGrouping' }
+      sampleRate:   { $ref: '#/definitions/GridRequest/properties/sampleRate' }
+      points:                          # may be empty
+        type: array
+        x-limit: { name: points-per-request, maximum: 10000 }   # counted as supplied, before the entries
+        items: { $ref: '#/definitions/CoordinateInput' }
+      divisions:    { $ref: '#/definitions/GridRequest/properties/divisions' }      # optional here, default []; used for membership and unavailableSpans
+      frameRounding: { type: string, enum: [nearest] }          # optional; adds nearestFrame to every point
+  ReexpressRequest:   # 0.2: times at other sample rates
+    type: object
+    additionalProperties: false        # startBar, barCount, divisions or any other field: unknown-field
+    required: [version, operation, tempo, meter, beatGrouping, sampleRate, points, sampleRates]
+    properties:                        # listed in the fixed checking order; frameRounding is optional
+      version:      { $ref: '#/definitions/GridRequest/properties/version' }        # a version that defines reexpress: 0.2
+      operation:    { const: reexpress }
+      tempo:        { $ref: '#/definitions/GridRequest/properties/tempo' }
+      meter:        { $ref: '#/definitions/GridRequest/properties/meter' }
+      beatGrouping: { $ref: '#/definitions/GridRequest/properties/beatGrouping' }
+      sampleRate:   { $ref: '#/definitions/GridRequest/properties/sampleRate' }    # the rate of every frame-position point
+      points:                          # may be empty
+        type: array
+        x-limit: { name: points-per-request, maximum: 10000 }   # counted as supplied, before the entries
+        items: { $ref: '#/definitions/ReexpressPoint' }
+      sampleRates:                     # the target rates, answered in this order; a repeated rate is answered again
+        type: array
+        minItems: 1                    # an empty list: allowed-range
+        x-limit: { name: sample-rates-per-request, maximum: 8 } # counted as supplied, before the entries
+        items: { type: integer, minimum: 1, x-limit: { name: sample-rate, maximum: 1000000 } }
+      frameRounding: { type: string, enum: [nearest] }          # optional; adds nearestFrame to every rate entry
+  ReexpressPoint:     # 0.2: exactly one form, {coordinate} or {frame, remainder}; otherwise invalid-field, rule item-form, at points[i]
+    type: object
+    additionalProperties: false
+    properties:
+      coordinate: { $ref: '#/definitions/CoordinateInput' }
+      frame:      { $ref: '#/definitions/DecimalString' }       # a whole frame at sampleRate
+      remainder:  { $ref: '#/definitions/FractionInput' }       # with frame only; optional, default 0/1; 1 or more: allowed-range
+    oneOf:
+      - { required: [coordinate], not: { anyOf: [ { required: [frame] }, { required: [remainder] } ] } }
+      - { required: [frame], not: { required: [coordinate] } }
+  ResolveResult:      # 0.2
+    type: object                       # open: callers ignore unknown result fields
+    required: [kind, version, points, unavailableSpans]
+    properties:
+      kind:    { const: resolve-result }
+      version: { $ref: '#/definitions/Version' }                # the request's version
+      points:                          # entry i answers points[i]: request order, repeats kept; at most 10,000
+        type: array
+        maxItems: 10000
+        items: { $ref: '#/definitions/GridResult/properties/positions/items' }   # a grid position; its coordinate is the request's, reduced
+      unavailableSpans: { $ref: '#/definitions/GridResult/properties/unavailableSpans' }   # what a grid request with the same timeline and divisions returns
+  ReexpressResult:    # 0.2
+    type: object                       # open: callers ignore unknown result fields
+    required: [kind, version, points]
+    properties:
+      kind:    { const: reexpress-result }
+      version: { $ref: '#/definitions/Version' }                # the request's version
+      points:                          # entry i answers points[i]: request order, repeats kept; at most 10,000
+        type: array
+        maxItems: 10000
+        items:
+          type: object
+          required: [elapsedSeconds, atRates]
+          properties:
+            elapsedSeconds: { $ref: '#/definitions/Fraction' }  # exact: the point's time / sampleRate
+            atRates:                   # entry j answers sampleRates[j]; at most 8
+              type: array
+              maxItems: 8
+              items:
+                type: object
+                required: [sampleRate, time, frames]
+                properties:
+                  sampleRate:   { type: integer }
+                  time:         { $ref: '#/definitions/FramePosition' }   # elapsedSeconds x sampleRate, exact
+                  frames:       { $ref: '#/definitions/GridResult/properties/positions/items/properties/frames' }
+                  nearestFrame: { $ref: '#/definitions/DecimalString' }  # present only when frameRounding was requested
+
   ContractError:
     type: object                       # open: callers ignore unknown fields
     required: [kind, version, code, message]
     properties:
       kind:             { const: error }
-      version:          { $ref: '#/definitions/Version' }   # the requested version when it is supported, otherwise the highest supported version
+      version:          { $ref: '#/definitions/Version' }   # the request's version once step 3 has identified it as supported; before that, 0.1 in this release
       requestedVersion: { type: string }                    # present when the requested version can be read as a string
       code:
         enum: [malformed-request, invalid-field, unsupported-version, limit-exceeded,
@@ -268,9 +375,20 @@ definitions:
 - **Empty divisions.** `divisions: []` is valid and returns `range` and `bars` with empty `positions` and `unavailableSpans`. [REQ FR4.8]
 - **Unavailable spans.** A division whose step inside a beat group is under one frame is never dropped silently. With one tempo and one meter for the whole timeline, a beat group has the same length in every bar, so a division is available or unavailable for a group in all bars alike. An entry is therefore written once per division and beat-group number and applies to that group in **every bar of the range**, listed by ascending division and then by beat-group number (fixed in U2's Functional Design so that results are deterministic). There are at most 64 divisions and 32 beat groups, so at most 2,048 entries, however large the range or however empty `positions` is. A division whose step is exactly one frame or more is available. [REQ FR4.4] [CQ17]
 
+### Operations (from 0.2)
+
+- **Naming the operation.** A `0.2` request may name its operation in `operation`: `grid` (the default when the field is omitted), `resolve` or `reexpress`. The timeline fields `tempo`, `meter`, `beatGrouping` and `sampleRate` keep their `0.1` meaning, rules, order and errors in every operation; `startBar` and `barCount` belong to `grid` only, and `divisions` to `grid` and `resolve`. A `0.2` grid request is a `0.1` request with the version `"0.2"`, and its answer is the same document with `"version": "0.2"`. In a `0.1` request `operation` is an unknown field, so every answer to a `0.1` request stays what it was. [SUB D1]
+- **Results.** A result is `{ "kind": "<operation>-result", "version": "<the request's version>", … }`; the grid's stays `grid-result`. A list in a result answers the request's list entry by entry: entry i answers entry i, in request order, with repeats kept. Grid positions, by contrast, are shared and sorted.
+- **Exact values in a request.** A frame, and a fraction's numerator and denominator, are canonical decimal strings (otherwise `decimal-text`); a component above `2^127 − 1` is `unrepresentable-value` at its own path, such as `points[0].fraction.denominator`. A coordinate is written as results write it: `bar` from 1 to 1,010,000 (`positive-whole-number`; limit `bar-number`), `span` from 1 to the number of `beatGrouping` entries (`positive-whole-number`; `allowed-range`) and `fraction` at least 0 and below 1 (`allowed-range`), in any terms. A frame position is `{ "frame": "…", "remainder": {…} }` at the request's `sampleRate`; `remainder` is optional (default `0/1`) and below 1 (`allowed-range`). [SUB D10]
+- **`resolve`.** A coordinate's time is (bar − 1) × B + start + fraction × length frames, where B is the length of a bar and start and length are the span's: the formula the grid uses for its positions. Each entry of the result's `points` has the shape of a grid position, with the same meanings: the coordinate (reduced), `time`, `elapsedSeconds`, `frames`, `divisions` and, with `frameRounding: "nearest"`, `nearestFrame`. `divisions` lists, ascending, each requested division that is available in that span and reaches the point (fraction × division is a whole number); it is `[]` when the request has none. `unavailableSpans` is the list a grid request with the same timeline and divisions returns. Resolving the coordinate of a grid position, with the same divisions and rounding, gives that position exactly.
+- **`reexpress`.** Each entry of `points` is either a coordinate, `{ "coordinate": {…} }`, resolved as above, or a frame position at `sampleRate`. Its `elapsedSeconds` s is its time ÷ `sampleRate`, exactly. At each target rate r in `sampleRates`, in the order given, its time is s × r, split into `frame` and `remainder` as everywhere else, with `frames` and, on request, `nearestFrame` as for a position. No coordinate is returned, so a frame position is accepted whatever bar it falls in. At the request's own `sampleRate` a point's time comes back exactly.
+- **The coordinate of a time.** A time t from 0 up to, but not including, the start of bar 1,010,001 has exactly one coordinate: its bar is floor(t ÷ B) + 1; its span is the one whose half-open interval [start, end) in that bar holds t; its fraction is (t − start) ÷ length. A time on a span or bar boundary belongs to the later span, with fraction `0/1`, as a tick does, and resolve maps the coordinate back to t exactly. No `0.2` operation returns the coordinate of a time. The shared inverse fixtures (C4, `InverseCase`) pin this correspondence in both directions: resolve is checked against them from `0.2`, and the operation that locates a time, planned for `0.3`, must reproduce them unchanged. [SUB D13]
+- **Exact results.** Results stay exact. A point whose reduced output needs a component above `2^127 − 1` is refused with `unrepresentable-value`, its `field` naming the point (`points[1]`). A wide intermediate alone never refuses a point whose reduced outputs fit, and nothing is rounded to fit. [SUB D4]
+- **All or nothing.** A request with `points` returns a result for every point, or one error that names the first failing item in the check order below. [SUB D5]
+
 ### Examples
 
-Each JSON example below is validated against the schema above (requests against `GridRequest`, results and their parts against `GridResult`, errors against `ContractError`), in addition to being parsed.
+Each JSON example below is validated against the schema above (requests against `GridRequest`, `ResolveRequest` or `ReexpressRequest`, results and their parts against the matching result, errors against `ContractError`), in addition to being parsed.
 
 The two requests U1 supports (120 quarter-note BPM, 4/4 grouped 1+1+1+1, 48 kHz, from bar 1):
 
@@ -363,6 +481,42 @@ An unavailable span (120 quarter-note BPM, 4/4, 48 kHz): division 24,001 has a s
   "framesPerStep": { "numerator": "24000", "denominator": "24001" } }
 ```
 
+From `0.2`, a `resolve` request and its result (one seventh of a beat, the position shown above):
+
+```json
+{ "version": "0.2", "operation": "resolve", "tempo": { "value": "120", "note": "quarter" },
+  "meter": { "numerator": 4, "denominator": 4 }, "beatGrouping": [1, 1, 1, 1], "sampleRate": 48000,
+  "points": [ { "bar": 1, "span": 1, "fraction": { "numerator": "1", "denominator": "7" } } ],
+  "divisions": [7], "frameRounding": "nearest" }
+```
+
+```json
+{ "kind": "resolve-result", "version": "0.2",
+  "points": [ { "coordinate": { "bar": 1, "span": 1, "fraction": { "numerator": "1", "denominator": "7" } },
+    "time": { "frame": "3428", "remainder": { "numerator": "4", "denominator": "7" } },
+    "elapsedSeconds": { "numerator": "1", "denominator": "14" },
+    "frames": ["3428", "3429"], "nearestFrame": "3429", "divisions": [7] } ],
+  "unavailableSpans": [] }
+```
+
+A `reexpress` request and its result (the same point at 44.1, 48 and 96 kHz; at 44.1 kHz it lands on a whole frame):
+
+```json
+{ "version": "0.2", "operation": "reexpress", "tempo": { "value": "120", "note": "quarter" },
+  "meter": { "numerator": 4, "denominator": 4 }, "beatGrouping": [1, 1, 1, 1], "sampleRate": 48000,
+  "points": [ { "coordinate": { "bar": 1, "span": 1, "fraction": { "numerator": "1", "denominator": "7" } } } ],
+  "sampleRates": [44100, 48000, 96000] }
+```
+
+```json
+{ "kind": "reexpress-result", "version": "0.2",
+  "points": [ { "elapsedSeconds": { "numerator": "1", "denominator": "14" },
+    "atRates": [
+      { "sampleRate": 44100, "time": { "frame": "3150", "remainder": { "numerator": "0", "denominator": "1" } }, "frames": ["3150"] },
+      { "sampleRate": 48000, "time": { "frame": "3428", "remainder": { "numerator": "4", "denominator": "7" } }, "frames": ["3428", "3429"] },
+      { "sampleRate": 96000, "time": { "frame": "6857", "remainder": { "numerator": "1", "denominator": "7" } }, "frames": ["6857", "6858"] } ] } ] }
+```
+
 ### Limits, in one place
 
 | Limit identifier (`limit.name`) | Value | What it bounds |
@@ -371,18 +525,21 @@ An unavailable span (120 quarter-note BPM, 4/4, 48 kHz): division 24,001 has a s
 | `json-nesting-depth` | 64 | How deeply objects and arrays are nested in the encoded request (command line and bridge only). Depth is the number of objects and arrays open at the same time: the root object is level 1, each object or array inside another adds one, and strings, numbers, `true`, `false` and `null` add none. 64 levels are accepted and level 65 is refused. |
 | `tempo-whole-digits` | 6 | Digits before the decimal point in the tempo text, counted as supplied |
 | `tempo-decimal-digits` | 6 | Digits after the decimal point in the tempo text, counted as supplied |
-| `sample-rate` | 1,000,000 | The sample rate in Hz |
+| `sample-rate` | 1,000,000 | The sample rate in Hz, and from 0.2 each target rate in `sampleRates` |
 | `start-bar` | 1,000,000 | The start bar |
 | `bar-count` | 10,000 | The number of bars |
 | `division` | 1,000,000 | One division number |
 | `divisions-per-request` | 64 | Divisions supplied, before duplicates are removed |
 | `positions` | 200,000 | The length of `positions` after exact deduplication, span starts included |
-| `exact-integer-magnitude` | 2^127 − 1 | The magnitude of a normalized exact integer component (`unrepresentable-value`, not `limit-exceeded`) |
+| `points-per-request` | 10,000 | From 0.2: the entries of `points` in a `resolve` or `reexpress` request, counted as supplied |
+| `bar-number` | 1,010,000 | From 0.2: the bar of a coordinate in a request |
+| `sample-rates-per-request` | 8 | From 0.2: the entries of `sampleRates` in a `reexpress` request, counted as supplied |
+| `exact-integer-magnitude` | 2^127 − 1 | The magnitude of a normalized exact integer component (`unrepresentable-value`, not `limit-exceeded`); from 0.2 also of each exact integer component of a request, as written |
 
 - A value at a limit is accepted and the first value beyond it is refused. A well-formed value above a documented input limit is `limit-exceeded`, with `limit.name` and `limit.value` (a decimal string) and, for `positions`, a `suggestion`. A value below a field's minimum is `invalid-field` (rule `positive-whole-number`). The meter numerator range 1 to 32 and the allowed denominators are rules, not input limits, so they are `invalid-field`. [REQ FR1.7, FR1.8]
 - **What the budget counts.** The `positions` limit is the maximum length of the `positions` list after exact deduplication; a position shared by several divisions counts once and a span start that is in `positions` counts as a position. The engine counts before it allocates that list: it merges the ordered subdivision streams by exact position, counts a shared tick once and rejects as soon as the count reaches 200,001. The counting pass may use bounded working state for the merge but stores no positions and builds no result. A division reported as unavailable in a group contributes no positions. One-frame eligibility and this budget are separate checks. [CQ8] [CQ16] [CQ17] [REQ FR4.4, FR4.6]
-- **What bounds the rest of the result.** The ruler is bounded by the bar count (at most 10,000 bars) and the beat groups per bar (at most 32, the meter numerator), so at most 320,000 beat-span entries; `bars` is returned even when `divisions` is empty. The unavailable spans are bounded at 2,048 entries (see "What each position and field means"). Nothing else in a result grows with the range.
-- There is no separate limit on the sum of the start bar and the bar count: each has its own limit, so the largest request has an inclusive end bar of 1,009,999 and an exclusive end bar of 1,010,000, far inside the exact bound. (Recorded in U2's Functional Design, rule BR3.4; the sentence of AC1.2.5 about a sum above the limit does not apply.) [CQ17]
+- **What bounds the rest of the result.** The ruler is bounded by the bar count (at most 10,000 bars) and the beat groups per bar (at most 32, the meter numerator), so at most 320,000 beat-span entries; `bars` is returned even when `divisions` is empty. The unavailable spans are bounded at 2,048 entries (see "What each position and field means"). Nothing else in a result grows with the range. From `0.2`, a `resolve` result has one entry per point (at most 10,000) and the same at most 2,048 unavailable spans, and a `reexpress` result has one entry per point with one entry per target rate (at most 80,000 rate entries); `positions` does not apply to either.
+- There is no separate limit on the sum of the start bar and the bar count: each has its own limit, so the largest request has an inclusive end bar of 1,009,999 and an exclusive end bar of 1,010,000, far inside the exact bound. (Recorded in U2's Functional Design, rule BR3.4; the sentence of AC1.2.5 about a sum above the limit does not apply.) That exclusive end is why `bar-number` is 1,010,000: a coordinate in a `0.2` request can name the first point of bar 1,010,000, where the largest grid range ends. [CQ17] [SUB D11]
 - The 1 MiB byte cap applies to **encoded** command line and WebAssembly requests only. The viewer's own bar bound `N` stays open (browser design, within Functional Design); the bars it shows must fit within both `N` and the request limit of 10,000 bars. [CQ17]
 
 #### Expected sizes and timings of the largest results (measured in U2)
@@ -400,9 +557,22 @@ Recorded on 2026-12-01 on an Apple M1 Pro (10 logical processors, 32 GiB), macOS
 
 A result at the `positions` limit is therefore about 54 to 60 MB of text (roughly 270 to 300 bytes per position), and the largest ruler is about 55 MB; the bridge needs about 250 MiB of WebAssembly memory for either, and a refusal for size costs a few milliseconds and no expansion. The 1 MiB byte cap does not apply to results. A caller that shows a grid (the viewer, in later units) should ask for far fewer positions than the limit allows.
 
+#### Computed sizes of the largest 0.2 results (computed, not measured)
+
+Computed from the result schema on 2026-12-04, as compact JSON with the trailing newline; no build was run. The **bound** puts every exact integer at 39 digits (every component is at most `2^127 − 1`), every optional part present, 64 divisions of up to 7 digits on every resolved point and 2,048 unavailable spans; no single request reaches it. The **typical** case was generated exactly from valid inputs only: 10,000 coordinates over bars 1 to 2,500 at 128 quarter-note BPM, 4/4, 44.1 kHz, with every fraction below 1 (fifths and sevenths), divisions 5 and 7 and `frameRounding: "nearest"`, and for `reexpress` the rates 8, 11.025, 16, 22.05, 32, 44.1, 48 and 96 kHz (that request is 835,838 bytes; the `resolve` request is 685,791 bytes). An earlier generator put a fraction of 1 or more, which is invalid, on 1,666 of its 10,000 points; the typical figures below replace its figures (2,958,479 and 13,001,150 bytes). They stay computed, not measured; the measured figures come from the 10,000-point Wasm run of the 0.2 work.
+
+| Case | Encoded response | Compared with the measured grid case f (59,819,084 bytes) |
+|------|------------------|-----------------------------------------------------------|
+| `resolve`, 10,000 points, bound | 11,315,578 bytes (1,090 per point) | 0.19 |
+| `reexpress`, 10,000 points × 8 rates, bound | 30,070,055 bytes (3,006 per point) | 0.50 |
+| `resolve`, 10,000 points, typical | 2,955,143 bytes | 0.05 |
+| `reexpress`, 10,000 points × 8 rates, typical | 13,002,077 bytes | 0.22 |
+
+Both bounds are below the measured grid results at the `positions` limit. The measured cases used 4.3 to 5.6 times their encoded size in WebAssembly memory, so the `reexpress` bound would need roughly 123 to 161 MiB (inferred, not measured). The 1 MiB request cap, not `points-per-request`, limits requests with long points: 10,000 points fit only when they average at most 103 bytes. The shortest coordinate is 65 bytes and the shortest frame position (`{"frame":"0"}`) 13 bytes, while at most 7,036 `resolve` coordinates, 6,392 `reexpress` coordinates or 5,956 frame positions fit when written with 39-digit components.
+
 ### Where each limit is tested
 
-Each reachable limit and the first value beyond it is tested at the public interfaces so the surfaces agree: every `limit.name` above except `exact-integer-magnitude`. U2 tests all of them through the library (the engine's `EngineApi`, on both the decoded and the typed paths); the command line tool and the bridge are exercised in U2 only with the U1 regressions, the large-integer sample rate and the oversized input, and U3 and U4 repeat the full limit set through those two surfaces with the shared cases in `fixtures/matrix/`. The byte cap is tested through the two encoded surfaces only, with the oversized input generated in the test. A typed Rust request starts at semantic validation. Because no legal wire request can reach `2^127 − 1`, that boundary is tested directly in the exact-value layer (`ExactArithmetic`), at the bound and one beyond it. `EngineApi`'s mapping to `unrepresentable-value` is tested directly by supplying a boundary error to it (a failure value from `ExactArithmetic` passed in as a test seam), so no wire request is needed. These semantic limits are tested from U2; U1 tests the decoder checks, its two narrow limit checks (tempo digits and the divisions count) and the two supported cases, with the two regression cases `0000000120` (`tempo-whole-digits`) and 65 division entries that reduce to {5, 6} (`divisions-per-request`), which both return `limit-exceeded` in U1 and U2. U2 also tests `99999999999999999999999` in `sampleRate` (`limit-exceeded`, `sample-rate`, for an integer too large for the native request type), `0.0000000` (`tempo-decimal-digits`) and `[0, 3]` in 4/4 (`positive-whole-number` at `beatGrouping[0]`); in U1 the `sampleRate` case returns `not-yet-supported`. A regression check also runs every request that U1 accepts through U2 and expects the same result. The typed Rust API is tested for the same limits on the values its types can represent. [CQ17] [CQ18] [CQ19] [REQ FR1.8, NFR2]
+Each reachable limit and the first value beyond it is tested at the public interfaces so the surfaces agree: every `limit.name` above except `exact-integer-magnitude`. U2 tests all of them through the library (the engine's `EngineApi`, on both the decoded and the typed paths); the command line tool and the bridge are exercised in U2 only with the U1 regressions, the large-integer sample rate and the oversized input, and U3 and U4 repeat the full limit set through those two surfaces with the shared cases in `fixtures/matrix/`. The byte cap is tested through the two encoded surfaces only, with the oversized input generated in the test. A typed Rust request starts at semantic validation. Because no legal grid request can reach `2^127 − 1`, that boundary is tested directly in the exact-value layer (`ExactArithmetic`), at the bound and one beyond it. `EngineApi`'s mapping to `unrepresentable-value` is tested directly by supplying a boundary error to it (a failure value from `ExactArithmetic` passed in as a test seam), so no wire request is needed. From `0.2` a `resolve` or `reexpress` request reaches the bound on the wire, so it is also tested through the three surfaces with raw-input cases (a request component one beyond the bound, and a point whose seconds need a 53-digit numerator) and with a success fixture whose time, as one fraction, exceeds the bound while every reduced output fits. The `0.2` limits `points-per-request`, `bar-number` and `sample-rates-per-request` are tested like the others, at the limit and one beyond it; the 10,001-point request is generated in the test, like the oversized input. These semantic limits are tested from U2; U1 tests the decoder checks, its two narrow limit checks (tempo digits and the divisions count) and the two supported cases, with the two regression cases `0000000120` (`tempo-whole-digits`) and 65 division entries that reduce to {5, 6} (`divisions-per-request`), which both return `limit-exceeded` in U1 and U2. U2 also tests `99999999999999999999999` in `sampleRate` (`limit-exceeded`, `sample-rate`, for an integer too large for the native request type), `0.0000000` (`tempo-decimal-digits`) and `[0, 3]` in 4/4 (`positive-whole-number` at `beatGrouping[0]`); in U1 the `sampleRate` case returns `not-yet-supported`. A regression check also runs every request that U1 accepts through U2 and expects the same result. The typed Rust API is tested for the same limits on the values its types can represent. [CQ17] [CQ18] [CQ19] [REQ FR1.8, NFR2]
 
 ### Errors and the order in which a request is checked
 
@@ -411,8 +581,10 @@ Each reachable limit and the first value beyond it is tested at the public inter
 1. **Size.** The encoded input is limited to 1,048,576 UTF-8 bytes while it is read; more is `limit-exceeded`, limit `request-bytes`.
 2. **Document.** The input must be non-empty, valid UTF-8 and one valid JSON document, whatever its nesting. Valid JSON is never reported as `not-json` because of how deep it is. (One other narrow case: a string holding an unpaired `\u` surrogate escape, such as `"\ud800"`, is not representable as text, so the decoder treats it as `not-json`.) A valid document nested more than 64 levels (counted as in the limits table) is `limit-exceeded`, limit `json-nesting-depth`, with no field and no rule; the depth check is made on the whole valid document before the repeated-key and root checks, so a document that is both too deep and repeats a key reports the depth limit. Then there must be no duplicate key in any object (at any depth) and the root value must be an object. Otherwise `malformed-request` with the rule `empty-input`, `not-utf-8`, `not-json`, `duplicate-key` or `not-an-object`.
 3. **Version.** A missing version is `invalid-field` (field `version`, rule `required`); a version that is not a string is `invalid-field` (rule `wrong-type`); a string that is not `major.minor` (`"99"`, `"v1"`) is `invalid-field` (rule `version-format`). A well-formed version that is not supported (`"99.0"`) is `unsupported-version`, which lists the supported versions.
-4. **Unknown fields.** A request field the version does not define, at any depth, is `invalid-field`, rule `unknown-field`, with the field path.
+   - **3b. Operation (from 0.2).** In a `0.2` request `operation` is optional and defaults to `grid`. A value that is not a string, including `null`, is `invalid-field` (field `operation`, rule `wrong-type`); a string other than `grid`, `resolve` and `reexpress` is `invalid-field` (rule `allowed-value`). In a `0.1` request this step does not run, and `operation` is an unknown field at step 4. [SUB D1]
+4. **Unknown fields.** A request field the version does not define, at any depth, is `invalid-field`, rule `unknown-field`, with the field path. From `0.2` the defined fields also depend on the operation (see the request schemas). The root is checked first, in document order, then `tempo` and `meter`, as in `0.1`; from `0.2` then each entry of `points` that is an object, in order, followed by its nested objects (`fraction`; or `coordinate`, its `fraction`, then `remainder`).
 5. **Shape of each field, in the fixed order** (version, `tempo.value`, `tempo.note`, `tempo.dotted`, `meter.numerator`, `meter.denominator`, `beatGrouping` and each entry, `sampleRate`, `startBar`, `barCount`, `divisions` and each entry, `frameRounding`): a missing required field is `invalid-field` (rule `required`); a value of the wrong JSON type, including `null`, is `invalid-field` (rule `wrong-type`). **Integer tokens are checked for spelling before any numeric conversion**: in an integer field a token spelled with a decimal point or an exponent (`1.0`, `1e0`, `1E0`) is `invalid-field` with the rule `whole-number`, whatever its value. A token spelled as whole-number digits is read exactly at any length and kept as an exact value (or its original token) until its field-limit check, so a very large integer reaches the limit checks instead of overflowing or being narrowed first.
+   From `0.2` the order continues after `sampleRate` with the operation's own fields: for `resolve`, `points` and each entry (`bar`, `span`, `fraction.numerator`, `fraction.denominator`), then `divisions` and each entry, then `frameRounding`; for `reexpress`, `points` and each entry, then `sampleRates` and each entry, then `frameRounding`. A `reexpress` entry must first have exactly one form, or it is `invalid-field` at `points[0]` and so on with the rule `item-form` (neither or both of `coordinate` and `frame`, or a `remainder` without `frame`); then come the parts of its form in order (`coordinate.bar`, `coordinate.span`, `coordinate.fraction.numerator`, `coordinate.fraction.denominator`; or `frame`, `remainder.numerator`, `remainder.denominator`). An exact integer string that is not canonical decimal text is `invalid-field` with the rule `decimal-text`. [SUB D10]
 
 **Support in U1 (after step 5, with two narrow limit checks)**
 
@@ -429,10 +601,12 @@ U1 runs two narrow limit checks, in the fixed field order, then recognises its t
    - **Beat grouping.** Every entry is validated in order first: an entry below 1 is `invalid-field` (`positive-whole-number`) at its own path, such as `beatGrouping[0]`; only then must the sum equal the numerator (`grouping-sum`, which also covers an empty list). So `[0, 3]` in 4/4 fails at `beatGrouping[0]` with `positive-whole-number`, not with `grouping-sum`.
    - **Whole numbers.** An integer below 1 in `sampleRate`, `startBar`, `barCount` or a division is `positive-whole-number`; a correctly spelled integer above its maximum, of any size, is `limit-exceeded` with the limit name.
    - **Divisions.** More than 64 divisions is `limit-exceeded` (`divisions-per-request`), checked before the entries; then each entry in order.
-7. **Derived values and result size.** An exact result above `2^127 − 1` is `unrepresentable-value`; a request whose distinct positions would exceed 200,000 is `limit-exceeded` (`positions`).
+   - **Points (from 0.2).** More than 10,000 entries is `limit-exceeded` (`points-per-request`), checked before the entries; then each entry in order, and within an entry its parts in order. A bar below 1 is `positive-whole-number` and above 1,010,000 `limit-exceeded` (`bar-number`). A span below 1 is `positive-whole-number` and above the number of `beatGrouping` entries `allowed-range`. A frame above `2^127 − 1` is `unrepresentable-value` at its path. In each fraction (a coordinate's `fraction`, a frame position's `remainder`) the numerator and then the denominator are checked: a component above `2^127 − 1` is `unrepresentable-value` at its own path, and a denominator of 0 is `positive-whole-number`; then a fraction that is not below 1 is `allowed-range` at the fraction's path.
+   - **Sample rates (from 0.2).** An empty list is `allowed-range` (field `sampleRates`); more than 8 entries is `limit-exceeded` (`sample-rates-per-request`), checked before the entries; then each entry in order: below 1 is `positive-whole-number` and above 1,000,000 `limit-exceeded` (`sample-rate`), at `sampleRates[0]` and so on.
+7. **Derived values and result size.** An exact result above `2^127 − 1` is `unrepresentable-value`; a request whose distinct positions would exceed 200,000 is `limit-exceeded` (`positions`). From `0.2`, in `resolve` and `reexpress`, point by point in request order: a point whose reduced output needs a component above `2^127 − 1` is `unrepresentable-value`, with `field` naming the point (`points[1]`); a wide intermediate alone never refuses a point whose reduced outputs fit. [SUB D4]
 8. **Support.** In U2 and later every valid request is supported, and `not-yet-supported` is no longer returned for it.
 
-Exactly one error is returned: the first problem found, so the same bad request always gives the same error. No partial result is ever returned. [CQ9] [CQ17] [CQ18] [REQ FR1.7, NFR10]
+Exactly one error is returned: the first problem found, so the same bad request always gives the same error. No partial result is ever returned. A request with `points` is all or nothing: every point is answered, or the request gets one error naming the first failing item. Each step runs over every point before the next step starts, because the decoder (steps 1 to 5) answers before `EngineApi` (steps 6 to 8), so a shape fault in `points[2]` is reported before a value fault in `points[1]`; within one step the lowest index is reported. [CQ9] [CQ17] [CQ18] [SUB D5] [REQ FR1.7, NFR10]
 
 | Code | Fields beyond `kind`, `version`, `code` and `message` |
 |------|-------------------------------------------------------|
@@ -440,11 +614,11 @@ Exactly one error is returned: the first problem found, so the same bad request 
 | `invalid-field` | `field`, `rule`; and `requestedVersion` when the fault is in the version and it can be read as a string |
 | `unsupported-version` | `requestedVersion`, `supportedVersions` |
 | `limit-exceeded` | `limit` (`name`, `value`); `field` for a field limit; `suggestion` for `positions` |
-| `unrepresentable-value` | `rule`, `limit` (`exact-integer-magnitude`); `field` where it can be named |
+| `unrepresentable-value` | `rule`, `limit` (`exact-integer-magnitude`); `field` where it can be named (from `0.2`, the request component, such as `points[0].fraction.denominator`, or the point whose output needs the value, such as `points[1]`) |
 | `not-yet-supported` | `rule` |
 | `internal-failure` | `rule` |
 
-The `version` of an error is the requested version when it is supported; otherwise (missing, malformed or unsupported) it is the **highest supported version**, and `requestedVersion` carries what was asked when it can be read as a string. The stable `code` and the plain-language `message` are what the viewer shows, message first and code second. [CQ9] [REQ FR5.5, FR6.3]
+The `version` of an error is the request's version once the decoder has identified it at step 3: present, a string, written `major.minor` and supported. An error found before that, at steps 1 and 2 or by step 3's own `required`, `wrong-type`, `version-format` and `unsupported-version`, carries `"0.1"` in this release, and so does every error built outside a decoded request: a command line argument, a read or write failure, a caught panic, the WebAssembly start failure and the encoder's fallback text. Every such error uses only `0.1` vocabulary, so `"0.1"` describes it exactly; a release that stops supporting `0.1` must restate this rule. `requestedVersion` carries what was asked when it can be read as a string. The stable `code` and the plain-language `message` are what the viewer shows, message first and code second. [CQ9] [SUB D2] [REQ FR5.5, FR6.3]
 
 ### Public vocabulary
 
@@ -460,21 +634,23 @@ The `version` of an error is the requested version when it is supported; otherwi
 | | `unexpected-argument` | The tool was started with an argument |
 | `invalid-field` | `required` | A required field is missing |
 | | `wrong-type` | The value has the wrong JSON type (including `null`) |
-| | `unknown-field` | The field is not defined by the requested version |
+| | `unknown-field` | The field is not defined by the requested version (from 0.2, for the requested operation) |
 | | `version-format` | The version is not a `major.minor` string |
 | | `whole-number` | An integer field is spelled with a decimal point or an exponent |
-| | `positive-whole-number` | A whole number below 1 where 1 or more is required |
+| | `positive-whole-number` | A whole number below 1 where 1 or more is required (from 0.2 also a coordinate's bar or span, a fraction's denominator and a target sample rate) |
 | | `tempo-text` | The tempo is not digits with an optional decimal point and digits |
 | | `greater-than-zero` | The tempo reads as zero |
-| | `allowed-value` | The value is not one of the allowed values |
-| | `allowed-range` | The meter numerator is outside 1 to 32 |
+| | `allowed-value` | The value is not one of the allowed values (from 0.2 also `operation`) |
+| | `allowed-range` | The meter numerator is outside 1 to 32; from 0.2 also a coordinate's span above the number of beat groups, a fraction or remainder that is not below 1, and an empty `sampleRates` |
 | | `grouping-sum` | The beat grouping is empty or does not add up to the numerator |
-| `unrepresentable-value` | `exact-value-bound` | An exact result exceeds `2^127 − 1` |
+| | `decimal-text` | From 0.2: an exact integer in a request is not canonical decimal text (digits only, no sign, no leading zeros, `0` for zero) |
+| | `item-form` | From 0.2: a `reexpress` point has neither or both of `coordinate` and `frame`, or a `remainder` without `frame` |
+| `unrepresentable-value` | `exact-value-bound` | An exact result exceeds `2^127 − 1`; from 0.2 also an exact integer component of a request |
 | `not-yet-supported` | `first-slice-subset` | A request that passed the decoder checks but is outside U1's two supported cases |
 | `internal-failure` | `engine-failure` | The engine failed |
 | | `wasm-start-failure` | The WebAssembly module could not load or start |
 
-**`limit.name` values:** the identifiers in the limits table. **`field` paths:** `version`, `tempo`, `tempo.value`, `tempo.note`, `tempo.dotted`, `meter`, `meter.numerator`, `meter.denominator`, `beatGrouping`, `beatGrouping[0]` (entries count from 0), `sampleRate`, `startBar`, `barCount`, `divisions`, `divisions[0]`, `frameRounding`, and for an unknown field its own path (`bogus`, `tempo.bogus`).
+**`limit.name` values:** the identifiers in the limits table. **`field` paths:** `version`, `tempo`, `tempo.value`, `tempo.note`, `tempo.dotted`, `meter`, `meter.numerator`, `meter.denominator`, `beatGrouping`, `beatGrouping[0]` (entries count from 0), `sampleRate`, `startBar`, `barCount`, `divisions`, `divisions[0]`, `frameRounding`, and for an unknown field its own path (`bogus`, `tempo.bogus`). From `0.2` also `operation`; `points`, `points[0]` (entries count from 0) and the parts of an entry: `points[0].bar`, `points[0].span`, `points[0].fraction`, `points[0].fraction.numerator` and `points[0].fraction.denominator` in `resolve`; `points[0].coordinate` and the same parts below it (`points[0].coordinate.bar` and so on), `points[0].frame`, `points[0].remainder`, `points[0].remainder.numerator` and `points[0].remainder.denominator` in `reexpress`; and `sampleRates`, `sampleRates[0]`.
 
 ### One example for each case
 
@@ -571,21 +747,21 @@ The `version` of an error is the requested version when it is supported; otherwi
   "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
   "message": "A required exact value is too large to represent." }
 ```
-(the shape is shown for completeness; no legal wire request reaches it, so it is produced and tested in the exact-value layer and in `EngineApi` with a supplied boundary error.)
+(for a grid request the shape is shown for completeness: no legal grid request reaches it, so it is produced and tested in the exact-value layer and in `EngineApi` with a supplied boundary error. From `0.2` a `resolve` or `reexpress` request can reach it, and then `field` names the point or the request component; see the `0.2` cases below.)
 
-The version cases, with the version `"0.1"` supported:
+The version cases, with the versions `"0.1"` and `"0.2"` supported:
 
 ```json
 { "kind": "error", "version": "0.1", "requestedVersion": "99", "code": "invalid-field", "field": "version",
   "rule": "version-format", "message": "The version must be written as major.minor, such as 0.1." }
 ```
-(`"version": "99"`: not well formed. A missing version gives rule `required` and a number such as `0.1` gives `wrong-type`; in both the envelope `version` is the highest supported version, and a missing version has no `requestedVersion`.)
+(`"version": "99"`: not well formed. A missing version gives rule `required` and a number such as `0.1` gives `wrong-type`; in both the envelope `version` is `"0.1"` in this release, because no supported version was identified, and a missing version has no `requestedVersion`.)
 
 ```json
 { "kind": "error", "version": "0.1", "requestedVersion": "99.0", "code": "unsupported-version",
-  "message": "Contract version 99.0 is not supported. Supported versions: 0.1.", "supportedVersions": ["0.1"] }
+  "message": "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2.", "supportedVersions": ["0.1", "0.2"] }
 ```
-(`"version": "99.0"`: well formed but unsupported.)
+(`"version": "99.0"`: well formed but unsupported. The envelope `version` is `"0.1"` in this release. This is the one recorded `0.1` case whose expected error changes in `0.2`: `fixtures/raw/version-99-0.json` gains the second supported version.)
 
 ```json
 { "kind": "error", "version": "0.1", "code": "not-yet-supported", "rule": "first-slice-subset",
@@ -597,6 +773,64 @@ The version cases, with the version `"0.1"` supported:
 { "kind": "error", "version": "0.1", "code": "internal-failure", "rule": "wasm-start-failure",
   "message": "The engine could not start in the browser. Reload the page to try again." }
 ```
+
+The `0.2` cases. Each is found after a supported version is identified and carries that version, except the first, which is a `0.1` request, and the third, which is refused before any version is identified:
+
+```json
+{ "kind": "error", "version": "0.1", "code": "invalid-field", "field": "operation", "rule": "unknown-field",
+  "message": "The request has a field this version does not define: operation." }
+```
+(a `0.1` request with `"operation": "grid"`: the field does not exist in `0.1`, whatever its value.)
+
+```json
+{ "kind": "error", "version": "0.2", "code": "invalid-field", "field": "operation", "rule": "allowed-value",
+  "message": "Operation must be one of grid, resolve or reexpress." }
+```
+(`"operation": "locate"` in a `0.2` request; step 3b.)
+
+```json
+{ "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "duplicate-key",
+  "message": "The request repeats the key operation." }
+```
+(`{"version":"0.2","operation":"resolve","operation":"resolve"}`: refused at step 2, before any version is identified.)
+
+```json
+{ "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[0].fraction.numerator", "rule": "decimal-text",
+  "message": "Points[0] fraction numerator must be written as digits with no sign and no leading zeros, such as 3 or 0." }
+```
+(`"numerator": "01"` in a `resolve` point.)
+
+```json
+{ "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[0]", "rule": "item-form",
+  "message": "Points[0] must have exactly one of coordinate and frame." }
+```
+(a `reexpress` point with both `coordinate` and `frame`.)
+
+```json
+{ "kind": "error", "version": "0.2", "code": "limit-exceeded", "field": "points[0].bar",
+  "limit": { "name": "bar-number", "value": "1010000" },
+  "message": "Points[0] bar is above the limit of 1010000." }
+```
+
+```json
+{ "kind": "error", "version": "0.2", "code": "limit-exceeded", "field": "points",
+  "limit": { "name": "points-per-request", "value": "10000" },
+  "message": "The request lists more than 10000 points." }
+```
+(10,001 entries; the test generates this request.)
+
+```json
+{ "kind": "error", "version": "0.2", "code": "limit-exceeded", "field": "sampleRates",
+  "limit": { "name": "sample-rates-per-request", "value": "8" },
+  "message": "The request lists more than 8 sample rates." }
+```
+
+```json
+{ "kind": "error", "version": "0.2", "code": "unrepresentable-value", "field": "points[1]", "rule": "exact-value-bound",
+  "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+  "message": "A required exact value is too large to represent." }
+```
+(at 0.000001 quarter-note BPM, 4/4 and 1,000,000 Hz, `points[1]` is bar 1,000,000, span 1, fraction 1/(2^127 − 1): its time fits, but its seconds need a 53-digit numerator. `points[0]` was valid, and nothing is returned for it.)
 
 ### Tempo text
 
@@ -616,6 +850,7 @@ Any other request that passes the decoder and the two narrow limits returns `not
 ### Versioning and breaking changes
 
 - The contract starts at `0.1`. A request names one exact version, and the engine supports a listed set; there is no "latest". An unsupported version is refused with the supported set. [REQ FR5.1, FR5.5]
+- `0.2` adds the optional `operation` field and the `resolve` and `reexpress` operations, and the supported set becomes `0.1` and `0.2`. A `0.1` request is answered exactly as before: `operation` and the other `0.2` fields are unknown in it, and its results and errors are unchanged. A `0.2` grid request gets the `0.1` answer with `"version": "0.2"`. The only recorded `0.1` case that changes is the unsupported-version one, because the supported set it lists has grown. [SUB D1] [SUB D2]
 - Until the owner declares `1.0`, a new version may break compatibility. From `1.0` a change that breaks callers needs a new major version. The owner declares `1.0` explicitly. [REQ FR5.4]
 - An additive change (a new optional field) raises the minor number. Because unknown request fields are refused, a request may use a new field only under the version that defines it. Callers **ignore unknown fields in results**, so a result can gain fields in a later minor version. Request schemas stay strict and response schemas stay open.
 - A new `rule` name under an existing `code` is an additive vocabulary entry and leaves the version at `0.1`: a caller that meets a rule name it does not know under a code it knows treats it as that code. `unexpected-argument` (added in U3) is returned only by the command line tool, before any request exists, so it never appears in an answer to a request.
@@ -626,8 +861,8 @@ Any other request that passes the decoder and the two narrow limits returns `not
 | Aspect | Agreement |
 |--------|-----------|
 | Arguments | None. The tool takes no arguments and no flags: it is run as `timetravel < request.json`. Any argument at all, including `--help`, an empty argument or one that is not valid UTF-8, is refused with `malformed-request` and the rule `unexpected-argument` (exit `2`): one error line on standard error, nothing on standard output, and standard input is not read. The message shows the invocation and never repeats the argument. |
-| Input | One UTF-8 JSON `GridRequest` read from standard input through end of input. Trailing JSON whitespace is allowed. The 1,048,576-byte limit is enforced while reading, and the input then goes to the shared decoder. |
-| Success | One `GridResult` written as one newline-terminated line on standard output. **Standard error is empty.** Exit code `0`. |
+| Input | One UTF-8 JSON request (a `GridRequest`, or from `0.2` a `ResolveRequest` or `ReexpressRequest`) read from standard input through end of input. Trailing JSON whitespace is allowed. The 1,048,576-byte limit is enforced while reading, and the input then goes to the shared decoder. |
+| Success | One result document (`GridResult`, or from `0.2` `ResolveResult` or `ReexpressResult`) written as one newline-terminated line on standard output. **Standard error is empty.** Exit code `0`. |
 | Failure | One `ContractError` written as one newline-terminated line on standard error. **Standard output is empty.** Any text on standard error therefore means a failure. The one exception is an input or output failure while writing a result: the result is built before anything is written, but if the write to standard output fails after part of it was written, that output cannot be taken back; the tool then exits `1` and writes one `internal-failure` to standard error if it is still writable. (NFR Design decision, U1.) |
 | Exit codes | `0` success. `1` internal failure. `2` request failures: every `malformed-request`, `invalid-field`, `unsupported-version`, `limit-exceeded` (including an oversized request), `unrepresentable-value` and `not-yet-supported`. |
 | Logic | None of its own. It reads, calls the shared decoder and `EngineApi`, and reports; the engine decides validity. |
@@ -638,7 +873,7 @@ Any other request that passes the decoder and the two narrow limits returns `not
 
 | Aspect | Agreement |
 |--------|-----------|
-| Call | One call takes one request document (a UTF-8 JSON **string**) and returns one outcome document: a `GridResult` on success or a `ContractError` on failure. The two are told apart by their `kind` field. The bridge measures the UTF-8 byte length of the string against the 1,048,576-byte cap, then calls the shared decoder. |
+| Call | One call takes one request document (a UTF-8 JSON **string**) and returns one outcome document: a result document (`GridResult`, or from `0.2` `ResolveResult` or `ReexpressResult`) on success or a `ContractError` on failure. They are told apart by their `kind` field. The bridge measures the UTF-8 byte length of the string against the 1,048,576-byte cap, then calls the shared decoder. |
 | Text or bytes | The call takes text. Invalid UTF-8 cannot be written as a text string, so the invalid-UTF-8 raw-input case is tested through the command line tool and the shared byte decoder. It runs through the public bridge only if the bridge also accepts bytes (an optional entry decided in Functional Design); a text-only bridge still runs the malformed-JSON, duplicate-key, wrong-type, unknown-field and other invalid-field cases. |
 | Same meaning | The same requests give the same results and errors as the library and the command line tool. Exact values are the decimal strings of C1, so no value is rounded crossing the boundary. |
 | Result conversion | Part of the typical-request time target (two bars, 120 quarter-note BPM, 4/4, 48 kHz, five rows, under 50 ms at the 95th percentile). |
@@ -649,20 +884,22 @@ Any other request that passes the decoder and the two narrow limits returns `not
 
 ## C4. Recorded-response files
 
-`RecordedResponses` owns two separate fixture formats and the lookup. Grid fixtures hold typed request and result pairs. Raw-input cases hold raw text or bytes so boundary tests can reach errors that no typed request can express.
+`RecordedResponses` owns two separate fixture formats and the lookup. Grid fixtures hold typed request and result pairs. Raw-input cases hold raw text or bytes so boundary tests can reach errors that no typed request can express. From `0.2` the `RecordedExample` shape also holds the operation fixtures, and a third format, `InverseCase`, pins coordinates and times that are exact inverses.
 
 ```yaml
-# shared-schema: fixtures owned by RecordedResponses (one JSON file per example), contract version 0.1
-RecordedExample:           # a grid fixture: cross-surface grid checks and the viewer's recorded mode
+# shared-schema: fixtures owned by RecordedResponses (one JSON file per example), contract versions 0.1 and 0.2
+RecordedExample:           # a grid fixture (cross-surface grid checks and the viewer's recorded mode) or, from 0.2, an operation fixture (cross-surface checks only)
   type: object
   additionalProperties: false
   required: [name, description, request, expected]
   properties:
     name:        { type: string }                    # the example name, stable and unique
     description: { type: string }
-    request:     { $ref: '#/definitions/GridRequest' }       # a C1 request, written exactly as it would be sent
-    expected:                                        # one C1 outcome: a GridResult or a ContractError
-      oneOf: [ { $ref: '#/definitions/GridResult' }, { $ref: '#/definitions/ContractError' } ]
+    request:                                         # a C1 request, written exactly as it would be sent
+      oneOf: [ { $ref: '#/definitions/GridRequest' }, { $ref: '#/definitions/ResolveRequest' }, { $ref: '#/definitions/ReexpressRequest' } ]
+    expected:                                        # one C1 outcome: the result of the request's operation or a ContractError
+      oneOf: [ { $ref: '#/definitions/GridResult' }, { $ref: '#/definitions/ResolveResult' }, { $ref: '#/definitions/ReexpressResult' },
+               { $ref: '#/definitions/ContractError' } ]
 
 RawInputCase:              # a boundary test: input exactly as it arrives at the command line or the bridge
   type: object
@@ -684,10 +921,40 @@ RawInputCase:              # a boundary test: input exactly as it arrives at the
           properties:
             bytesHex: { type: string, pattern: '^([0-9a-f]{2})*$' }
     expected:    { $ref: '#/definitions/ContractError' }
+
+InverseCase:               # from 0.2: coordinates and times that are exact inverses (fixtures/inverse/)
+  type: object
+  additionalProperties: false
+  required: [name, description, timeline, pairs]
+  properties:
+    name:        { type: string }                    # stable and unique
+    description: { type: string }
+    timeline:                                        # exactly the four timeline fields, written as a request writes them; no version
+      type: object
+      additionalProperties: false
+      required: [tempo, meter, beatGrouping, sampleRate]
+      properties:
+        tempo:        { $ref: '#/definitions/GridRequest/properties/tempo' }
+        meter:        { $ref: '#/definitions/GridRequest/properties/meter' }
+        beatGrouping: { $ref: '#/definitions/GridRequest/properties/beatGrouping' }
+        sampleRate:   { $ref: '#/definitions/GridRequest/properties/sampleRate' }
+    pairs:                                           # each coordinate is the one coordinate of its time; all canonical, every fraction reduced
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [coordinate, time, elapsedSeconds]
+        properties:
+          coordinate:     { $ref: '#/definitions/MusicalCoordinate' }
+          time:           { $ref: '#/definitions/FramePosition' }
+          elapsedSeconds: { $ref: '#/definitions/Fraction' }
 ```
 
 - **Grid fixtures** serve the cross-surface grid checks (library, command line tool, bridge) and the viewer's recorded mode. **Lookup call:** `lookup(request) → record | miss`. The record that matches is the one whose `request` is identical after parsing, with its divisions compared as a sorted list without duplicates and `frameRounding` included. A miss is a normal answer, not a contract error. The lookup reads grid fixtures only. **Lookup key rule (U4):** two requests have the same key when (1) the tempo text is identical exactly as supplied (`120` and `120.0` are different keys: the text is never normalised), the version, the note, the meter, the beat grouping, the sample rate, the start bar and the bar count are equal, and `dotted` is compared after its default is applied (an omitted `dotted` equals `false`); (2) the divisions are compared as a list sorted ascending by numeric value and without duplicates (so `[6, 5, 5]` and `[5, 6]` are one key), the count limit of 64 division entries being checked on the list **as supplied, before sorting and removing duplicates**, so a request with more than 64 entries has no key and is always a miss, even when it would reduce to a key that is in the set; and (3) `frameRounding` is compared as supplied (an omitted value and `"nearest"` are different keys, because the result differs). When a set is built, two examples with the same key, two with the same name, a text that is not a grid fixture (named by its place in the list) and an example that cannot be keyed are refused, naming the examples, and no partly built set is returned. The key rule is pinned by the lookup tests (scenarios S8 to S13 of U4); the contract version stays `0.1`.
-- **Raw-input cases** are used by boundary tests through the command line tool and the shared byte decoder (and through the bridge when it can accept the input: text always, bytes only if it has a bytes entry). They cover malformed JSON, invalid UTF-8, a repeated key, wrong field types and unknown fields. **Oversized input is generated in the test** (for example a document of 1,048,577 bytes) and is not stored. Typed Rust calls do not use raw-input cases, because they have no encoded input.
+- **Raw-input cases** are used by boundary tests through the command line tool and the shared byte decoder (and through the bridge when it can accept the input: text always, bytes only if it has a bytes entry). They cover malformed JSON, invalid UTF-8, a repeated key, wrong field types and unknown fields. **Oversized input is generated in the test** (for example a document of 1,048,577 bytes) and is not stored. From `0.2` the 10,001-point request is generated in the same way. Typed Rust calls do not use raw-input cases, because they have no encoded input.
+- **Operation fixtures (from 0.2)** use the `RecordedExample` shape in `fixtures/envelope/` (a `0.2` grid request with `operation` omitted and named), `fixtures/resolve/` and `fixtures/reexpress/`. The cross-surface checks run each through the library, the command line tool and the bridge, as for grid fixtures. They are outside the lookup, which reads grid fixtures only, so no `0.2` request can match a recorded `0.1` example. A further check runs every grid fixture under `0.2`, with `operation` omitted and named, and expects its `0.1` outcome with only the version changed.
+- **Inverse fixtures (from 0.2)** are `InverseCase` files in `fixtures/inverse/`: three timelines and 20 pairs, covering a 4/4 bar line between frames, an uneven 7/8 grouping on whole frames, a 7/8 grouping whose span boundaries and bar line fall between frames, and the first point of bar 1,010,000. In `0.2` each pair's coordinate is resolved through the three surfaces and must give the pair's `time` and `elapsedSeconds` exactly, and the reference model that writes the files also checks the coordinate rule from each time. The files do not change when locating ships in `0.3`: it must give each pair's coordinate from its `time` and from its `elapsedSeconds`. [SUB D13]
 - **Worked grid fixtures recorded from the start:** bars 5 to 8 (frames 384,000 to 767,999), the half-beat at frame 12,000, one seventh of a beat, the 1/5 and 1/6 ticks, the 128 BPM bar boundary (with and without `frameRounding`), the four agreed meters (4/4, 3/4, 6/8 grouped 3+3 with a dotted-quarter tempo, 7/8 grouped 2+2+3), and representative results. **Divisions 24,000 and 24,001 are not recorded** (U4 departure, the owner's decision at U4 Functional Design Q2): the eligible result is about 25 MB, far over the 60 KB per file the team agreed. They are checked at run time against the independent reference model through one committed request file, `fixtures/matrix/divisions-24000-24001.json` (120 quarter-note BPM, 4/4, 48 kHz, one bar, divisions 24,000 and 24,001): the library's result must equal the model's (the engine crate's `model_agrees_on_divisions_24000_and_24001`), and the real program and the compiled bridge must equal the library's (the CLI crate's matrix tests), both in step 4c of `scripts/check.sh`; division 24,000 is available (a step of exactly one frame) and division 24,001 is unavailable with `framesPerStep` 24,000/24,001. This departs on purpose from AC6.2.2, the unit definition and `components.md`, which keep their wording. U1 records its two cases as grid fixtures and the two limit regressions (`0000000120` and 65 division entries that reduce to {5, 6}, both `limit-exceeded`) as **raw-input fixtures**, outside the viewer's recorded-response lookup, so the 65-entry request never matches the {5, 6} success fixture after duplicates are removed; U4 adds the rest and the tested-range checks. U1's success fixtures must still pass in U2, as must every other request that U1 accepts; `not-yet-supported` fixtures recorded in U1 may be superseded.
 - Live grid generation never depends on the fixtures. The cross-surface checks in the test suite run each grid fixture through the library, the command line tool and the bridge and compare. [REQ FR6.5, FR6.6]
 
@@ -756,6 +1023,7 @@ These are logical interfaces between building blocks. Their content and directio
 | Viewer input (not a wire contract) | The bar-count limit N for the viewer's Bars to show; the chosen value must not exceed 10,001, so that N − 1 stays within the request limit of 10,000 bars | Functional Design (browser design) | U5 builds the Bars to show check |
 | C1 | The Rust representation of the typed equivalents of the messages, and the crate, function and type names; the logical model and the wire format above are fixed | Functional Design and Code Generation | U1 |
 | C1 | The plain-language `message` wording of each error (the codes, rules, limit names and field paths are fixed here) | Functional Design | U1 records its first error examples; U4 records the rest |
+| C1 (0.2) | The Rust names of the `0.2` entry points and types, and the final `message` wording of the `0.2` errors (the codes, rules, limit names and field paths are fixed here) | Functional Design for `0.2` | Before `0.2` is built |
 | C2 | The command line tool's name and any option names (none is needed by the contract) | Functional Design | U1 |
 | C3 | The exact WebAssembly binding shape for the one call, and whether the bridge also offers an entry that accepts bytes (which decides whether the invalid-UTF-8 case also runs through the bridge) | Functional Design | U1 |
 

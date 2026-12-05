@@ -22,16 +22,35 @@
 //!   note ([`timeline::CountedNote`]) and the frame rounding
 //!   ([`generator::FrameRounding`]) as enumerations. This is the main path.
 //! * [`api::answer_encoded`] answers the bytes of one JSON request, exactly as
-//!   the command line tool and the bridge do.
+//!   the command line tool and the bridge did in contract 0.1. It answers the
+//!   grid only.
 //! * [`api::answer`] answers a request already read by [`decode_request`].
 //!
-//! The three share the semantic validation: the version, each field's value in
-//! the fixed order, the derived values and the result size. The JSON path also
+//! Contract 0.2 adds two operations beside the grid, `resolve` (coordinates to
+//! exact times) and `reexpress` (times at other sample rates), and a request
+//! that names its `operation`:
+//!
+//! * [`api::answer_any_encoded`] answers the bytes of one JSON request of any
+//!   operation and returns a [`timetravel_contract::Answer`]: a grid, a resolve
+//!   or a reexpress result. It is the entry the command line tool and the
+//!   bridge call. A 0.1 request gets exactly the answer [`api::answer_encoded`]
+//!   gives.
+//! * [`api::answer_resolve_typed`] and [`api::answer_reexpress_typed`] answer a
+//!   [`api::TypedResolveRequest`] and a [`api::TypedReexpressRequest`], with
+//!   coordinates ([`api::TypedCoordinate`]) and points ([`api::TypedPoint`])
+//!   in bounded types; [`api::answer_any`], [`api::answer_resolve`] and
+//!   [`api::answer_reexpress`] answer a request already decoded by
+//!   [`decode_any_request`].
+//!
+//! All of them share the semantic validation: the version, each field's value
+//! in the fixed order (the timeline fields first, then the operation's own),
+//! the derived values and the result size. The JSON path also
 //! runs the decoder's input checks, which a typed request cannot fail: size, an
 //! empty input, UTF-8, JSON syntax and nesting, repeated keys, the root object,
 //! unknown and missing fields, JSON types, and integer spelling. Each returns
-//! one [`GridResult`] or one [`ContractError`]: the first problem found, never
-//! a partial result. A `ContractError` implements neither `Display` nor
+//! one result or one [`ContractError`]: the first problem found, never a
+//! partial result (a request with `points` is answered for every point or not
+//! at all). A `ContractError` implements neither `Display` nor
 //! `std::error::Error`; it is a value to match on, by its `code`, with a
 //! plain-language `message` to show. The meaning of every field, error and
 //! limit is the wire contract's: `docs/wire-reference.md` in the repository,
@@ -86,10 +105,13 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract version 0.1 and follow the contract's versioning
-//! rules: a request names one exact version, and a later minor version may add
-//! fields to results and errors, which a caller ignores. Until contract version
-//! 1.0 a new version may also break compatibility. The crates themselves are
+//! The messages are contract versions 0.1 and 0.2 and follow the contract's
+//! versioning rules: a request names one exact version, and a later minor
+//! version may add fields to results and errors, which a caller ignores. A 0.1
+//! request is answered exactly as before; 0.2 adds the `operation` field and
+//! the two operations, and a request with an identified supported version gets
+//! its errors in that version. Until contract version 1.0 a new version may
+//! also break compatibility. The crates themselves are
 //! at 0.1.0 and unpublished (`publish = false`), and make no stability promise
 //! for the Rust API: names, types and signatures may change from one commit to
 //! the next. They declare Rust 1.93 as their minimum and are verified with Rust
@@ -99,25 +121,30 @@
 //!
 //! These are public so that the workspace's own tests, measurements and tools
 //! can reach them. They are not part of the consumer API and may change
-//! without notice: the modules [`exact`], [`input`] and [`range`]; everything
-//! in [`timeline`] and [`generator`] other than [`timeline::CountedNote`] and
-//! [`generator::FrameRounding`]; [`api::ValidatedRequest`],
-//! [`api::answer_with`] and [`api::map_exact_error`]; and the crate feature
-//! `force-wide`, a test and measurement switch that no shipped build enables.
+//! without notice: the modules [`exact`], [`input`], [`operations`] and
+//! [`range`]; everything in [`timeline`] and [`generator`] other than
+//! [`timeline::CountedNote`] and [`generator::FrameRounding`];
+//! [`api::ValidatedRequest`], [`api::answer_with`] and [`api::map_exact_error`];
+//! and the crate feature `force-wide`, a test and measurement switch that no
+//! shipped build enables.
 //!
 //! # Design
 //!
-//! Exact arithmetic, the timeline, the range resolver and the grid generator
-//! take plain values and know nothing of the wire contract; `api` is the one
-//! place that maps between the contract's vocabulary and the engine's
-//! (ADR-002). Every operation that can fail returns an error value; nothing in
-//! this crate panics on input, wraps on overflow or uses floating point
-//! (NFR1.1, NFR1.2, NFR10.8).
+//! Exact arithmetic, the timeline, the range resolver, the grid generator and
+//! the 0.2 operations take plain values and know nothing of the wire contract;
+//! `api` is the one place that maps between the contract's vocabulary and the
+//! engine's (ADR-002). A `resolve` or `reexpress` time is kept as a whole frame
+//! and a remainder ([`exact::SplitTime`]), never as one fraction, so a point
+//! whose reduced outputs fit is answered even when one fraction for its time
+//! would not fit (contract 0.2, decision D4). Every operation that can fail
+//! returns an error value; nothing in this crate panics on input, wraps on
+//! overflow or uses floating point (NFR1.1, NFR1.2, NFR10.8).
 //!
 //! [`GridResult`]: timetravel_contract::GridResult
 //! [`ContractError`]: timetravel_contract::ContractError
 //! [`ErrorCode`]: timetravel_contract::ErrorCode
 //! [`decode_request`]: timetravel_contract::decode_request
+//! [`decode_any_request`]: timetravel_contract::decode_any_request
 
 #![forbid(unsafe_code)]
 #![deny(
@@ -137,5 +164,6 @@ pub mod api;
 pub mod exact;
 pub mod generator;
 pub mod input;
+pub mod operations;
 pub mod range;
 pub mod timeline;

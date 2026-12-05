@@ -1,0 +1,12 @@
+{
+  "name": "reexpress-bar-line-at-its-own-rate",
+  "description": "The 128 BPM bar line, 82,687 + 1/2 frames at 44.1 kHz, given as a frame position: at its own rate it comes back unchanged; at 48 and 96 kHz it lands on whole frames.",
+  "request": {"version":"0.2","operation":"reexpress","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"points":[{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}}],"sampleRates":[44100,48000,96000],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.2",
+    "points": [
+      {"elapsedSeconds":{"numerator":"15","denominator":"8"},"atRates":[{"sampleRate":44100,"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"frames":["82687","82688"],"nearestFrame":"82688"},{"sampleRate":48000,"time":{"frame":"90000","remainder":{"numerator":"0","denominator":"1"}},"frames":["90000"],"nearestFrame":"90000"},{"sampleRate":96000,"time":{"frame":"180000","remainder":{"numerator":"0","denominator":"1"}},"frames":["180000"],"nearestFrame":"180000"}]}
+    ]
+  }
+}

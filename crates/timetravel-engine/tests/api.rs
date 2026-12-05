@@ -14,8 +14,8 @@ use timetravel_contract::{
     decode_request, encode_error, encode_result, limits,
 };
 use timetravel_engine::api::{
-    TypedGridRequest, TypedMeter, TypedTempo, ValidatedRequest, answer, answer_encoded,
-    answer_typed, answer_with, map_exact_error,
+    TypedGridRequest, TypedMeter, TypedTempo, ValidatedRequest, answer, answer_any_encoded,
+    answer_encoded, answer_typed, answer_with, map_exact_error,
 };
 use timetravel_engine::exact::ExactError;
 use timetravel_engine::generator::FrameRounding;
@@ -504,7 +504,7 @@ fn api_the_typed_path_checks_the_version_against_the_supported_set() {
     request.version = ContractVersion::parse("99.0").unwrap();
     assert_eq!(
         encode_error(&error_of(&request)),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1.","supportedVersions":["0.1"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2.","supportedVersions":["0.1","0.2"]}"#
     );
     // The version is judged before the limits.
     request.tempo.value = "0000000120".to_owned();
@@ -1361,7 +1361,7 @@ fn api_typed_values_are_checked_against_the_same_limits_and_never_narrowed() {
 
 #[test]
 fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupported() {
-    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1.","supportedVersions":["0.1"]}"#;
+    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2.","supportedVersions":["0.1","0.2"]}"#;
     let malformed = r#"{"kind":"error","version":"0.1","requestedVersion":"99","code":"invalid-field","field":"version","rule":"version-format","message":"The version must be written as major.minor, such as 0.1."}"#;
 
     // The typed path (the version is text on a typed request).
@@ -1399,15 +1399,16 @@ fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupp
         assert_eq!(error.version, "0.1");
         assert_eq!(error.requested_version.as_deref(), Some(version));
     }
-    // Only 0.1 is supported; 0.2 and 1.0 are well formed and refused.
-    for version in ["0.2", "1.0", "0.10", "00.1", "0.01"] {
+    // Only 0.1 and 0.2 are supported; 0.3, 1.0 and the near misses are well
+    // formed and refused.
+    for version in ["0.3", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20"] {
         let mut request = typed_request(1, &[5, 6]);
         request.version = version.to_owned();
         let error = typed_error(&request);
         assert_eq!(error.code, ErrorCode::UnsupportedVersion, "{version}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned()][..])
+            Some(&["0.1".to_owned(), "0.2".to_owned()][..])
         );
     }
 }
@@ -1863,6 +1864,33 @@ fn api_every_limit_name_in_the_contracts_limits_table_is_returned_by_a_request()
     note(Doc::reference().set("divisions", "[1000001]").error());
     note(Doc::reference().set("divisions", &list(&[5; 65])).error());
     note(typed_error(&typed_request(10_000, &[6])));
+    // The three 0.2 limits, through the dispatcher: a generated 10,001-point
+    // request (never stored), a bar one beyond 1,010,000 and nine target rates.
+    let timeline = r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#;
+    let zero = r#"{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}"#;
+    let many = vec![zero; limits::POINTS_PER_REQUEST + 1].join(",");
+    let resolve_points = |points: &str| {
+        format!(r#"{{"version":"0.2","operation":"resolve",{timeline},"points":[{points}]}}"#)
+    };
+    note(answer_any_encoded(resolve_points(&many).as_bytes()).unwrap_err());
+    note(
+        answer_any_encoded(
+            resolve_points(
+                r#"{"bar":1010001,"span":1,"fraction":{"numerator":"0","denominator":"1"}}"#,
+            )
+            .as_bytes(),
+        )
+        .unwrap_err(),
+    );
+    note(
+        answer_any_encoded(
+            format!(
+                r#"{{"version":"0.2","operation":"reexpress",{timeline},"points":[],"sampleRates":[1,2,3,4,5,6,7,8,9]}}"#
+            )
+            .as_bytes(),
+        )
+        .unwrap_err(),
+    );
     // The two decoder limits, through the encoded entry.
     let mut oversized = br#"{"version":"0.1"}"#.to_vec();
     oversized.resize(limits::REQUEST_BYTES + 1, b' ');

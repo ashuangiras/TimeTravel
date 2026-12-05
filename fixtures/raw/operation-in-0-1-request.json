@@ -1,0 +1,7 @@
+{
+  "name": "operation-in-0-1-request",
+  "description": "A 0.1 request naming an operation, even grid: an unknown field in 0.1 (D1).",
+  "input": { "text": "{\"version\":\"0.1\",\"operation\":\"grid\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "operation", "rule": "unknown-field",
+                "message": "The request has a field this version does not define: operation." }
+}

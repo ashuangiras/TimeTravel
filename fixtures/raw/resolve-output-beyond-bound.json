@@ -1,0 +1,8 @@
+{
+  "name": "resolve-output-beyond-bound",
+  "description": "Point 1's elapsed seconds need a 53-digit numerator; its time, remainder denominator 2^127 - 1 included, fits. The whole request is refused, naming the point (D4, D5).",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"0.000001\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":1000000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},{\"bar\":1000000,\"span\":1,\"fraction\":{\"numerator\":\"1\",\"denominator\":\"170141183460469231731687303715884105727\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "unrepresentable-value", "field": "points[1]", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

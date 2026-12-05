@@ -1,0 +1,15 @@
+{
+  "name": "resolve-7-8-keeps-order-and-duplicates",
+  "description": "7/8 grouped 2+2+3: answers in request order, repeats kept.",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"points":[{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"3"}},{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"2"}},{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"3"}}],"divisions":[3]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"60000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"5","denominator":"4"},"frames":["60000"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"12000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"4"},"frames":["12000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"60000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"5","denominator":"4"},"frames":["60000"],"divisions":[3]}
+    ],
+    "unavailableSpans": []
+  }
+}

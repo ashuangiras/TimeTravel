@@ -199,7 +199,7 @@ fn decoder_version_cases() {
     );
     assert_eq!(
         error_text(changed(r#""version":"0.1""#, r#""version":"99.0""#).as_bytes()),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1.","supportedVersions":["0.1"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2.","supportedVersions":["0.1","0.2"]}"#
     );
     for bad in ["v1", "1.0.0", "", "1.", ".1", "1.x", " 0.1"] {
         let text = changed(r#""version":"0.1""#, &format!(r#""version":"{bad}""#));
@@ -536,8 +536,10 @@ fn contract_whole_numbers_are_exact_at_any_size() {
 }
 
 #[test]
-fn contract_version_is_major_dot_minor_and_only_0_1_is_supported() {
+fn contract_version_is_major_dot_minor_and_only_0_1_and_0_2_are_supported() {
     assert!(ContractVersion::parse("0.1").is_some_and(|v| v.is_supported()));
+    assert!(ContractVersion::parse("0.2").is_some_and(|v| v.is_supported()));
+    assert!(ContractVersion::parse("0.3").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("99.0").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("99999999999999999999.0").is_some_and(|v| !v.is_supported()));
     for bad in ["99", "v1", "0.1.0", "", "0.", ".1", "0.-1", "a.b"] {

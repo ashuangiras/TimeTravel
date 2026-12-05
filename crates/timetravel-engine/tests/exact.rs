@@ -6,7 +6,9 @@
 use std::cmp::Ordering;
 
 use num_rational::BigRational;
-use timetravel_engine::exact::{ExactError, ExactFraction, FramePosition, MAX_MAGNITUDE};
+use timetravel_engine::exact::{
+    ExactError, ExactFraction, FramePosition, MAX_MAGNITUDE, SplitTime,
+};
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
     ExactFraction::new(numerator, denominator).expect("a valid fraction")
@@ -607,5 +609,286 @@ fn exact_property_wide_operations_match_an_independent_exact_model() {
         assert_eq!(a.cmp(&b), ra.cmp(&rb), "cmp({a:?}, {b:?})");
     }
     assert!(kept > 5_000, "the model keeps many results ({kept})");
+    assert!(refused > 500, "the model refuses many results ({refused})");
+}
+
+// ---------------------------------------------------------------------------
+// The split time (contract 0.2, decision D4): a whole frame and a remainder in
+// [0, 1) kept apart, so a time whose single fraction has a numerator beyond the
+// bound is kept whenever its reduced parts fit. Tested at the bound, one beyond
+// it, and against the independent model; the whole suite also runs with the
+// wide path forced and must give the same results.
+// ---------------------------------------------------------------------------
+
+/// The model's split of a non-negative value: the floor and the remainder, when
+/// both fit the bound (the whole frame in an `i128`, the remainder's parts too).
+fn split_reference(value: &BigRational) -> Option<(i128, (i128, i128))> {
+    let floor = value.floor();
+    let remainder = value - &floor;
+    let whole: i128 = floor.to_integer().to_string().parse().ok()?;
+    (whole != i128::MIN).then_some(())?;
+    Some((whole, fits(&remainder)?))
+}
+
+fn split_parts(time: SplitTime) -> (i128, (i128, i128)) {
+    (time.whole(), parts(time.remainder()))
+}
+
+fn non_negative(value: ExactFraction) -> ExactFraction {
+    frac(value.numerator().abs(), value.denominator())
+}
+
+#[test]
+fn exact_split_time_keeps_whole_and_remainder_apart() {
+    let time = SplitTime::from_fraction(frac(24_000, 7)).expect("a non-negative value");
+    assert_eq!(split_parts(time), (3_428, (4, 7)));
+    assert_eq!(time.frames(), Ok(vec![3_428, 3_429]));
+    assert_eq!(time.nearest_frame(), Ok(3_429));
+    // The same numbers as the frame position of the same value.
+    let position = FramePosition::from_fraction(frac(24_000, 7)).expect("non-negative");
+    assert_eq!(time.position(), position);
+    // A value on a frame has remainder 0/1 and one frame.
+    let on_frame = SplitTime::from_fraction(frac(48_000, 1)).expect("non-negative");
+    assert_eq!(split_parts(on_frame), (48_000, (0, 1)));
+    assert_eq!(on_frame.frames(), Ok(vec![48_000]));
+    // The constructor carries a remainder of 1 or more into the whole frame.
+    assert_eq!(
+        SplitTime::new(10, frac(7, 2)).map(split_parts),
+        Ok((13, (1, 2)))
+    );
+    // A time before the origin has no whole-frame address.
+    assert_eq!(
+        SplitTime::from_fraction(frac(-1, 2)),
+        Err(ExactError::Negative)
+    );
+    assert_eq!(SplitTime::new(-1, frac(1, 2)), Err(ExactError::Negative));
+    assert_eq!(SplitTime::new(1, frac(-1, 2)), Err(ExactError::Negative));
+}
+
+#[test]
+fn exact_split_time_keeps_a_sum_whose_single_fraction_is_beyond_the_bound() {
+    // Bar 1,000,000 at 0.000001 BPM and 1 MHz plus 1/(10^19 + 51) of a span: the
+    // start is 239,999,760,000,000,000,000 frames, and as one fraction the sum
+    // has a 40-digit numerator, beyond 2^127 - 1.
+    let start = frac(239_999_760_000_000_000_000, 1);
+    let step = frac(1, 10_000_000_000_000_000_051)
+        .checked_mul(frac(60_000_000_000_000, 1))
+        .expect("the step fits");
+    assert_eq!(
+        start.checked_add(step),
+        Err(ExactError::Overflow),
+        "as one fraction the sum is refused"
+    );
+    let time = SplitTime::from_fraction(start)
+        .and_then(|whole| whole.plus(SplitTime::from_fraction(step)?))
+        .expect("kept as whole and remainder");
+    assert_eq!(
+        split_parts(time),
+        (
+            239_999_760_000_000_000_000,
+            (60_000_000_000_000, 10_000_000_000_000_000_051)
+        )
+    );
+}
+
+#[test]
+fn exact_split_time_product_is_kept_when_only_the_single_fraction_is_beyond_the_bound() {
+    // (2^126 / (2^127 - 1)) x 2^60: the reduced product has a numerator of 2^186,
+    // beyond the bound, yet its whole frame and remainder both fit.
+    let left = frac(1_i128 << 126, MAX_MAGNITUDE);
+    let right = frac(1_i128 << 60, 1);
+    assert_eq!(left.checked_mul(right), Err(ExactError::Overflow));
+    let model = reference(left) * reference(right);
+    let expected = split_reference(&model).expect("the parts fit");
+    assert_eq!(
+        SplitTime::from_product(left, right).map(split_parts),
+        Ok(expected)
+    );
+    assert_eq!(
+        expected.1.1, MAX_MAGNITUDE,
+        "the denominator is at the bound"
+    );
+}
+
+#[test]
+fn exact_split_time_sum_of_remainders_that_carries_past_the_bound() {
+    // Two remainders of (2^127 - 2)/(2^127 - 1): their sum as one fraction has the
+    // numerator 2^128 - 4, beyond the bound, yet it is 1 and (2^127 - 3)/(2^127 - 1).
+    let almost_one = frac(MAX_MAGNITUDE - 1, MAX_MAGNITUDE);
+    assert_eq!(
+        almost_one.checked_add(almost_one),
+        Err(ExactError::Overflow)
+    );
+    let one = SplitTime::new(0, almost_one).expect("a remainder");
+    assert_eq!(
+        one.plus(one).map(split_parts),
+        Ok((1, (MAX_MAGNITUDE - 2, MAX_MAGNITUDE)))
+    );
+}
+
+#[test]
+fn exact_split_time_is_refused_only_when_a_reduced_part_is_beyond_the_bound() {
+    // The whole frame at the bound is kept, one beyond is refused.
+    let at_bound = SplitTime::new(MAX_MAGNITUDE, frac(0, 1)).expect("at the bound");
+    assert_eq!(at_bound.frames(), Ok(vec![MAX_MAGNITUDE]));
+    assert_eq!(
+        at_bound.plus(SplitTime::new(1, frac(0, 1)).expect("one")),
+        Err(ExactError::Overflow)
+    );
+    assert_eq!(
+        SplitTime::from_product(frac(MAX_MAGNITUDE, 1), frac(2, 1)),
+        Err(ExactError::Overflow)
+    );
+    // The later frame of a time between frames at the bound is beyond it.
+    let between = SplitTime::new(MAX_MAGNITUDE, frac(1, 2)).expect("a time");
+    assert_eq!(between.frames(), Err(ExactError::Overflow));
+    assert_eq!(between.nearest_frame(), Err(ExactError::Overflow));
+    // A remainder whose reduced denominator would be beyond the bound is refused:
+    // 1/p + 1/q with p and q large and coprime.
+    let p = (1_i128 << 100) + 7;
+    let q = (1_i128 << 99) + 5;
+    let (left, right) = (
+        SplitTime::new(0, frac(1, p)).expect("a remainder"),
+        SplitTime::new(0, frac(1, q)).expect("a remainder"),
+    );
+    assert_eq!(left.plus(right), Err(ExactError::Overflow));
+    // The seconds of a time: the reduced result is judged, not the intermediate.
+    let time = SplitTime::new(MAX_MAGNITUDE - 1, frac(1, 3)).expect("a time");
+    assert_eq!(time.seconds(1).map(parts), Err(ExactError::Overflow));
+    assert_eq!(
+        SplitTime::new(MAX_MAGNITUDE, frac(0, 1))
+            .expect("a time")
+            .seconds(1)
+            .map(parts),
+        Ok((MAX_MAGNITUDE, 1))
+    );
+    assert_eq!(
+        SplitTime::new(1_i128 << 126, frac(0, 1))
+            .expect("a time")
+            .seconds(1 << 40)
+            .map(parts),
+        Ok((1_i128 << 86, 1))
+    );
+    assert_eq!(
+        SplitTime::new(5, frac(0, 1)).expect("a time").seconds(0),
+        Err(ExactError::DivisionByZero)
+    );
+    assert_eq!(
+        SplitTime::new(5, frac(0, 1)).expect("a time").scaled(1, 0),
+        Err(ExactError::DivisionByZero)
+    );
+}
+
+#[test]
+fn exact_split_time_scaled_to_another_rate_is_exact() {
+    // 24,000/7 frames at 48 kHz re-expressed at 44.1 kHz and back.
+    let time = SplitTime::from_fraction(frac(24_000, 7)).expect("non-negative");
+    let at_44_100 = time.scaled(44_100, 48_000).expect("fits");
+    assert_eq!(split_parts(at_44_100), (3_150, (0, 1)));
+    let back = at_44_100.scaled(48_000, 44_100).expect("fits");
+    assert_eq!(back, time, "the round trip is exact");
+    // At its own rate a time comes back exactly, even when whole x denominator
+    // would not fit one 128-bit integer.
+    let wide = SplitTime::new(
+        239_999_760_000_000_000_000,
+        frac(60_000_000_000_000, 10_000_000_000_000_000_051),
+    )
+    .expect("a time");
+    assert_eq!(wide.scaled(1_000_000, 1_000_000), Ok(wide));
+    // Seconds: (24,000/7)/48,000 = 1/14.
+    assert_eq!(time.seconds(48_000).map(parts), Ok((1, 14)));
+}
+
+/// The model's `a x numerator / denominator`.
+fn scaled_reference(value: &BigRational, numerator: u64, denominator: u64) -> BigRational {
+    value * BigRational::new(numerator.into(), denominator.into())
+}
+
+/// Counts how many model results the engine kept and how many it refused.
+#[derive(Default)]
+struct Tally {
+    kept: u32,
+    refused: u32,
+}
+
+impl Tally {
+    fn split(
+        &mut self,
+        name: &str,
+        actual: Result<SplitTime, ExactError>,
+        expected: Option<(i128, (i128, i128))>,
+    ) {
+        match expected {
+            Some(expected) => {
+                self.kept += 1;
+                assert_eq!(actual.map(split_parts), Ok(expected), "{name}");
+            }
+            None => {
+                self.refused += 1;
+                assert_eq!(actual, Err(ExactError::Overflow), "{name}");
+            }
+        }
+    }
+
+    fn fraction(
+        &mut self,
+        name: &str,
+        actual: Result<ExactFraction, ExactError>,
+        expected: Option<(i128, i128)>,
+    ) {
+        match expected {
+            Some(expected) => {
+                self.kept += 1;
+                assert_eq!(actual.map(parts), Ok(expected), "{name}");
+            }
+            None => {
+                self.refused += 1;
+                assert_eq!(actual, Err(ExactError::Overflow), "{name}");
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_property_split_time_matches_an_independent_exact_model() {
+    let mut rng = Xorshift(0x1B87_3593_CC9E_2D51);
+    let mut tally = Tally::default();
+    for round in 0..4_000_u64 {
+        let (a, b) = wide_pair(&mut rng, round);
+        let (a, b) = (non_negative(a), non_negative(b));
+        let (ra, rb) = (reference(a), reference(b));
+        let (ta, tb) = (SplitTime::from_fraction(a), SplitTime::from_fraction(b));
+        let (ta, tb) = (ta.expect("non-negative"), tb.expect("non-negative"));
+
+        tally.split(
+            &format!("product({a:?}, {b:?})"),
+            SplitTime::from_product(a, b),
+            split_reference(&(&ra * &rb)),
+        );
+        tally.split(
+            &format!("plus({a:?}, {b:?})"),
+            ta.plus(tb),
+            split_reference(&(&ra + &rb)),
+        );
+        let shift = |rng: &mut Xorshift, base: u64| (rng.next() >> (base + rng.next() % 30)).max(1);
+        let (divisor, numerator, denominator) = (
+            shift(&mut rng, 24),
+            shift(&mut rng, 30),
+            shift(&mut rng, 30),
+        );
+        tally.split(
+            &format!("scaled({a:?}, {numerator}, {denominator})"),
+            ta.scaled(numerator, denominator),
+            split_reference(&scaled_reference(&ra, numerator, denominator)),
+        );
+        // Seconds are one reduced fraction: the model's value, or a refusal.
+        tally.fraction(
+            &format!("seconds({a:?}, {divisor})"),
+            ta.seconds(divisor),
+            fits(&scaled_reference(&ra, 1, divisor)),
+        );
+    }
+    let (kept, refused) = (tally.kept, tally.refused);
+    assert!(kept > 8_000, "the model keeps many results ({kept})");
     assert!(refused > 500, "the model refuses many results ({refused})");
 }

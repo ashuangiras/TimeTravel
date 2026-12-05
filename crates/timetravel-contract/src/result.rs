@@ -195,7 +195,8 @@ pub struct GridResult {
 /// One outcome document: a result or an error, told apart by `kind`.
 ///
 /// The command line tool writes one of these per run and the bridge returns
-/// one per call; [`crate::decode_outcome`] reads it.
+/// one per call; [`crate::decode_outcome`] reads it. It covers the grid only;
+/// [`AnswerOutcome`] covers every operation of contract 0.2.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Outcome {
@@ -205,4 +206,132 @@ pub enum Outcome {
     /// A `ContractError` (`kind: "error"`).
     #[serde(rename = "error")]
     Error(ContractError),
+}
+
+/// The answer to a `resolve` request (contract 0.2): one entry for each
+/// coordinate of the request, in the request's order, repeats kept.
+///
+/// Each entry has the shape and the meaning of a grid [`Position`], and
+/// `divisions` is always present (`[]` when the request names none).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ResolveResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// Entry `i` answers `points[i]` of the request.
+    pub points: Vec<Position>,
+    /// The divisions too fine for a beat group: the list a grid request with
+    /// the same timeline and divisions returns.
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
+/// One time at one target sample rate (contract 0.2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RateEntry {
+    /// The target rate, in Hz, as the request gave it.
+    pub sample_rate: u64,
+    /// The exact time at that rate: `elapsedSeconds` times the rate, as a whole
+    /// frame and the part of a frame after it.
+    pub time: FramePosition,
+    /// One frame when the time lies on a frame, otherwise the frame before and
+    /// the frame after.
+    pub frames: Vec<String>,
+    /// The nearest whole frame; present only when `frameRounding` was requested.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearest_frame: Option<String>,
+}
+
+/// One point of a `reexpress` answer: its exact elapsed seconds and its time at
+/// each target rate.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReexpressedPoint {
+    /// The point's time divided by the request's `sampleRate`, exactly.
+    pub elapsed_seconds: Fraction,
+    /// Entry `j` answers `sampleRates[j]`, in the request's order, repeats kept.
+    pub at_rates: Vec<RateEntry>,
+}
+
+/// The answer to a `reexpress` request (contract 0.2): one entry for each point
+/// of the request, in the request's order, repeats kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReexpressResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// Entry `i` answers `points[i]` of the request.
+    pub points: Vec<ReexpressedPoint>,
+}
+
+/// The answer to a supported request of any operation, told apart by `kind`:
+/// `grid-result`, `resolve-result` or `reexpress-result`.
+///
+/// `encode_answer` of an [`Answer::Grid`] is the text `encode_result` writes
+/// for that result, byte for byte.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind")]
+pub enum Answer {
+    /// A grid result (`kind: "grid-result"`).
+    #[serde(rename = "grid-result")]
+    Grid(GridResult),
+    /// A resolve result (`kind: "resolve-result"`).
+    #[serde(rename = "resolve-result")]
+    Resolve(ResolveResult),
+    /// A reexpress result (`kind: "reexpress-result"`).
+    #[serde(rename = "reexpress-result")]
+    Reexpress(ReexpressResult),
+}
+
+impl From<GridResult> for Answer {
+    fn from(result: GridResult) -> Self {
+        Self::Grid(result)
+    }
+}
+
+impl From<ResolveResult> for Answer {
+    fn from(result: ResolveResult) -> Self {
+        Self::Resolve(result)
+    }
+}
+
+impl From<ReexpressResult> for Answer {
+    fn from(result: ReexpressResult) -> Self {
+        Self::Reexpress(result)
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "kind")]
+enum AnswerOutcomeWire {
+    #[serde(rename = "grid-result")]
+    Grid(GridResult),
+    #[serde(rename = "resolve-result")]
+    Resolve(ResolveResult),
+    #[serde(rename = "reexpress-result")]
+    Reexpress(ReexpressResult),
+    #[serde(rename = "error")]
+    Error(ContractError),
+}
+
+/// One outcome document of any operation: an [`Answer`] or an error, told apart
+/// by `kind`. [`crate::decode_answer`] reads it, and, like the other readers,
+/// ignores result fields it does not know.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(from = "AnswerOutcomeWire")]
+pub enum AnswerOutcome {
+    /// A result of any operation.
+    Answer(Answer),
+    /// A `ContractError` (`kind: "error"`).
+    Error(ContractError),
+}
+
+impl From<AnswerOutcomeWire> for AnswerOutcome {
+    fn from(wire: AnswerOutcomeWire) -> Self {
+        match wire {
+            AnswerOutcomeWire::Grid(result) => Self::Answer(Answer::Grid(result)),
+            AnswerOutcomeWire::Resolve(result) => Self::Answer(Answer::Resolve(result)),
+            AnswerOutcomeWire::Reexpress(result) => Self::Answer(Answer::Reexpress(result)),
+            AnswerOutcomeWire::Error(error) => Self::Error(error),
+        }
+    }
 }

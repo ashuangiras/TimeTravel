@@ -1,0 +1,7 @@
+{
+  "name": "duplicate-key-before-version",
+  "description": "A request that would be 0.2 repeats a key: refused at step 2, before any version is identified, so the error carries 0.1 (D2).",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"operation\":\"resolve\"}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "malformed-request", "rule": "duplicate-key",
+                "message": "The request repeats the key operation." }
+}

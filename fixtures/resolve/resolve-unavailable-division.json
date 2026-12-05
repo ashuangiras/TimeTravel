@@ -1,0 +1,19 @@
+{
+  "name": "resolve-unavailable-division",
+  "description": "Division 24,001 is unavailable in every one-beat span: listed once per span, as for a grid request, and never a member.",
+  "request": {"version":"0.2","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"6"}}],"divisions":[6,24001]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.2",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[6]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"6"}},"time":{"frame":"4000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"12"},"frames":["4000"],"divisions":[6]}
+    ],
+    "unavailableSpans": [
+      {"division":24001,"span":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}},
+      {"division":24001,"span":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}},
+      {"division":24001,"span":3,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}},
+      {"division":24001,"span":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}}
+    ]
+  }
+}

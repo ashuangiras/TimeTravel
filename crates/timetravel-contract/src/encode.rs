@@ -8,7 +8,7 @@ use serde::Serialize;
 
 use crate::error::ContractError;
 use crate::request::GridRequest;
-use crate::result::{GridResult, Outcome};
+use crate::result::{Answer, AnswerOutcome, GridResult, Outcome};
 
 /// Why a text could not be read as an outcome.
 ///
@@ -35,7 +35,7 @@ fn to_text(outcome: &OutcomeRef<'_>) -> String {
 }
 
 /// A JSON string literal for `text`, escaped.
-fn string_literal(text: &str) -> String {
+pub(crate) fn string_literal(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_else(|_| "\"\"".to_owned())
 }
 
@@ -105,6 +105,47 @@ pub fn encode_outcome(outcome: &Result<GridResult, ContractError>) -> String {
         Ok(result) => encode_result(result),
         Err(error) => encode_error(error),
     }
+}
+
+/// Writes an answer of any operation as one compact JSON document, with `kind`
+/// `grid-result`, `resolve-result` or `reexpress-result`. For [`Answer::Grid`]
+/// it is the text [`encode_result`] writes, byte for byte.
+#[must_use]
+pub fn encode_answer(answer: &Answer) -> String {
+    serde_json::to_string(answer).unwrap_or_else(|_| FALLBACK.to_owned())
+}
+
+/// Writes the outcome of a request of any operation: the answer when there is
+/// one, otherwise the error ([`encode_error`]). It is the line the command line
+/// tool writes and the text the bridge returns.
+#[must_use]
+pub fn encode_answer_outcome(outcome: &Result<Answer, ContractError>) -> String {
+    match outcome {
+        Ok(answer) => encode_answer(answer),
+        Err(error) => encode_error(error),
+    }
+}
+
+/// Reads an outcome document of any operation, telling a result from an error
+/// by `kind`. Fields this version does not know are ignored, as a caller must.
+/// It reads the shape of the document only, as [`decode_outcome`] does.
+///
+/// # Errors
+/// An [`OutcomeError`] describing why the text is not an outcome.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::{Answer, AnswerOutcome, decode_answer};
+///
+/// let text = r#"{"kind":"resolve-result","version":"0.2","points":[],"unavailableSpans":[]}"#;
+/// let Ok(AnswerOutcome::Answer(Answer::Resolve(result))) = decode_answer(text) else {
+///     panic!("a resolve result");
+/// };
+/// assert!(result.points.is_empty());
+/// ```
+pub fn decode_answer(text: &str) -> Result<AnswerOutcome, OutcomeError> {
+    serde_json::from_str(text).map_err(|error| OutcomeError(error.to_string()))
 }
 
 /// Reads an outcome document, telling a result from an error by `kind`. Fields

@@ -454,7 +454,7 @@ fn build_position(
 /// Decides, once per beat group, which requested divisions are available (a
 /// step of one frame or more) and which are too fine. Availability depends on
 /// the group only, because every bar has the same groups.
-fn split_by_availability(
+pub(crate) fn split_by_availability(
     timeline: &Timeline,
     requested: &[Division],
 ) -> Result<(Vec<UnavailableSpan>, Vec<Vec<Division>>), ExactError> {

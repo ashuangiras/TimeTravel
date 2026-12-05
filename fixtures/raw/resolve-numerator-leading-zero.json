@@ -1,0 +1,7 @@
+{
+  "name": "resolve-numerator-leading-zero",
+  "description": "A numerator written 01 is not canonical decimal text (D10).",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"01\",\"denominator\":\"2\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[0].fraction.numerator", "rule": "decimal-text",
+                "message": "Points[0] fraction numerator must be written as digits with no sign and no leading zeros, such as 3 or 0." }
+}

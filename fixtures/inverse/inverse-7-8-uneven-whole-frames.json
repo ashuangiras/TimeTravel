@@ -1,0 +1,13 @@
+{
+  "name": "inverse-7-8-uneven-whole-frames",
+  "description": "120 BPM 7/8 grouped 2+2+3 at 48 kHz: every boundary on a whole frame.",
+  "timeline": {"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000},
+  "pairs": [
+    {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"}},
+    {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"23999","denominator":"24000"}},"time":{"frame":"47999","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"47999","denominator":"48000"}},
+    {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"}},
+    {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"53142","remainder":{"numerator":"6","denominator":"7"}},"elapsedSeconds":{"numerator":"31","denominator":"28"}},
+    {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"35999","denominator":"36000"}},"time":{"frame":"83999","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"83999","denominator":"48000"}},
+    {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"84000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"4"}}
+  ]
+}

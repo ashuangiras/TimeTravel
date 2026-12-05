@@ -1,9 +1,9 @@
-//! The shared TimeTravel grid contract, its limits and the one decoder.
+//! The shared TimeTravel contract, its limits and the one decoder.
 //!
-//! This crate owns the messages (request, result, error) of contract version
-//! 0.1, the documented limits, the error wording (BR6.1) and the **one** shared
-//! decoder that the command line tool and the browser bridge both use, so they
-//! cannot diverge (C1). It is the only crate that reads or writes JSON
+//! This crate owns the messages (request, result, error) of contract versions
+//! 0.1 and 0.2, the documented limits, the error wording (BR6.1) and the **one**
+//! shared decoder that the command line tool and the browser bridge both use,
+//! so they cannot diverge (C1). It is the only crate that reads or writes JSON
 //! (NFR10.16). It knows nothing of musical arithmetic: the engine depends on
 //! this crate, never the reverse.
 //!
@@ -15,18 +15,26 @@
 //! To answer a request, use the engine crate (`timetravel-engine`); its entry
 //! points take or return these types, which it does not re-export.
 //!
-//! * The result: [`GridResult`] and its parts [`Range`], [`Bar`], [`BeatSpan`],
-//!   [`BoundaryPoint`], [`Position`], [`MusicalCoordinate`], [`FramePosition`],
-//!   [`Fraction`] and [`UnavailableSpan`].
+//! * The grid result: [`GridResult`] and its parts [`Range`], [`Bar`],
+//!   [`BeatSpan`], [`BoundaryPoint`], [`Position`], [`MusicalCoordinate`],
+//!   [`FramePosition`], [`Fraction`] and [`UnavailableSpan`].
+//! * From 0.2, the other results: [`ResolveResult`] (its entries are grid
+//!   [`Position`]s) and [`ReexpressResult`] with [`ReexpressedPoint`] and
+//!   [`RateEntry`], all three as an [`Answer`].
 //! * The error: [`ContractError`], whose fields are those of [`ErrorBody`],
 //!   with [`ErrorCode`] and [`Limit`].
 //! * Text: [`Outcome`], [`encode_result`], [`encode_error`],
-//!   [`encode_outcome`], [`decode_outcome`] and [`OutcomeError`] for outcome
-//!   documents; [`decode_request`] and [`encode_request`] for request
-//!   documents, with the decoded request [`GridRequest`], [`Tempo`], [`Meter`],
-//!   [`WholeNumber`] and [`ContractVersion`].
-//! * Versions and limits: [`CURRENT_VERSION`], [`SUPPORTED_VERSIONS`],
-//!   [`is_major_minor`] and the constants of [`limits`].
+//!   [`encode_outcome`], [`decode_outcome`] and [`OutcomeError`] for grid
+//!   outcome documents; [`encode_answer`], [`encode_answer_outcome`],
+//!   [`decode_answer`] and [`AnswerOutcome`] for the outcome of any operation.
+//!   For requests, [`decode_request`] and [`encode_request`] with the decoded
+//!   grid request [`GridRequest`], [`Tempo`], [`Meter`], [`WholeNumber`] and
+//!   [`ContractVersion`]; and, from 0.2, [`decode_any_request`] with
+//!   [`AnyRequest`], [`Operation`], [`ResolveRequest`], [`ReexpressRequest`]
+//!   and the exact inputs [`CoordinateInput`], [`FractionInput`],
+//!   [`ReexpressPoint`] and [`ExactText`].
+//! * Versions and limits: [`CURRENT_VERSION`], [`LATEST_VERSION`],
+//!   [`SUPPORTED_VERSIONS`], [`is_major_minor`] and the constants of [`limits`].
 //!
 //! Frame addresses, frame counts and fraction components in a result are
 //! canonical decimal strings: base 10, no sign, no leading zeros, `"0"` for
@@ -36,13 +44,18 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract version 0.1. A request names one exact version,
-//! and request fields are strict: a field the version does not define is
-//! refused. Result and error documents are open: a later minor version may add
-//! fields, and a caller ignores the ones it does not know, as
-//! [`decode_outcome`] does. Until contract version 1.0 a new version may also
-//! break compatibility. The crate itself is at 0.1.0 and unpublished, with no
-//! stability promise for its Rust API.
+//! The messages are contract versions 0.1 and 0.2, and a request names one
+//! exact version. Request fields are strict: a field the version does not
+//! define is refused. A 0.1 request is a grid request and is answered exactly
+//! as in 0.1, and `operation` is an unknown field in it. A 0.2 request may name
+//! its operation (`grid`, `resolve` or `reexpress`; `grid` when omitted), and a
+//! 0.2 grid request is a 0.1 request with the new version. An error carries the
+//! request's version once the decoder has identified a supported one, and `0.1`
+//! before that ([`CURRENT_VERSION`]). Result and error documents are open: a
+//! later minor version may add fields, and a caller ignores the ones it does
+//! not know, as [`decode_outcome`] and [`decode_answer`] do. Until contract
+//! version 1.0 a new version may also break compatibility. The crate itself is
+//! at 0.1.0 and unpublished, with no stability promise for its Rust API.
 //!
 //! # Internal items
 //!
@@ -97,16 +110,23 @@ mod version;
 pub mod fixtures;
 pub mod limits;
 
-pub use decode::decode_request;
+pub use decode::{decode_any_request, decode_request};
 pub use encode::{
-    OutcomeError, decode_outcome, encode_error, encode_outcome, encode_request, encode_result,
+    OutcomeError, decode_answer, decode_outcome, encode_answer, encode_answer_outcome,
+    encode_error, encode_outcome, encode_request, encode_result,
 };
 pub use error::{ContractError, ErrorBody, ErrorCode, Limit};
 pub use number::WholeNumber;
 pub use recorded::{RecordedExample, RecordedSet, RecordedSetError, RecordedSetErrorKind};
-pub use request::{GridRequest, Meter, Tempo};
-pub use result::{
-    Bar, BeatSpan, BoundaryPoint, Fraction, FramePosition, GridResult, MusicalCoordinate, Outcome,
-    Position, Range, UnavailableSpan,
+pub use request::{
+    AnyRequest, CoordinateInput, ExactText, FractionInput, GridRequest, Meter, Operation,
+    ReexpressPoint, ReexpressRequest, ResolveRequest, Tempo,
 };
-pub use version::{CURRENT_VERSION, ContractVersion, SUPPORTED_VERSIONS, is_major_minor};
+pub use result::{
+    Answer, AnswerOutcome, Bar, BeatSpan, BoundaryPoint, Fraction, FramePosition, GridResult,
+    MusicalCoordinate, Outcome, Position, Range, RateEntry, ReexpressResult, ReexpressedPoint,
+    ResolveResult, UnavailableSpan,
+};
+pub use version::{
+    CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,
+};

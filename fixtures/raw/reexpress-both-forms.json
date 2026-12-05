@@ -1,0 +1,7 @@
+{
+  "name": "reexpress-both-forms",
+  "description": "A point with both a coordinate and a frame.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"reexpress\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"frame\":\"0\"}],\"sampleRates\":[44100]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[0]", "rule": "item-form",
+                "message": "Points[0] must have exactly one of coordinate and frame." }
+}

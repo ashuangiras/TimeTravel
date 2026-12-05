@@ -11,9 +11,7 @@ use std::io::{Read, Write};
 use std::panic::{self, AssertUnwindSafe, PanicHookInfo};
 use std::sync::{Mutex, PoisonError};
 
-use timetravel_contract::{
-    ContractError, ErrorCode, GridResult, encode_error, encode_result, limits,
-};
+use timetravel_contract::{Answer, ContractError, ErrorCode, encode_answer, encode_error, limits};
 
 /// The answer was written to standard output.
 pub const EXIT_OK: i32 = 0;
@@ -120,23 +118,29 @@ fn report<E: Write>(stderr: &mut E, error: &ContractError) -> i32 {
 ///   nothing else is reported.
 ///
 /// `engine` receives the bytes of the request (at most the cap) and does the
-/// decoding and the answering; it runs inside the panic catch.
-pub fn run<R, O, E, F>(input: R, stdout: &mut O, stderr: &mut E, engine: F) -> i32
+/// decoding and the answering; it runs inside the panic catch. It returns any
+/// result that converts to an [`Answer`]: a grid result (`answer_encoded`) or an
+/// answer of any operation (`answer_any_encoded`, which `main` passes). The
+/// line written is `encode_answer` of it, which for a grid result is the text
+/// `encode_result` writes, byte for byte.
+pub fn run<R, O, E, A, F>(input: R, stdout: &mut O, stderr: &mut E, engine: F) -> i32
 where
     R: Read,
     O: Write,
     E: Write,
-    F: FnOnce(&[u8]) -> Result<GridResult, ContractError>,
+    A: Into<Answer>,
+    F: FnOnce(&[u8]) -> Result<A, ContractError>,
 {
     let bytes = match read_capped(input) {
         Ok(bytes) => bytes,
         Err(ReadFailure::TooLarge) => return report(stderr, &ContractError::request_bytes()),
         Err(ReadFailure::Io) => return report(stderr, &ContractError::engine_failure()),
     };
-    match caught(|| engine(&bytes)) {
-        Some(Ok(result)) => {
+    // The conversion to an `Answer` is part of the call, inside the panic catch.
+    match caught(|| engine(&bytes).map(Into::into)) {
+        Some(Ok(answer)) => {
             // The whole line is built before anything is written.
-            if write_line(stdout, encode_result(&result)) {
+            if write_line(stdout, encode_answer(&answer)) {
                 EXIT_OK
             } else {
                 report(stderr, &ContractError::engine_failure())
@@ -157,19 +161,20 @@ where
 /// argument value can reach the output (SC1, SC2). If `stderr` cannot be
 /// written the code is 1 and nothing else happens (RD1). With no arguments the
 /// call is exactly [`run`].
-pub fn run_with_args<A, R, O, E, F>(
-    arguments: A,
+pub fn run_with_args<I, R, O, E, A, F>(
+    arguments: I,
     input: R,
     stdout: &mut O,
     stderr: &mut E,
     engine: F,
 ) -> i32
 where
-    A: IntoIterator<Item = OsString>,
+    I: IntoIterator<Item = OsString>,
     R: Read,
     O: Write,
     E: Write,
-    F: FnOnce(&[u8]) -> Result<GridResult, ContractError>,
+    A: Into<Answer>,
+    F: FnOnce(&[u8]) -> Result<A, ContractError>,
 {
     if arguments.into_iter().next().is_some() {
         return report(stderr, &ContractError::unexpected_argument());
@@ -187,12 +192,14 @@ mod tests {
     use std::path::Path;
     use std::rc::Rc;
 
-    use timetravel_contract::fixtures::{parse_grid_fixture, parse_raw_input_case};
-    use timetravel_contract::{
-        ContractError, ErrorCode, GridResult, Outcome, decode_outcome, encode_error, encode_result,
-        limits,
+    use timetravel_contract::fixtures::{
+        parse_grid_fixture, parse_operation_example, parse_raw_input_case,
     };
-    use timetravel_engine::api::answer_encoded;
+    use timetravel_contract::{
+        Answer, AnswerOutcome, ContractError, ErrorCode, GridResult, Outcome, decode_outcome,
+        encode_answer, encode_error, encode_result, limits,
+    };
+    use timetravel_engine::api::{answer_any_encoded, answer_encoded};
 
     use super::{EXIT_INTERNAL_FAILURE, EXIT_OK, EXIT_REQUEST_FAILURE, run, run_with_args};
 
@@ -325,6 +332,51 @@ mod tests {
     }
 
     #[test]
+    fn runner_with_the_dispatcher_a_grid_request_writes_the_same_line_as_before() {
+        // The entry `main` passes. A 0.1 grid request: the same line, exit code
+        // and empty standard error as the grid-only entry gives.
+        let (request, result) = one_bar();
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+        let code = run(
+            request.as_bytes(),
+            &mut stdout,
+            &mut stderr,
+            answer_any_encoded,
+        );
+
+        assert_eq!(code, EXIT_OK);
+        let mut expected = encode_result(&result).into_bytes();
+        expected.push(b'\n');
+        assert_eq!(stdout, expected);
+        assert!(stderr.is_empty());
+    }
+
+    #[test]
+    fn runner_with_the_dispatcher_a_resolve_request_writes_one_resolve_result_line() {
+        let example = parse_operation_example(&fixture("resolve", "resolve-unavailable-division"))
+            .expect("an example");
+        let AnswerOutcome::Answer(expected) = &example.expected else {
+            panic!("a success example");
+        };
+        assert!(matches!(expected, Answer::Resolve(_)));
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+
+        let code = run(
+            example.request.as_bytes(),
+            &mut stdout,
+            &mut stderr,
+            answer_any_encoded,
+        );
+
+        assert_eq!(code, EXIT_OK);
+        let mut line = encode_answer(expected).into_bytes();
+        line.push(b'\n');
+        assert_eq!(stdout, line);
+        assert!(stderr.is_empty());
+    }
+
+    #[test]
     fn runner_request_failure_writes_one_error_line_leaves_stdout_empty_and_exits_2() {
         let case = parse_raw_input_case(&fixture("raw", "unknown-field")).expect("case");
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
@@ -366,7 +418,7 @@ mod tests {
         // The engine itself reporting an internal failure is exit 1.
         let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
         let code = run(&b"{}"[..], &mut stdout, &mut stderr, |_| {
-            Err(ContractError::engine_failure())
+            Err::<GridResult, _>(ContractError::engine_failure())
         });
         assert_eq!(code, EXIT_INTERNAL_FAILURE);
         assert!(stdout.is_empty());
@@ -601,7 +653,7 @@ mod tests {
 
         let code = run_with_args(arguments, reader, &mut stdout, &mut stderr, |_| {
             engine_calls.set(engine_calls.get() + 1);
-            Err(ContractError::engine_failure())
+            Err::<GridResult, _>(ContractError::engine_failure())
         });
 
         Refusal {

@@ -10,6 +10,7 @@
 
 use crate::error::{ContractError, ErrorBody, ErrorCode, Limit};
 use crate::limits;
+use crate::request::Operation;
 use crate::version::{CURRENT_VERSION, SUPPORTED_VERSIONS};
 
 /// What a field was expected to be, in the words of the `wrong-type` message.
@@ -59,14 +60,29 @@ impl ValueKind {
 }
 
 /// The human name of a request path, capitalized, with any index kept
-/// (`beatGrouping[1]` is `Beat grouping[1]`).
+/// (`beatGrouping[1]` is `Beat grouping[1]`). A path inside a point names the
+/// point first and then the parts, as words: `points[0].fraction.numerator` is
+/// `Points[0] fraction numerator`.
 fn display_name(path: &str) -> String {
+    if let Some((index, tail)) = path
+        .strip_prefix("points[")
+        .and_then(|rest| rest.split_once(']'))
+    {
+        let words: Vec<&str> = tail.split('.').filter(|word| !word.is_empty()).collect();
+        let label = format!("Points[{index}]");
+        return if words.is_empty() {
+            label
+        } else {
+            format!("{label} {}", words.join(" "))
+        };
+    }
     let (base, index) = match path.find('[') {
         Some(at) => path.split_at(at),
         None => (path, ""),
     };
     let name = match base {
         "version" => "Version",
+        "operation" => "Operation",
         "tempo" => "Tempo",
         "tempo.value" => "Tempo value",
         "tempo.note" => "Tempo note",
@@ -79,6 +95,8 @@ fn display_name(path: &str) -> String {
         "startBar" => "Start bar",
         "barCount" => "Bar count",
         "divisions" => "Divisions",
+        "points" => "Points",
+        "sampleRates" => "Sample rates",
         "frameRounding" => "Frame rounding",
         other => other,
     };
@@ -258,13 +276,69 @@ impl ContractError {
         )
     }
 
-    /// The version does not define this field; `path` is its own path.
+    /// The version does not define this field; `path` is its own path. This is
+    /// the 0.1 wording, also used for a 0.2 `grid` request.
     #[must_use]
     pub fn unknown_field(path: &str) -> Self {
         Self::field_rule(
             path,
             "unknown-field",
             format!("The request has a field this version does not define: {path}."),
+        )
+    }
+
+    /// A 0.2 request's operation does not define this field; `path` is its own
+    /// path. `resolve` and `reexpress` name the operation in the message; for
+    /// `grid` it is [`ContractError::unknown_field`], the 0.1 wording.
+    #[must_use]
+    pub fn unknown_field_for(operation: Operation, path: &str) -> Self {
+        match operation {
+            Operation::Grid => Self::unknown_field(path),
+            other => Self::field_rule(
+                path,
+                "unknown-field",
+                format!(
+                    "The request has a field the {} operation does not define: {path}.",
+                    other.as_str()
+                ),
+            ),
+        }
+    }
+
+    /// `operation` is text but not `grid`, `resolve` or `reexpress` (step 3b).
+    /// The grid-only entry `decode_request` also returns it for a 0.2 request
+    /// that names another operation.
+    #[must_use]
+    pub fn operation_allowed_value() -> Self {
+        Self::allowed_value("operation")
+    }
+
+    /// An exact integer of a 0.2 request is not canonical decimal text (digits
+    /// only, no sign, no leading zeros, `0` for zero); `path` is its own path,
+    /// such as `points[0].fraction.numerator`.
+    #[must_use]
+    pub fn decimal_text(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "decimal-text",
+            format!(
+                "{} must be written as digits with no sign and no leading zeros, such as 3 or 0.",
+                display_name(path)
+            ),
+        )
+    }
+
+    /// A `reexpress` point has neither or both of `coordinate` and `frame`, or
+    /// a `remainder` without `frame`; `path` is the point, such as `points[0]`.
+    #[must_use]
+    pub fn item_form(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "item-form",
+            format!(
+                "{} must have exactly one of coordinate and frame.",
+                display_name(path)
+            ),
         )
     }
 
@@ -382,13 +456,15 @@ impl ContractError {
     }
 
     /// The value at `path` is not one of the allowed words or numbers (BR1.3):
-    /// `tempo.note`, `meter.denominator` or `frameRounding`.
+    /// `tempo.note`, `meter.denominator`, `frameRounding` or, from 0.2,
+    /// `operation`.
     #[must_use]
     pub fn allowed_value(path: &str) -> Self {
         let allowed = match path {
             "tempo.note" => "one of whole, half, quarter, eighth, sixteenth or thirty-second",
             "meter.denominator" => "one of 1, 2, 4, 8, 16 or 32",
             "frameRounding" => "nearest",
+            "operation" => "one of grid, resolve or reexpress",
             _ => "one of the allowed values",
         };
         Self::field_rule(
@@ -470,6 +546,90 @@ impl ContractError {
         Self::above_limit(&format!("divisions[{index}]"), "division", limits::DIVISION)
     }
 
+    /// The request lists more than 10,000 points, counted as supplied (0.2).
+    #[must_use]
+    pub fn points_per_request() -> Self {
+        Self::limit_exceeded(
+            Some("points"),
+            "points-per-request",
+            &limits::POINTS_PER_REQUEST.to_string(),
+            &format!(
+                "The request lists more than {} points.",
+                limits::POINTS_PER_REQUEST
+            ),
+        )
+    }
+
+    /// The request lists more than 8 sample rates, counted as supplied (0.2).
+    #[must_use]
+    pub fn sample_rates_per_request() -> Self {
+        Self::limit_exceeded(
+            Some("sampleRates"),
+            "sample-rates-per-request",
+            &limits::SAMPLE_RATES_PER_REQUEST.to_string(),
+            &format!(
+                "The request lists more than {} sample rates.",
+                limits::SAMPLE_RATES_PER_REQUEST
+            ),
+        )
+    }
+
+    /// The bar at `path` (`points[0].bar` and so on) is above 1,010,000 (0.2).
+    #[must_use]
+    pub fn bar_number_limit(path: &str) -> Self {
+        Self::above_limit(path, "bar-number", limits::BAR_NUMBER)
+    }
+
+    /// The target sample rate at `path` (`sampleRates[0]` and so on) is above
+    /// 1,000,000 Hz (0.2); the limit is `sample-rate`, as for the request's own
+    /// rate.
+    #[must_use]
+    pub fn sample_rate_limit_at(path: &str) -> Self {
+        Self::above_limit(path, "sample-rate", limits::SAMPLE_RATE)
+    }
+
+    /// `sampleRates` is empty (0.2): re-expressing at no rate is refused.
+    #[must_use]
+    pub fn empty_sample_rates() -> Self {
+        Self::field_rule(
+            "sampleRates",
+            "allowed-range",
+            "Sample rates must list at least one rate.",
+        )
+    }
+
+    /// The span at `path` (`points[0].span` and so on) is above the number of
+    /// beat spans in a bar, `number_of_spans` (0.2).
+    #[must_use]
+    pub fn span_range(path: &str, number_of_spans: usize) -> Self {
+        Self::field_rule(
+            path,
+            "allowed-range",
+            format!(
+                "{} must be from 1 to {number_of_spans}.",
+                display_name(path)
+            ),
+        )
+    }
+
+    /// The fraction (or remainder) at `path` is not at least 0 and below 1
+    /// (0.2).
+    #[must_use]
+    pub fn fraction_range(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "allowed-range",
+            format!("{} must be at least 0 and less than 1.", display_name(path)),
+        )
+    }
+
+    /// The denominator at `path` (`points[0].fraction.denominator` and so on) is
+    /// 0 (0.2): `positive-whole-number`, as for any whole number below 1.
+    #[must_use]
+    pub fn denominator_positive(path: &str) -> Self {
+        Self::positive_whole_number(path)
+    }
+
     /// The request would produce more than 200,000 distinct positions (BR4.9),
     /// with a suggestion for what to try instead.
     #[must_use]
@@ -529,5 +689,13 @@ impl ContractError {
             )
         }
         .into()
+    }
+
+    /// A required exact value is beyond `2^127 - 1`, and `path` names where
+    /// (0.2): a request component (`points[0].fraction.denominator`) or the
+    /// point whose reduced output needs the value (`points[1]`).
+    #[must_use]
+    pub fn unrepresentable_at(path: &str) -> Self {
+        Self::unrepresentable_value().at_field(path)
     }
 }

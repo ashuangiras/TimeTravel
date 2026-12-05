@@ -14,5 +14,13 @@
     "scope": "bugfix",
     "status": "complete",
     "request": "6e2081af"
+  },
+  {
+    "uuid": "01a241ca-5760-77f0-ab71-995514468fba",
+    "slug": "contract-0-2-operations",
+    "dirName": "261204-contract-0-2-operations",
+    "scope": "bugfix",
+    "status": "complete",
+    "request": "fdcda438"
   }
 ]

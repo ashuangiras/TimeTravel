@@ -1,10 +1,11 @@
-//! The documented input limits of contract version 0.1, in one place
+//! The documented input limits of contract versions 0.1 and 0.2, in one place
 //! (`contract-summary.md`, "Limits, in one place").
 //!
 //! A value at a limit is accepted and the first value beyond it is refused.
 //! A refusal is `limit-exceeded` naming the limit (`limit.name`, in brackets
 //! below), except for [`EXACT_INTEGER_MAGNITUDE`], which is
-//! `unrepresentable-value`.
+//! `unrepresentable-value`. [`POINTS_PER_REQUEST`], [`BAR_NUMBER`] and
+//! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2; the others are 0.1's.
 //!
 //! Where they apply: [`REQUEST_BYTES`] and [`JSON_NESTING_DEPTH`] bound every
 //! **encoded** (JSON) request, whichever way it arrives: the command line tool,
@@ -52,6 +53,21 @@ pub const DIVISIONS_PER_REQUEST: usize = 64;
 pub const POSITIONS: usize = 200_000;
 /// The largest magnitude of a normalized exact integer component, `2^127 - 1`,
 /// as the decimal text the contract uses for it (`exact-integer-magnitude`).
-/// Beyond it is `unrepresentable-value`; no request within the other limits
-/// reaches it.
+/// Beyond it is `unrepresentable-value`; no grid request within the other
+/// limits reaches it. From contract 0.2 a `resolve` or `reexpress` request can:
+/// an exact integer it writes above this magnitude, or a point whose reduced
+/// output needs one, is refused with the component or point named.
 pub const EXACT_INTEGER_MAGNITUDE: &str = "170141183460469231731687303715884105727";
+/// From contract 0.2: the entries of `points` in a `resolve` or `reexpress`
+/// request, counted as supplied and before the entries are read
+/// (`points-per-request`).
+pub const POINTS_PER_REQUEST: usize = 10_000;
+/// From contract 0.2: the bar of a coordinate in a request (`bar-number`). It
+/// is the first bar past the largest grid range (start bar 1,000,000 and
+/// 10,000 bars), so a coordinate can name the end of that range.
+pub const BAR_NUMBER: u64 = 1_010_000;
+/// From contract 0.2: the entries of `sampleRates` in a `reexpress` request,
+/// counted as supplied and before the entries are read
+/// (`sample-rates-per-request`). Each target rate is also bounded by
+/// [`SAMPLE_RATE`].
+pub const SAMPLE_RATES_PER_REQUEST: usize = 8;

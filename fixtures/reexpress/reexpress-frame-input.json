@@ -1,0 +1,12 @@
+{
+  "name": "reexpress-frame-input",
+  "description": "Frame 1 at 48 kHz, at 44.1 and 96 kHz.",
+  "request": {"version":"0.2","operation":"reexpress","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"frame":"1"}],"sampleRates":[44100,96000]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.2",
+    "points": [
+      {"elapsedSeconds":{"numerator":"1","denominator":"48000"},"atRates":[{"sampleRate":44100,"time":{"frame":"0","remainder":{"numerator":"147","denominator":"160"}},"frames":["0","1"]},{"sampleRate":96000,"time":{"frame":"2","remainder":{"numerator":"0","denominator":"1"}},"frames":["2"]}]}
+    ]
+  }
+}

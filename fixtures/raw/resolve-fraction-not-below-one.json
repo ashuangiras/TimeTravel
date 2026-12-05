@@ -1,0 +1,7 @@
+{
+  "name": "resolve-fraction-not-below-one",
+  "description": "A fraction of 1/1 is not below 1.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"1\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "points[0].fraction", "rule": "allowed-range",
+                "message": "Points[0] fraction must be at least 0 and less than 1." }
+}

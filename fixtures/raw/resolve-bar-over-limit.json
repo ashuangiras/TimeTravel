@@ -1,0 +1,8 @@
+{
+  "name": "resolve-bar-over-limit",
+  "description": "Bar 1,010,001, one beyond the bar-number limit.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1010001,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "limit-exceeded", "field": "points[0].bar",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Points[0] bar is above the limit of 1010000." }
+}

@@ -12,6 +12,10 @@
 //! [`ExactError::Overflow`] value; a result that fits is kept even when an
 //! intermediate product was larger. The wide form is an internal detail and
 //! appears in no public type.
+//!
+//! [`SplitTime`] holds a time as a whole frame and a remainder for the 0.2
+//! operations, so that a time whose single reduced fraction is beyond the bound
+//! is still answered when every reduced part of the answer fits.
 
 use std::cmp::Ordering;
 
@@ -416,4 +420,243 @@ impl FramePosition {
     pub fn to_fraction(&self) -> Result<ExactFraction, ExactError> {
         ExactFraction::from_integer(self.frame)?.checked_add(self.remainder)
     }
+}
+
+/// A non-negative time in frames held as a whole frame and a remainder in
+/// `[0, 1)`, never as one fraction (contract 0.2, decision D4).
+///
+/// The grid forms every time as one reduced fraction, so a time whose reduced
+/// numerator is beyond `2^127 - 1` is refused even when its whole frame and its
+/// remainder both fit. A `resolve` or `reexpress` point is answered whenever
+/// every reduced **output** fits, so its time is built here from parts that are
+/// kept apart: the whole frame is added to the whole frame, the two remainders
+/// are added with a carry, and a product or a scaling is split into whole frame
+/// and remainder at once. Each operation tries the checked 128-bit path first;
+/// when a step of it overflows (or always, with the `force-wide` harness) it is
+/// repeated on the wide path, which keeps its intermediate unreduced and
+/// unnarrowed, and only a reduced result beyond the bound is
+/// [`ExactError::Overflow`].
+///
+/// The grid's own path (`FramePosition::from_fraction`) is not changed, so 0.1
+/// answers stay byte-identical.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SplitTime {
+    whole: i128,
+    remainder: ExactFraction,
+}
+
+impl SplitTime {
+    /// A time of `whole` frames and `remainder` of a frame. A remainder of 1 or
+    /// more is carried into the whole frame, so the stored remainder is always
+    /// in `[0, 1)`.
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a negative whole frame or remainder;
+    /// [`ExactError::Overflow`] when the carried whole frame is beyond the bound.
+    pub fn new(whole: i128, remainder: ExactFraction) -> Result<Self, ExactError> {
+        if whole < 0 || remainder.numerator < 0 {
+            return Err(ExactError::Negative);
+        }
+        let carry = remainder.floor();
+        if carry == 0 {
+            return Ok(Self { whole, remainder });
+        }
+        let rest = ExactFraction::from_reduced(
+            remainder.numerator.rem_euclid(remainder.denominator),
+            remainder.denominator,
+        )?;
+        Ok(Self {
+            whole: whole.checked_add(carry).ok_or(ExactError::Overflow)?,
+            remainder: rest,
+        })
+    }
+
+    /// Splits a non-negative exact value into its whole frame and remainder.
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a value before the origin.
+    pub fn from_fraction(value: ExactFraction) -> Result<Self, ExactError> {
+        Self::new(0, value)
+    }
+
+    /// `left x right` for two non-negative values, split into whole frame and
+    /// remainder without forming the reduced product, whose numerator may be
+    /// beyond the bound while both parts fit.
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a negative input; [`ExactError::Overflow`]
+    /// when the whole frame or the reduced remainder is beyond the bound.
+    pub fn from_product(left: ExactFraction, right: ExactFraction) -> Result<Self, ExactError> {
+        if left.numerator < 0 || right.numerator < 0 {
+            return Err(ExactError::Negative);
+        }
+        if !wide::forced() {
+            match left.mul_checked(right) {
+                Ok(product) => return Self::from_fraction(product),
+                Err(ExactError::Overflow) => {}
+                Err(other) => return Err(other),
+            }
+        }
+        let (whole, remainder) = wide::split_product(left, right)?;
+        Ok(Self { whole, remainder })
+    }
+
+    /// The whole frame, the floor of the time.
+    #[must_use]
+    pub const fn whole(&self) -> i128 {
+        self.whole
+    }
+
+    /// The part of a frame after the whole frame, at least 0 and less than 1.
+    #[must_use]
+    pub const fn remainder(&self) -> ExactFraction {
+        self.remainder
+    }
+
+    /// `self + other`: the whole frames are added and the remainders are added
+    /// with a carry. The sum of the remainders is judged after the carry, so a
+    /// sum whose single reduced fraction would be beyond the bound is kept when
+    /// the carried result fits.
+    ///
+    /// # Errors
+    /// [`ExactError::Overflow`] when the whole frame or the reduced remainder is
+    /// beyond the bound.
+    pub fn plus(self, other: Self) -> Result<Self, ExactError> {
+        let whole = self
+            .whole
+            .checked_add(other.whole)
+            .ok_or(ExactError::Overflow)?;
+        let (carry, remainder) = add_remainders(self.remainder, other.remainder)?;
+        let whole = if carry {
+            whole.checked_add(1).ok_or(ExactError::Overflow)?
+        } else {
+            whole
+        };
+        Ok(Self { whole, remainder })
+    }
+
+    /// The time divided by `divisor` (a sample rate), as one reduced fraction:
+    /// elapsed seconds when the time is in frames at that rate.
+    ///
+    /// # Errors
+    /// [`ExactError::DivisionByZero`] for a zero divisor;
+    /// [`ExactError::Overflow`] when the reduced result is beyond the bound.
+    pub fn seconds(&self, divisor: u64) -> Result<ExactFraction, ExactError> {
+        if divisor == 0 {
+            return Err(ExactError::DivisionByZero);
+        }
+        if !wide::forced()
+            && let Some(seconds) = self.seconds_checked(divisor)
+        {
+            return Ok(seconds);
+        }
+        wide::seconds(self.whole, self.remainder, i128::from(divisor))
+    }
+
+    /// `seconds` on the checked path, or `None` when a step of it overflows.
+    fn seconds_checked(&self, divisor: u64) -> Option<ExactFraction> {
+        let denominator = self.remainder.denominator;
+        let numerator = self
+            .whole
+            .checked_mul(denominator)?
+            .checked_add(self.remainder.numerator)?;
+        ExactFraction::new(numerator, denominator.checked_mul(i128::from(divisor))?).ok()
+    }
+
+    /// The time times `numerator / denominator`, split into whole frame and
+    /// remainder: a time in frames at one rate re-expressed at another, with the
+    /// target rate as the numerator and the time's own rate as the denominator.
+    ///
+    /// # Errors
+    /// [`ExactError::DivisionByZero`] for a zero denominator;
+    /// [`ExactError::Overflow`] when the whole frame or the reduced remainder is
+    /// beyond the bound.
+    pub fn scaled(&self, numerator: u64, denominator: u64) -> Result<Self, ExactError> {
+        if denominator == 0 {
+            return Err(ExactError::DivisionByZero);
+        }
+        if !wide::forced()
+            && let Some(scaled) = self.scaled_checked(numerator, denominator)
+        {
+            return Ok(scaled);
+        }
+        let (whole, remainder) = wide::scaled(
+            self.whole,
+            self.remainder,
+            i128::from(numerator),
+            i128::from(denominator),
+        )?;
+        Ok(Self { whole, remainder })
+    }
+
+    /// `scaled` on the checked path, or `None` when a step of it overflows.
+    fn scaled_checked(&self, numerator: u64, denominator: u64) -> Option<Self> {
+        let time_denominator = self.remainder.denominator;
+        let time_numerator = self
+            .whole
+            .checked_mul(time_denominator)?
+            .checked_add(self.remainder.numerator)?
+            .checked_mul(i128::from(numerator))?;
+        let scaled_denominator = time_denominator.checked_mul(i128::from(denominator))?;
+        let rest = time_numerator.rem_euclid(scaled_denominator);
+        Some(Self {
+            whole: time_numerator.div_euclid(scaled_denominator),
+            remainder: ExactFraction::new(rest, scaled_denominator).ok()?,
+        })
+    }
+
+    /// The time as a frame position, the form the results are written in.
+    #[must_use]
+    pub const fn position(&self) -> FramePosition {
+        FramePosition {
+            frame: self.whole,
+            remainder: self.remainder,
+        }
+    }
+
+    /// The frame the time lies on, or the frame before and the frame after.
+    ///
+    /// # Errors
+    /// [`ExactError::Overflow`] if the later frame is beyond the bound.
+    pub fn frames(&self) -> Result<Vec<i128>, ExactError> {
+        self.position().frames()
+    }
+
+    /// The nearest whole frame; an exact half goes to the later frame.
+    ///
+    /// # Errors
+    /// [`ExactError::Overflow`] if the later frame is beyond the bound.
+    pub fn nearest_frame(&self) -> Result<i128, ExactError> {
+        self.position().nearest_frame()
+    }
+}
+
+/// `left + right` for two remainders in `[0, 1)`: whether the sum reached 1 and
+/// what is left after it. Checked path first, wide path on overflow or when
+/// forced.
+fn add_remainders(
+    left: ExactFraction,
+    right: ExactFraction,
+) -> Result<(bool, ExactFraction), ExactError> {
+    if !wide::forced() {
+        match left.add_checked(right) {
+            Ok(sum) => return carry_out(sum),
+            Err(ExactError::Overflow) => {}
+            Err(other) => return Err(other),
+        }
+    }
+    wide::add_remainders(left, right)
+}
+
+/// Takes the carry out of a sum of two remainders, which is below 2. The sum is
+/// in lowest terms, and so is the sum minus 1 (`gcd(n - d, d) = gcd(n, d)`).
+fn carry_out(sum: ExactFraction) -> Result<(bool, ExactFraction), ExactError> {
+    if sum.numerator < sum.denominator {
+        return Ok((false, sum));
+    }
+    let rest = sum
+        .numerator
+        .checked_sub(sum.denominator)
+        .ok_or(ExactError::Overflow)?;
+    Ok((true, ExactFraction::from_reduced(rest, sum.denominator)?))
 }
