@@ -377,3 +377,244 @@ fn fixtures_an_inverse_case_is_strict_canonical_and_reduced() {
         );
     }
 }
+
+// ---------------------------------------------------------------------------
+// The 0.3 shapes: locate and offset examples, the new raw cases, the inverse
+// cases in the locate direction
+// ---------------------------------------------------------------------------
+
+#[test]
+fn fixtures_every_locate_and_offset_example_parses_and_its_request_decodes_to_its_operation() {
+    let mut counts = (0, 0);
+    for (folder, expected_operation) in [("locate", "locate"), ("offset", "offset")] {
+        for (path, text) in files_in(folder) {
+            assert!(
+                text.len() <= 60_000,
+                "{path}: a stored fixture is at most 60,000 bytes"
+            );
+            let example =
+                parse_operation_example(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+            assert!(example.request.starts_with('{'), "{path}");
+            assert!(
+                !example.name.is_empty() && !example.description.is_empty(),
+                "{path}"
+            );
+            assert!(path.ends_with(&format!("{}.json", example.name)), "{path}");
+            let request = decode_any_request(example.request.as_bytes())
+                .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+            assert_eq!(request.version().as_str(), "0.3", "{path}");
+            let operation = match (&request, &example.expected) {
+                (AnyRequest::Locate(request), AnswerOutcome::Answer(Answer::Locate(result))) => {
+                    assert_eq!(result.version, "0.3", "{path}");
+                    assert_eq!(result.located.len(), request.times.len(), "{path}");
+                    for entry in &result.located {
+                        // The nearest tick and the residual come together or not at all.
+                        assert_eq!(
+                            entry.nearest_tick.is_some(),
+                            entry.residual.is_some(),
+                            "{path}"
+                        );
+                        // With no divisions requested, no entry has a tick.
+                        if request.divisions.is_empty() {
+                            assert!(entry.nearest_tick.is_none(), "{path}");
+                            assert!(result.unavailable_spans.is_empty(), "{path}");
+                        }
+                    }
+                    counts.0 += 1;
+                    "locate"
+                }
+                (AnyRequest::Offset(request), AnswerOutcome::Answer(Answer::Offset(result))) => {
+                    assert_eq!(result.version, "0.3", "{path}");
+                    assert_eq!(result.points.len(), request.items.len(), "{path}");
+                    counts.1 += 1;
+                    "offset"
+                }
+                other => panic!("{path}: request and result differ: {other:?}"),
+            };
+            assert_eq!(operation, expected_operation, "{path}");
+        }
+    }
+    assert_eq!(counts, (12, 9), "12 locate and quantize, 9 offset");
+}
+
+#[test]
+fn fixtures_a_locate_or_offset_example_is_strict_and_refuses_malformed_results() {
+    let locate = r#"{
+  "name": "x",
+  "description": "d",
+  "request": {"version":"0.3","operation":"locate"},
+  "expected": { "kind": "locate-result", "version": "0.3", "located": [], "unavailableSpans": [] }
+}"#;
+    let example = parse_operation_example(locate).expect("a locate example");
+    assert!(matches!(
+        example.expected,
+        AnswerOutcome::Answer(Answer::Locate(_))
+    ));
+    let offset = locate
+        .replace("locate-result", "offset-result")
+        .replace(r#""located": []"#, r#""points": []"#);
+    assert!(matches!(
+        parse_operation_example(&offset).map(|example| example.expected),
+        Ok(AnswerOutcome::Answer(Answer::Offset(_)))
+    ));
+    // Malformed: a result of the wrong shape for its kind, a missing list, an
+    // unknown property of the example, an entry with no point.
+    assert!(
+        parse_operation_example(&locate.replace(r#""located": []"#, r#""points": []"#)).is_err()
+    );
+    assert!(
+        parse_operation_example(&offset.replace(r#""points": []"#, r#""located": []"#)).is_err()
+    );
+    assert!(
+        parse_operation_example(&locate.replace(r#""located": [],"#, "")).is_err(),
+        "no located list"
+    );
+    assert!(
+        parse_operation_example(&locate.replace(r#", "unavailableSpans": []"#, "")).is_err(),
+        "no unavailableSpans list"
+    );
+    assert!(
+        parse_operation_example(
+            &locate.replace(r#""description": "d","#, r#""description": "d", "x": 1,"#)
+        )
+        .is_err()
+    );
+    assert!(
+        parse_operation_example(&locate.replace(r#""located": []"#, r#""located": [{}]"#)).is_err(),
+        "an entry needs its point"
+    );
+    // A nearest tick without its residual (or the reverse) is not a result the
+    // contract writes: the parser refuses it.
+    let point = r#"{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[3]}"#;
+    let residual = r#"{"numerator":"-4000","denominator":"1"}"#;
+    let with =
+        |entry: &str| locate.replace(r#""located": []"#, &format!(r#""located": [{entry}]"#));
+    assert!(
+        parse_operation_example(&with(&format!(
+            r#"{{"point":{point},"nearestTick":{point},"residual":{residual}}}"#
+        )))
+        .is_ok()
+    );
+    assert!(parse_operation_example(&with(&format!(r#"{{"point":{point}}}"#))).is_ok());
+    assert!(
+        parse_operation_example(&with(&format!(
+            r#"{{"point":{point},"nearestTick":{point}}}"#
+        )))
+        .is_err(),
+        "a tick with no residual"
+    );
+    assert!(
+        parse_operation_example(&with(&format!(
+            r#"{{"point":{point},"residual":{residual}}}"#
+        )))
+        .is_err(),
+        "a residual with no tick"
+    );
+    assert!(
+        parse_operation_example(&with(&format!(
+            r#"{{"point":{point},"nearestTick":{point},"residual":{{"numerator":-4000,"denominator":"1"}}}}"#
+        )))
+        .is_err(),
+        "a residual's numerator is text"
+    );
+}
+
+#[test]
+fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_three_versions() {
+    let names = [
+        "grid-0-3-error-carries-0-3",
+        "locate-bar-beyond-the-limit",
+        "locate-field-from-resolve",
+        "locate-item-form",
+        "locate-negative-frame",
+        "locate-output-beyond-bound",
+        "locate-remainder-not-below-one",
+        "locate-seconds-denominator-zero",
+        "offset-amount-negative-zero",
+        "offset-amount-plus-sign",
+        "offset-bar-beyond-the-limit",
+        "offset-before-origin",
+        "offset-missing-by",
+        "offset-target-beyond-bound",
+        "offset-unit-not-allowed",
+        "operation-locate-in-0-1-request",
+        "operation-not-in-0-3",
+        "operation-offset-in-0-2-request",
+        "quantize-tick-beyond-the-bar-limit",
+        "unsupported-version-0-9",
+    ];
+    assert_eq!(names.len(), 20);
+    for name in names {
+        let path = format!("{FIXTURES}/raw/{name}.json");
+        let text = fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+        assert!(text.len() <= 60_000, "{path}");
+        let case = parse_raw_input_case(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert_eq!(case.name, name);
+        assert!(!case.description.is_empty(), "{name}");
+        assert!(matches!(case.input, RawInput::Text(_)), "{name}");
+    }
+    let path = format!("{FIXTURES}/raw/version-99-0.json");
+    let text = fs::read_to_string(&path).expect("version-99-0");
+    let case = parse_raw_input_case(&text).expect("a raw case");
+    assert_eq!(case.expected.version, "0.1");
+    assert_eq!(
+        case.expected.supported_versions,
+        Some(vec!["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()])
+    );
+}
+
+#[test]
+fn fixtures_an_inverse_case_writes_the_locate_request_for_the_pairs_it_is_asked_for() {
+    let case: InverseCase = parse_inverse_case(&inverse_text(PAIR, "")).expect("a case");
+    // From the pair's time: its frame and remainder.
+    let from_time = r#"{"version":"0.3","operation":"locate","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"times":[{"frame":"22050","remainder":{"numerator":"0","denominator":"1"}}]}"#;
+    assert_eq!(case.locate_request_text(&[0], false), from_time);
+    // From the pair's elapsed seconds: a `seconds` time.
+    let from_seconds = r#"{"version":"0.3","operation":"locate","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"times":[{"seconds":{"numerator":"1","denominator":"2"}}]}"#;
+    assert_eq!(case.locate_request_text(&[0], true), from_seconds);
+    // No pairs is an empty list; an index past the end is ignored, never a panic.
+    assert!(
+        case.locate_request_text(&[], false)
+            .ends_with(r#""times":[]}"#)
+    );
+    assert_eq!(case.locate_request_text(&[0, 7], false), from_time);
+    // Every file's requests decode as 0.3 locate requests with one time per pair, in order.
+    let mut pairs = 0;
+    for (path, text) in files_in("inverse") {
+        let case = parse_inverse_case(&text).expect("a case");
+        let all: Vec<usize> = (0..case.pairs.len()).collect();
+        for from_seconds in [false, true] {
+            let Ok(AnyRequest::Locate(request)) =
+                decode_any_request(case.locate_request_text(&all, from_seconds).as_bytes())
+            else {
+                panic!("{path}: a locate request");
+            };
+            assert_eq!(request.times.len(), case.pairs.len(), "{path}");
+            assert_eq!(request.sample_rate, case.timeline.sample_rate, "{path}");
+            for (time, pair) in request.times.iter().zip(&case.pairs) {
+                match time {
+                    timetravel_contract::TimeInput::Frame { frame, remainder } => {
+                        assert!(!from_seconds, "{path}");
+                        assert_eq!(frame.as_str(), pair.time.frame, "{path}");
+                        let remainder = remainder.as_ref().expect("a remainder");
+                        assert_eq!(remainder.numerator.as_str(), pair.time.remainder.numerator);
+                        assert_eq!(
+                            remainder.denominator.as_str(),
+                            pair.time.remainder.denominator
+                        );
+                    }
+                    timetravel_contract::TimeInput::Seconds(seconds) => {
+                        assert!(from_seconds, "{path}");
+                        assert_eq!(seconds.numerator.as_str(), pair.elapsed_seconds.numerator);
+                        assert_eq!(
+                            seconds.denominator.as_str(),
+                            pair.elapsed_seconds.denominator
+                        );
+                    }
+                }
+            }
+        }
+        pairs += case.pairs.len();
+    }
+    assert_eq!(pairs, 20, "the twenty pairs of the three inverse files");
+}

@@ -1,0 +1,13 @@
+{
+  "name": "quantize-tie-across-a-beat",
+  "description": "TA, divisions [3]: frame 20,000 is 4,000 frames from the 2/3 tick at 16,000 and from the next beat at 24,000; the later tick wins.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"20000"}],"divisions":[3]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"5","denominator":"6"}},"time":{"frame":"20000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"5","denominator":"12"},"frames":["20000"],"divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[3]},"residual":{"numerator":"-4000","denominator":"1"}}
+    ],
+    "unavailableSpans": []
+  }
+}

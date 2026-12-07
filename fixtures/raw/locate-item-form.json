@@ -1,0 +1,7 @@
+{
+  "name": "locate-item-form",
+  "description": "A locate time naming both frame and seconds.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"4800\",\"seconds\":{\"numerator\":\"1\",\"denominator\":\"10\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "times[0]", "rule": "item-form",
+                "message": "Times[0] must use one form: a frame with an optional remainder, or seconds." }
+}

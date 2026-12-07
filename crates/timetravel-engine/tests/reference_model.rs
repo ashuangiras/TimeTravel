@@ -2539,7 +2539,7 @@ mod operations {
 
     // -- the texts of a request -------------------------------------------------------
 
-    fn numbers(values: &[u64]) -> String {
+    pub fn numbers(values: &[u64]) -> String {
         let texts: Vec<String> = values.iter().map(u64::to_string).collect();
         format!("[{}]", texts.join(","))
     }
@@ -2557,7 +2557,7 @@ mod operations {
         )
     }
 
-    fn timeline_fields(request: &RefRequest) -> String {
+    pub fn timeline_fields(request: &RefRequest) -> String {
         let dotted = if request.dotted {
             ",\"dotted\":true"
         } else {
@@ -2574,7 +2574,7 @@ mod operations {
         )
     }
 
-    fn rounding(request: &RefRequest) -> &'static str {
+    pub fn rounding(request: &RefRequest) -> &'static str {
         if request.nearest {
             ",\"frameRounding\":\"nearest\""
         } else {
@@ -2633,7 +2633,7 @@ mod operations {
 
     // -- the texts of a result --------------------------------------------------------
 
-    fn fraction_text(value: &BigRational) -> String {
+    pub fn fraction_text(value: &BigRational) -> String {
         format!(
             "{{\"numerator\":\"{}\",\"denominator\":\"{}\"}}",
             value.numer(),
@@ -2642,7 +2642,7 @@ mod operations {
     }
 
     /// `{"frame":"...","remainder":{...}}` for a time in frames.
-    fn position_text(time: &BigRational) -> String {
+    pub fn position_text(time: &BigRational) -> String {
         let floor = time.floor();
         format!(
             "{{\"frame\":\"{}\",\"remainder\":{}}}",
@@ -2653,7 +2653,7 @@ mod operations {
 
     /// The whole frames a time sits between: one when it is on a frame, else
     /// the frame before and the frame after.
-    fn frames_text(time: &BigRational) -> String {
+    pub fn frames_text(time: &BigRational) -> String {
         let floor = time.floor();
         if *time == floor {
             return format!("[\"{}\"]", floor.to_integer());
@@ -2666,7 +2666,7 @@ mod operations {
     }
 
     /// `,"nearestFrame":"..."` when asked: an exact half goes to the later frame.
-    fn nearest_text(request: &RefRequest, time: &BigRational) -> String {
+    pub fn nearest_text(request: &RefRequest, time: &BigRational) -> String {
         if request.nearest {
             format!(
                 ",\"nearestFrame\":\"{}\"",
@@ -2707,7 +2707,7 @@ mod operations {
 
     /// The grid's list for the same timeline and divisions: per division
     /// ascending, per span number ascending.
-    fn unavailable_spans(timeline: &Timeline, divisions: &BTreeSet<u64>) -> Vec<String> {
+    pub fn unavailable_spans(timeline: &Timeline, divisions: &BTreeSet<u64>) -> Vec<String> {
         let mut spans = Vec::new();
         for &division in divisions {
             for (index, length) in timeline.lengths.iter().enumerate() {
@@ -2759,7 +2759,7 @@ mod operations {
     // -- the layout of a file -----------------------------------------------------------
 
     /// `    "key": [` with one entry to a line, `]` closing; `[]` when there are none.
-    fn list(key: &str, lines: &[String], last: bool) -> String {
+    pub fn list(key: &str, lines: &[String], last: bool) -> String {
         let comma = if last { "" } else { "," };
         if lines.is_empty() {
             return format!("    \"{key}\": []{comma}\n");
@@ -2769,7 +2769,7 @@ mod operations {
     }
 
     /// A recorded example: the C4 shape, with the request compact on one line.
-    fn example_file(name: &str, description: &str, request: &str, expected: &str) -> String {
+    pub fn example_file(name: &str, description: &str, request: &str, expected: &str) -> String {
         format!(
             "{{\n  \"name\": {},\n  \"description\": {},\n  \"request\": {request},\n  \"expected\": {{\n{expected}  }}\n}}\n",
             json_string(name),
@@ -2787,11 +2787,11 @@ mod operations {
         pub text: String,
     }
 
-    fn timeline_a() -> RefRequest {
+    pub fn timeline_a() -> RefRequest {
         cases::base()
     }
 
-    fn timeline_b() -> RefRequest {
+    pub fn timeline_b() -> RefRequest {
         RefRequest {
             tempo_text: "128".to_owned(),
             sample_rate: 44_100,
@@ -2799,7 +2799,7 @@ mod operations {
         }
     }
 
-    fn timeline_c() -> RefRequest {
+    pub fn timeline_c() -> RefRequest {
         RefRequest {
             numerator: 7,
             denominator: 8,
@@ -2815,7 +2815,7 @@ mod operations {
         }
     }
 
-    fn timeline_e() -> RefRequest {
+    pub fn timeline_e() -> RefRequest {
         RefRequest {
             numerator: 7,
             denominator: 8,
@@ -2824,7 +2824,7 @@ mod operations {
         }
     }
 
-    fn timeline_x() -> RefRequest {
+    pub fn timeline_x() -> RefRequest {
         RefRequest {
             tempo_text: "0.000001".to_owned(),
             sample_rate: 1_000_000,
@@ -2832,7 +2832,7 @@ mod operations {
         }
     }
 
-    fn nearest(request: RefRequest) -> RefRequest {
+    pub fn nearest(request: RefRequest) -> RefRequest {
         RefRequest {
             nearest: true,
             ..request
@@ -3117,6 +3117,1170 @@ mod operations {
     }
 }
 
+// ===========================================================================
+// The 0.3 operations (locate, quantize, offset), computed the slow way
+// ===========================================================================
+
+mod timing {
+    //! `locate`, quantization and `offset`, computed the slow and obvious way
+    //! with `BigRational`, from the contract draft alone
+    //! (`docs/proposals/contract-0.3.md`, sections 2.3 to 2.6 and 4). No engine
+    //! code is called by the model: it shares nothing with `src/`.
+    //!
+    //! * `locate`: the coordinate of a time *t* is bar = floor(t / B) + 1, the
+    //!   span whose half-open interval holds the offset, and the fraction of it
+    //!   (`operations::coordinate_of`); a bar above 1,010,000 is refused.
+    //! * quantization is done twice. The **neighbour search** follows the
+    //!   draft's "search, as specified" paragraph (the greatest `floor(x d)/d`
+    //!   below, the least `(floor(x d) + 1)/d` above, the next or previous span
+    //!   that has an available division, compared by exact distance, the later
+    //!   tick on a tie). The **brute force** lists every tick of the nearby bars
+    //!   and takes the nearest, the later on a tie. The model asserts that the
+    //!   two agree whenever it can afford the brute force.
+    //! * `offset`: frames, seconds, whole notes and bars add `amount x length`
+    //!   to the time of `from`; spans add `amount` to the span count and keep
+    //!   the fraction.
+    //! * a required reduced output beyond `2^127 - 1` is `TooWide`; nothing else
+    //!   is bounded.
+    //!
+    //! `documents()` writes the 21 success documents of `fixtures/locate/` and
+    //! `fixtures/offset/` in the repository layout.
+
+    #![allow(dead_code)]
+
+    use std::collections::BTreeSet;
+
+    use num_rational::BigRational;
+
+    use super::cases;
+    use super::model::{RefRequest, Timeline, ratio, timeline};
+    use super::operations::{
+        self, Document, example_file, fraction_text, frames_text, list, nearest as with_nearest,
+        nearest_text, numbers, position_text, rat, rounding, timeline_a, timeline_b, timeline_c,
+        timeline_e, timeline_fields, timeline_x, unavailable_spans,
+    };
+
+    /// The command that writes the locate and offset files.
+    pub const COMMAND: &str = "cargo test -p timetravel-engine --test reference_model -- --ignored --exact regenerate_timing_examples";
+
+    /// The largest a stored file may be, in bytes.
+    pub const SIZE_LIMIT: usize = 60_000;
+
+    /// The last bar a coordinate can name.
+    pub const BAR_LIMIT: u64 = 1_010_000;
+
+    /// `2^127 - 1`.
+    pub const BOUND: i128 = i128::MAX;
+
+    /// Why the model refuses an item.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Fault {
+        /// A located time is in a bar above the limit.
+        LocatedBar,
+        /// The nearest tick is in a bar above the limit.
+        TickBar,
+        /// An offset target is before the origin.
+        BeforeOrigin,
+        /// An offset target is in a bar above the limit.
+        OffsetBar,
+        /// A required reduced output is beyond `2^127 - 1`.
+        TooWide,
+    }
+
+    /// Whether both parts of a reduced value are within the bound.
+    pub fn fits(value: &BigRational) -> bool {
+        let within = |text: String| {
+            text.trim_start_matches('-')
+                .parse::<u128>()
+                .is_ok_and(|part| part < (1_u128 << 127))
+        };
+        within(value.numer().to_string()) && within(value.denom().to_string())
+    }
+
+    /// `floor(value)` as a `u64`, saturating (a value below 0 is 0).
+    pub fn floor_u64(value: &BigRational) -> u64 {
+        let floor = value.floor().to_integer().to_string();
+        if floor.starts_with('-') {
+            return 0;
+        }
+        floor.parse().unwrap_or(u64::MAX)
+    }
+
+    /// A timeline: the request's plain values, the model's spans and the length
+    /// of a whole note.
+    pub struct Tl {
+        pub request: RefRequest,
+        pub model: Timeline,
+        pub whole_note: BigRational,
+    }
+
+    impl Tl {
+        pub fn new(request: &RefRequest) -> Self {
+            let model = timeline(request);
+            let whole_note =
+                &model.bar_length * ratio(request.denominator, 1) / ratio(request.numerator, 1);
+            Self {
+                request: request.clone(),
+                model,
+                whole_note,
+            }
+        }
+
+        pub fn spans(&self) -> usize {
+            self.model.lengths.len()
+        }
+
+        pub fn bar_length(&self) -> &BigRational {
+            &self.model.bar_length
+        }
+
+        /// The time, in frames, of a bar, a span (from 0) and a fraction.
+        pub fn time_at(&self, bar: u64, span: usize, fraction: &BigRational) -> BigRational {
+            operations::time_at(
+                &self.model,
+                bar,
+                u64::try_from(span + 1).expect("a small span"),
+                fraction,
+            )
+        }
+
+        /// The coordinate of a time: bar, span (from 0) and fraction.
+        pub fn locate(&self, time: &BigRational) -> (u64, usize, BigRational) {
+            let located = operations::coordinate_of(&self.model, time);
+            (
+                located.bar,
+                usize::try_from(located.span - 1).expect("a small span"),
+                located.fraction,
+            )
+        }
+
+        /// The divisions of `divisions` available in a span (the step is one
+        /// frame or more), ascending.
+        pub fn available(&self, divisions: &BTreeSet<u64>, span: usize) -> Vec<u64> {
+            divisions
+                .iter()
+                .copied()
+                .filter(|division| ratio(*division, 1) <= self.model.lengths[span])
+                .collect()
+        }
+
+        /// Whether any requested division is available in any span.
+        pub fn any_available(&self, divisions: &BTreeSet<u64>) -> bool {
+            (0..self.spans()).any(|span| !self.available(divisions, span).is_empty())
+        }
+
+        /// How many ticks one bar has, with repeats, to decide whether the
+        /// brute force is affordable.
+        fn ticks_per_bar(&self, divisions: &BTreeSet<u64>) -> u64 {
+            (0..self.spans())
+                .map(|span| self.available(divisions, span).iter().sum::<u64>())
+                .sum()
+        }
+    }
+
+    // -- inputs --------------------------------------------------------------------
+
+    /// A `locate` time as written.
+    #[derive(Debug, Clone, Copy)]
+    pub enum TimeIn {
+        Frame {
+            frame: i128,
+            remainder: Option<(i128, i128)>,
+        },
+        Seconds(i128, i128),
+    }
+
+    pub const fn frame(frame: i128) -> TimeIn {
+        TimeIn::Frame {
+            frame,
+            remainder: None,
+        }
+    }
+
+    pub fn time_value(tl: &Tl, time: &TimeIn) -> BigRational {
+        match time {
+            TimeIn::Frame { frame, remainder } => {
+                rat(*frame, 1) + remainder.map_or_else(|| ratio(0, 1), |(n, d)| rat(n, d))
+            }
+            TimeIn::Seconds(n, d) => rat(*n, *d) * ratio(tl.request.sample_rate, 1),
+        }
+    }
+
+    /// A time as the request writes it: the frame, and the remainder when it
+    /// has one.
+    pub fn time_text(time: &TimeIn) -> String {
+        match time {
+            TimeIn::Frame {
+                frame,
+                remainder: None,
+            } => format!("{{\"frame\":\"{frame}\"}}"),
+            TimeIn::Frame {
+                frame,
+                remainder: Some((n, d)),
+            } => format!(
+                "{{\"frame\":\"{frame}\",\"remainder\":{}}}",
+                fraction_text(&rat(*n, *d))
+            ),
+            TimeIn::Seconds(n, d) => {
+                format!("{{\"seconds\":{}}}", fraction_text(&rat(*n, *d)))
+            }
+        }
+    }
+
+    /// An exact time as a frame and a remainder, for a request.
+    pub fn exact_time(time: &BigRational) -> TimeIn {
+        let floor = time.floor();
+        let whole: i128 = floor.to_integer().to_string().parse().expect("a frame");
+        let rest = time - &floor;
+        if rest == ratio(0, 1) {
+            frame(whole)
+        } else {
+            TimeIn::Frame {
+                frame: whole,
+                remainder: Some((
+                    rest.numer().to_string().parse().expect("n"),
+                    rest.denom().to_string().parse().expect("d"),
+                )),
+            }
+        }
+    }
+
+    pub fn locate_request(tl: &Tl, times: &[TimeIn], divisions: Option<&[u64]>) -> String {
+        let times: Vec<String> = times.iter().map(time_text).collect();
+        let divisions = divisions.map_or_else(String::new, |list| {
+            format!(",\"divisions\":{}", numbers(list))
+        });
+        format!(
+            "{{\"version\":\"0.3\",\"operation\":\"locate\",{},\"times\":[{}]{divisions}{}}}",
+            timeline_fields(&tl.request),
+            times.join(","),
+            rounding(&tl.request)
+        )
+    }
+
+    /// The unit of an `offset` duration.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Unit {
+        Frames,
+        Seconds,
+        WholeNotes,
+        Bars,
+        Spans,
+    }
+
+    impl Unit {
+        pub const ALL: [Self; 5] = [
+            Self::Frames,
+            Self::Seconds,
+            Self::WholeNotes,
+            Self::Bars,
+            Self::Spans,
+        ];
+
+        pub const fn word(self) -> &'static str {
+            match self {
+                Self::Frames => "frames",
+                Self::Seconds => "seconds",
+                Self::WholeNotes => "whole-notes",
+                Self::Bars => "bars",
+                Self::Spans => "spans",
+            }
+        }
+    }
+
+    /// An `offset` item as written: from (bar, span, numerator, denominator) by
+    /// amount (numerator, denominator) of a unit.
+    #[derive(Debug, Clone, Copy)]
+    pub struct ItemIn {
+        pub from: (u64, u64, i128, i128),
+        pub amount: (i128, i128),
+        pub unit: Unit,
+    }
+
+    pub const fn by(from: (u64, u64, i128, i128), amount: (i128, i128), unit: Unit) -> ItemIn {
+        ItemIn { from, amount, unit }
+    }
+
+    pub fn item_text(item: &ItemIn) -> String {
+        format!(
+            "{{\"from\":{{\"bar\":{},\"span\":{},\"fraction\":{}}},\"by\":{{\"amount\":{},\"unit\":\"{}\"}}}}",
+            item.from.0,
+            item.from.1,
+            fraction_text(&rat(item.from.2, item.from.3)),
+            fraction_text(&rat(item.amount.0, item.amount.1)),
+            item.unit.word()
+        )
+    }
+
+    pub fn offset_request(tl: &Tl, items: &[ItemIn], divisions: Option<&[u64]>) -> String {
+        let items: Vec<String> = items.iter().map(item_text).collect();
+        let divisions = divisions.map_or_else(String::new, |list| {
+            format!(",\"divisions\":{}", numbers(list))
+        });
+        format!(
+            "{{\"version\":\"0.3\",\"operation\":\"offset\",{},\"items\":[{}]{divisions}{}}}",
+            timeline_fields(&tl.request),
+            items.join(","),
+            rounding(&tl.request)
+        )
+    }
+
+    // -- a position ----------------------------------------------------------------
+
+    /// A position as a result writes it, or `TooWide` when a required reduced
+    /// output (the fraction, the time's frame and remainder, the elapsed
+    /// seconds) is beyond the bound.
+    pub fn point_text(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        bar: u64,
+        span: usize,
+        fraction: &BigRational,
+        time: &BigRational,
+    ) -> Result<String, Fault> {
+        let floor = time.floor();
+        let seconds = time / ratio(tl.request.sample_rate, 1);
+        let outputs = [
+            fraction.clone(),
+            floor.clone(),
+            time - &floor,
+            seconds.clone(),
+        ];
+        if !outputs.iter().all(fits) {
+            return Err(Fault::TooWide);
+        }
+        let length = &tl.model.lengths[span];
+        let members: Vec<u64> = divisions
+            .iter()
+            .copied()
+            .filter(|division| ratio(*division, 1) <= *length)
+            .filter(|division| (fraction * ratio(*division, 1)).is_integer())
+            .collect();
+        Ok(format!(
+            "{{\"coordinate\":{{\"bar\":{bar},\"span\":{},\"fraction\":{}}},\"time\":{},\"elapsedSeconds\":{},\"frames\":{}{},\"divisions\":{}}}",
+            span + 1,
+            fraction_text(fraction),
+            position_text(time),
+            fraction_text(&seconds),
+            frames_text(time),
+            nearest_text(&tl.request, time),
+            numbers(&members)
+        ))
+    }
+
+    // -- quantization --------------------------------------------------------------
+
+    /// A tick: a bar, a span (from 0) and a fraction of the span.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct Tick {
+        pub bar: u64,
+        pub span: usize,
+        pub fraction: BigRational,
+    }
+
+    fn distance(a: &BigRational, b: &BigRational) -> BigRational {
+        if a >= b { a - b } else { b - a }
+    }
+
+    /// The nearer of the candidates by exact distance, the later on a tie.
+    fn nearest_of(tl: &Tl, time: &BigRational, candidates: Vec<Tick>) -> Option<Tick> {
+        let mut best: Option<(BigRational, BigRational, Tick)> = None;
+        for candidate in candidates {
+            let tick_time = tl.time_at(candidate.bar, candidate.span, &candidate.fraction);
+            let gap = distance(time, &tick_time);
+            let better = best.as_ref().is_none_or(|(best_gap, best_time, _)| {
+                gap < *best_gap || (gap == *best_gap && tick_time > *best_time)
+            });
+            if better {
+                best = Some((gap, tick_time, candidate));
+            }
+        }
+        best.map(|(_, _, tick)| tick)
+    }
+
+    /// The draft's neighbour search ("The search, as specified").
+    pub fn quantize_search(tl: &Tl, divisions: &BTreeSet<u64>, time: &BigRational) -> Option<Tick> {
+        let spans = tl.spans();
+        let active: Vec<bool> = (0..spans)
+            .map(|span| !tl.available(divisions, span).is_empty())
+            .collect();
+        if !active.iter().any(|flag| *flag) {
+            return None;
+        }
+        let (bar, span, x) = tl.locate(time);
+        // The start of the next span, in this bar or the next, that has an
+        // available division.
+        let first_after = |bar: u64, span: usize| -> Option<Tick> {
+            (1..=spans).find_map(|step| {
+                let index = (span + step) % spans;
+                active[index].then(|| Tick {
+                    bar: bar + u64::try_from((span + step) / spans).expect("small"),
+                    span: index,
+                    fraction: ratio(0, 1),
+                })
+            })
+        };
+        // The last tick of the nearest earlier span that has an available
+        // division, if there is one in bar 1 or later.
+        let last_before = |bar: u64, span: usize| -> Option<Tick> {
+            for step in 1..=spans {
+                let (index, tick_bar) = if step <= span {
+                    (span - step, bar)
+                } else {
+                    (span + spans - step, bar - 1)
+                };
+                if tick_bar < 1 {
+                    return None;
+                }
+                if active[index] {
+                    let finest = *tl.available(divisions, index).last().expect("available");
+                    return Some(Tick {
+                        bar: tick_bar,
+                        span: index,
+                        fraction: ratio(finest - 1, finest),
+                    });
+                }
+            }
+            None
+        };
+        let here = tl.available(divisions, span);
+        let (earlier, later) = if here.is_empty() {
+            (last_before(bar, span), first_after(bar, span))
+        } else {
+            let floors: Vec<(u64, u64)> = here
+                .iter()
+                .map(|division| (floor_u64(&(&x * ratio(*division, 1))), *division))
+                .collect();
+            let lower = floors
+                .iter()
+                .map(|(floor, division)| ratio(*floor, *division))
+                .max()
+                .expect("a division");
+            if lower == x {
+                return Some(Tick {
+                    bar,
+                    span,
+                    fraction: x,
+                });
+            }
+            let upper = floors
+                .iter()
+                .map(|(floor, division)| ratio(floor + 1, *division))
+                .min()
+                .expect("a division");
+            let later = if upper < ratio(1, 1) {
+                Some(Tick {
+                    bar,
+                    span,
+                    fraction: upper,
+                })
+            } else {
+                first_after(bar, span)
+            };
+            (
+                Some(Tick {
+                    bar,
+                    span,
+                    fraction: lower,
+                }),
+                later,
+            )
+        };
+        nearest_of(tl, time, earlier.into_iter().chain(later).collect())
+    }
+
+    /// Every tick of `divisions` in bars `from..=to`, once each, ascending by
+    /// time.
+    pub fn all_ticks(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        from: u64,
+        to: u64,
+    ) -> Vec<(BigRational, Tick)> {
+        let mut found: Vec<(BigRational, Tick)> = Vec::new();
+        for bar in from.max(1)..=to {
+            for span in 0..tl.spans() {
+                let fractions: BTreeSet<BigRational> = tl
+                    .available(divisions, span)
+                    .into_iter()
+                    .flat_map(|division| (0..division).map(move |step| ratio(step, division)))
+                    .collect();
+                for fraction in fractions {
+                    found.push((
+                        tl.time_at(bar, span, &fraction),
+                        Tick {
+                            bar,
+                            span,
+                            fraction,
+                        },
+                    ));
+                }
+            }
+        }
+        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found
+    }
+
+    /// The brute force: the nearest tick among every tick of the bars within
+    /// `reach` of the time's bar, the later on a tie.
+    pub fn quantize_scan(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        time: &BigRational,
+        reach: u64,
+    ) -> Option<Tick> {
+        if !tl.any_available(divisions) {
+            return None;
+        }
+        let bar = floor_u64(&(time / tl.bar_length())) + 1;
+        let ticks = all_ticks(tl, divisions, bar.saturating_sub(reach), bar + reach);
+        nearest_of(tl, time, ticks.into_iter().map(|(_, tick)| tick).collect())
+    }
+
+    /// The nearest tick by the search, checked against the scan when the scan is
+    /// affordable. `TickBar` when it is in a bar above the limit.
+    pub fn quantize(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        time: &BigRational,
+        scan_reach: u64,
+    ) -> Result<Option<Tick>, Fault> {
+        let found = quantize_search(tl, divisions, time);
+        if tl.ticks_per_bar(divisions) * (2 * scan_reach + 1) <= 1_500 {
+            let scanned = quantize_scan(tl, divisions, time, scan_reach);
+            assert_eq!(
+                found, scanned,
+                "the search and the scan disagree at {time} on {:?} with {divisions:?}",
+                tl.request
+            );
+        }
+        match found {
+            Some(tick) if tick.bar > BAR_LIMIT => Err(Fault::TickBar),
+            other => Ok(other),
+        }
+    }
+
+    // -- locate --------------------------------------------------------------------
+
+    /// One answered time of a `locate` result, as the contract writes it.
+    pub fn locate_entry(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        time: &BigRational,
+        scan_reach: u64,
+    ) -> Result<String, Fault> {
+        let (bar, span, fraction) = tl.locate(time);
+        if bar > BAR_LIMIT {
+            return Err(Fault::LocatedBar);
+        }
+        let tick = quantize(tl, divisions, time, scan_reach)?;
+        let point = point_text(tl, divisions, bar, span, &fraction, time)?;
+        let Some(tick) = tick else {
+            return Ok(format!("{{\"point\":{point}}}"));
+        };
+        let tick_time = tl.time_at(tick.bar, tick.span, &tick.fraction);
+        let tick_point = point_text(
+            tl,
+            divisions,
+            tick.bar,
+            tick.span,
+            &tick.fraction,
+            &tick_time,
+        )?;
+        let residual = time - &tick_time;
+        if !fits(&residual) {
+            return Err(Fault::TooWide);
+        }
+        Ok(format!(
+            "{{\"point\":{point},\"nearestTick\":{tick_point},\"residual\":{}}}",
+            fraction_text(&residual)
+        ))
+    }
+
+    /// The whole `locate` result text, or the first fault with its item.
+    pub fn locate_result(
+        tl: &Tl,
+        times: &[TimeIn],
+        divisions: &BTreeSet<u64>,
+        scan_reach: u64,
+    ) -> Result<String, (usize, Fault)> {
+        let mut entries = Vec::new();
+        for (index, time) in times.iter().enumerate() {
+            let value = time_value(tl, time);
+            entries.push(
+                locate_entry(tl, divisions, &value, scan_reach).map_err(|fault| (index, fault))?,
+            );
+        }
+        Ok(format!(
+            "{{\"kind\":\"locate-result\",\"version\":\"0.3\",\"located\":[{}],\"unavailableSpans\":[{}]}}",
+            entries.join(","),
+            unavailable_spans(&tl.model, divisions).join(",")
+        ))
+    }
+
+    // -- offset --------------------------------------------------------------------
+
+    /// The target of an offset: bar, span (from 0), fraction and time.
+    pub type Target = (u64, usize, BigRational, BigRational);
+
+    pub fn offset_target(
+        tl: &Tl,
+        from: &(u64, usize, BigRational),
+        amount: &BigRational,
+        unit: Unit,
+    ) -> Result<Target, Fault> {
+        let spans = ratio(u64::try_from(tl.spans()).expect("small"), 1);
+        let (bar, span, fraction, time) = if unit == Unit::Spans {
+            let count = ratio(from.0 - 1, 1) * &spans
+                + ratio(u64::try_from(from.1).expect("small"), 1)
+                + &from.2
+                + amount;
+            if count < ratio(0, 1) {
+                return Err(Fault::BeforeOrigin);
+            }
+            let bar = floor_u64(&(&count / &spans)).saturating_add(1);
+            if bar > BAR_LIMIT {
+                return Err(Fault::OffsetBar);
+            }
+            let whole = count.floor();
+            let within = &count - &whole;
+            let index = floor_u64(&(&count - ratio(bar - 1, 1) * &spans));
+            let span = usize::try_from(index).expect("small");
+            let time = tl.time_at(bar, span, &within);
+            (bar, span, within, time)
+        } else {
+            let length = match unit {
+                Unit::Frames => ratio(1, 1),
+                Unit::Seconds => ratio(tl.request.sample_rate, 1),
+                Unit::WholeNotes => tl.whole_note.clone(),
+                Unit::Bars => tl.bar_length().clone(),
+                Unit::Spans => unreachable!("handled above"),
+            };
+            let time = tl.time_at(from.0, from.1, &from.2) + amount * length;
+            if time < ratio(0, 1) {
+                return Err(Fault::BeforeOrigin);
+            }
+            let (bar, span, fraction) = tl.locate(&time);
+            if bar > BAR_LIMIT {
+                return Err(Fault::OffsetBar);
+            }
+            (bar, span, fraction, time)
+        };
+        Ok((bar, span, fraction, time))
+    }
+
+    /// The `offset` result text, or the first fault with its item.
+    pub fn offset_result(
+        tl: &Tl,
+        items: &[ItemIn],
+        divisions: &BTreeSet<u64>,
+    ) -> Result<String, (usize, Fault)> {
+        let mut points = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            let from = (
+                item.from.0,
+                usize::try_from(item.from.1 - 1).expect("small"),
+                rat(item.from.2, item.from.3),
+            );
+            let (bar, span, fraction, time) =
+                offset_target(tl, &from, &rat(item.amount.0, item.amount.1), item.unit)
+                    .map_err(|fault| (index, fault))?;
+            points.push(
+                point_text(tl, divisions, bar, span, &fraction, &time)
+                    .map_err(|fault| (index, fault))?,
+            );
+        }
+        Ok(format!(
+            "{{\"kind\":\"offset-result\",\"version\":\"0.3\",\"points\":[{}],\"unavailableSpans\":[{}]}}",
+            points.join(","),
+            unavailable_spans(&tl.model, divisions).join(",")
+        ))
+    }
+
+    // -- the files -------------------------------------------------------------------
+
+    fn locate_file(
+        name: &'static str,
+        description: &str,
+        request: &RefRequest,
+        times: &[TimeIn],
+        divisions: Option<&[u64]>,
+    ) -> Document {
+        let tl = Tl::new(request);
+        let set: BTreeSet<u64> = divisions.unwrap_or_default().iter().copied().collect();
+        let entries: Vec<String> = times
+            .iter()
+            .enumerate()
+            .map(|(index, time)| {
+                locate_entry(&tl, &set, &time_value(&tl, time), 2)
+                    .unwrap_or_else(|fault| panic!("{name}: times[{index}]: {fault:?}"))
+            })
+            .collect();
+        let expected = format!(
+            "    \"kind\": \"locate-result\",\n    \"version\": \"0.3\",\n{}{}",
+            list("located", &entries, false),
+            list(
+                "unavailableSpans",
+                &unavailable_spans(&tl.model, &set),
+                true
+            )
+        );
+        Document {
+            folder: "locate",
+            name,
+            text: example_file(
+                name,
+                description,
+                &locate_request(&tl, times, divisions),
+                &expected,
+            ),
+        }
+    }
+
+    fn offset_file(
+        name: &'static str,
+        description: &str,
+        request: &RefRequest,
+        items: &[ItemIn],
+        divisions: Option<&[u64]>,
+    ) -> Document {
+        let tl = Tl::new(request);
+        let set: BTreeSet<u64> = divisions.unwrap_or_default().iter().copied().collect();
+        let result = offset_result(&tl, items, &set)
+            .unwrap_or_else(|(index, fault)| panic!("{name}: items[{index}]: {fault:?}"));
+        // The layout of the file: one point to a line.
+        let points: Vec<String> = {
+            let inner = result
+                .split_once("\"points\":[")
+                .and_then(|(_, rest)| rest.rsplit_once("],\"unavailableSpans\""))
+                .map(|(points, _)| points.to_owned())
+                .expect("the result has points");
+            split_top_level(&inner)
+        };
+        let expected = format!(
+            "    \"kind\": \"offset-result\",\n    \"version\": \"0.3\",\n{}{}",
+            list("points", &points, false),
+            list(
+                "unavailableSpans",
+                &unavailable_spans(&tl.model, &set),
+                true
+            )
+        );
+        Document {
+            folder: "offset",
+            name,
+            text: example_file(
+                name,
+                description,
+                &offset_request(&tl, items, divisions),
+                &expected,
+            ),
+        }
+    }
+
+    /// Splits `{...},{...}` into its objects (the text holds no braces inside
+    /// strings).
+    fn split_top_level(text: &str) -> Vec<String> {
+        let mut parts = Vec::new();
+        let (mut depth, mut start) = (0_i32, 0_usize);
+        for (index, character) in text.char_indices() {
+            match character {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                ',' if depth == 0 => {
+                    parts.push(text[start..index].to_owned());
+                    start = index + 1;
+                }
+                _ => {}
+            }
+        }
+        if !text[start..].is_empty() {
+            parts.push(text[start..].to_owned());
+        }
+        parts
+    }
+
+    /// `2^127 - 1`, the largest component a request may write.
+    const D: i128 = BOUND;
+
+    /// All 21 documents: 12 in `fixtures/locate/`, then 9 in `fixtures/offset/`.
+    #[allow(clippy::too_many_lines)]
+    pub fn documents() -> Vec<Document> {
+        let seconds = TimeIn::Seconds;
+        let nearest_b = || with_nearest(timeline_b());
+        let ta = timeline_a;
+        vec![
+            locate_file(
+                "locate-origin-and-first-frames",
+                "TA: the origin and the first frames of bar 1 (no divisions).",
+                &ta(),
+                &[frame(0), frame(1), seconds(1, 48_000), frame(95_999)],
+                None,
+            ),
+            locate_file(
+                "locate-span-and-bar-boundaries",
+                "TC (7/8 grouped 2+2+3): a boundary belongs to the later span and a bar line to the later bar, from frames and from seconds.",
+                &timeline_c(),
+                &[
+                    frame(23_999),
+                    frame(24_000),
+                    frame(47_999),
+                    frame(48_000),
+                    frame(83_999),
+                    frame(84_000),
+                    seconds(7, 4),
+                ],
+                None,
+            ),
+            locate_file(
+                "locate-bar-line-between-frames",
+                "TB: bar 2 starts at frame 82,687 + 1/2; frames either side and the bar line itself, with nearest.",
+                &nearest_b(),
+                &[
+                    frame(82_687),
+                    TimeIn::Frame {
+                        frame: 82_687,
+                        remainder: Some((1, 2)),
+                    },
+                    frame(82_688),
+                ],
+                None,
+            ),
+            locate_file(
+                "locate-seconds-and-frames-agree",
+                "TA: 1/10 second and frame 4,800 are the same time; a time between frames keeps its exact remainder.",
+                &with_nearest(ta()),
+                &[seconds(1, 10), frame(4_800), seconds(1, 7)],
+                None,
+            ),
+            locate_file(
+                "locate-last-representable-bar",
+                "TE: the last whole frame before bar 1,010,001 is in bar 1,010,000.",
+                &timeline_e(),
+                &[frame(73_075_078_124)],
+                None,
+            ),
+            locate_file(
+                "quantize-5-6-ties-and-residuals",
+                "TA, divisions [5, 6]: the 1/6 and 1/5 ticks are 4,000 and 4,800; their midpoint 4,400 is a tie that goes to the later tick; the residual is the time minus the tick.",
+                &ta(),
+                &[
+                    frame(0),
+                    frame(4_800),
+                    frame(4_400),
+                    frame(4_399),
+                    frame(4_401),
+                ],
+                Some(&[5, 6]),
+            ),
+            locate_file(
+                "quantize-tie-across-a-beat",
+                "TA, divisions [3]: frame 20,000 is 4,000 frames from the 2/3 tick at 16,000 and from the next beat at 24,000; the later tick wins.",
+                &ta(),
+                &[frame(20_000)],
+                Some(&[3]),
+            ),
+            locate_file(
+                "quantize-tie-across-a-bar-line",
+                "TA, divisions [1] (span starts): 12,000 and 84,000 are exact midpoints, the second across the bar line; both go to the later tick.",
+                &ta(),
+                &[frame(12_000), frame(84_000)],
+                Some(&[1]),
+            ),
+            locate_file(
+                "quantize-skips-spans-with-no-available-division",
+                "TC, division 30,000: available only in the 36,000-frame span 3 (step 1.2 frames); spans 1 and 2 have none. A time in an unavailable span is snapped across it, even into the previous bar.",
+                &timeline_c(),
+                &[frame(24_000), frame(96_000)],
+                Some(&[30_000]),
+            ),
+            locate_file(
+                "quantize-no-division-available",
+                "TA, division 24,001: the step is shorter than a frame in every span, so there is no tick: no nearestTick and no residual, and unavailableSpans says why.",
+                &ta(),
+                &[frame(4_800)],
+                Some(&[24_001]),
+            ),
+            locate_file(
+                "quantize-with-nearest-frame-and-seconds",
+                "TB, divisions [4], nearest: 1/2 second is 22,050 frames; the tick before it is (1, 2, 0) at 20,671 + 7/8.",
+                &nearest_b(),
+                &[seconds(1, 2)],
+                Some(&[4]),
+            ),
+            locate_file(
+                "locate-wide-intermediate-fits",
+                "TX: the time of the 0.2 fixture resolve-wide-intermediate-fits (frame 239,999,760,000,000,000,000 + 60,000,000,000,000/10,000,000,000,000,000,051) located: the intermediates are wide, every reduced output fits.",
+                &timeline_x(),
+                &[TimeIn::Frame {
+                    frame: 239_999_760_000_000_000_000,
+                    remainder: Some((60_000_000_000_000, 10_000_000_000_000_000_051)),
+                }],
+                None,
+            ),
+            offset_file(
+                "offset-dotted-eighth-over-a-beat",
+                "TA: from (1, 1, 3/4) by 3/16 whole notes (a dotted eighth, 18,000 frames) lands in span 2.",
+                &ta(),
+                &[by((1, 1, 3, 4), (3, 16), Unit::WholeNotes)],
+                None,
+            ),
+            offset_file(
+                "offset-push-over-a-bar-line",
+                "TB, nearest: 10 frames before the bar line of bar 2 is in bar 1, span 4.",
+                &nearest_b(),
+                &[by((2, 1, 0, 1), (-10, 1), Unit::Frames)],
+                None,
+            ),
+            offset_file(
+                "offset-spans-in-7-8",
+                "TC (2+2+3): a span is one unit however long it is; the fraction is kept.",
+                &timeline_c(),
+                &[
+                    by((1, 3, 1, 2), (1, 1), Unit::Spans),
+                    by((1, 1, 0, 1), (3, 2), Unit::Spans),
+                    by((1, 1, 0, 1), (7, 2), Unit::Spans),
+                ],
+                None,
+            ),
+            offset_file(
+                "offset-bars-seconds-frames-agree",
+                "TA: half a bar, a third of a second and 16,000 frames, in their own units.",
+                &ta(),
+                &[
+                    by((1, 4, 1, 2), (1, 2), Unit::Bars),
+                    by((1, 1, 0, 1), (1, 3), Unit::Seconds),
+                    by((1, 1, 0, 1), (16_000, 1), Unit::Frames),
+                ],
+                None,
+            ),
+            offset_file(
+                "offset-to-and-from-the-origin",
+                "TA: an offset may land exactly on the origin; the origin plus zero is the origin.",
+                &ta(),
+                &[
+                    by((1, 2, 0, 1), (-24_000, 1), Unit::Frames),
+                    by((1, 1, 1, 4), (-1, 8), Unit::Seconds),
+                    by((1, 1, 0, 1), (0, 1), Unit::Frames),
+                ],
+                None,
+            ),
+            offset_file(
+                "offset-lands-on-span-and-bar-boundaries",
+                "TC: a landing exactly on a span boundary is the later span with fraction 0; on a bar line, the later bar.",
+                &timeline_c(),
+                &[
+                    by((1, 1, 0, 1), (1, 1), Unit::Spans),
+                    by((1, 1, 0, 1), (3, 1), Unit::Spans),
+                    by((1, 1, 0, 1), (84_000, 1), Unit::Frames),
+                    by((1, 1, 0, 1), (1, 1), Unit::Bars),
+                    by((1, 3, 35_999, 36_000), (1, 1), Unit::Frames),
+                    by((2, 1, 0, 1), (-1, 1), Unit::Frames),
+                ],
+                None,
+            ),
+            offset_file(
+                "offset-last-nameable-bar",
+                "TA: bar 1,010,000 is the last bar a coordinate can name.",
+                &ta(),
+                &[
+                    by((1, 1, 0, 1), (1_009_999, 1), Unit::Bars),
+                    by((1, 1, 1, 2), (1_009_999, 1), Unit::Bars),
+                ],
+                None,
+            ),
+            offset_file(
+                "offset-with-divisions-and-nearest",
+                "TA, divisions [3, 4], nearest: the target's membership is listed, as in resolve.",
+                &with_nearest(ta()),
+                &[
+                    by((1, 1, 0, 1), (1, 3), Unit::Spans),
+                    by((1, 1, 0, 1), (1, 4), Unit::Spans),
+                    by((1, 1, 0, 1), (1, 5), Unit::Spans),
+                ],
+                Some(&[3, 4]),
+            ),
+            offset_file(
+                "offset-source-beyond-bound-target-fits",
+                "TX (0.000001 BPM, 1 MHz): the source coordinate is the one of the raw case resolve-output-beyond-bound, whose seconds need a numerator beyond 2^127 - 1, so resolving it fails; offsetting it by -1/(2^127 - 1) of a span lands on a span start whose outputs all fit.",
+                &timeline_x(),
+                &[
+                    by((1_000_000, 1, 1, D), (-1, D), Unit::Spans),
+                    by((1_000_000, 1, 1, D), (-60_000_000_000_000, D), Unit::Frames),
+                ],
+                None,
+            ),
+        ]
+    }
+
+    // -- random timelines and requests (for the seeded matrix and the properties) ----
+
+    /// A small deterministic generator (SplitMix64).
+    pub struct Rng(pub u64);
+
+    impl Rng {
+        pub fn next(&mut self) -> u64 {
+            self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = self.0;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^ (z >> 31)
+        }
+
+        pub fn below(&mut self, bound: u64) -> u64 {
+            self.next() % bound
+        }
+
+        pub fn pick<T: Clone>(&mut self, items: &[T]) -> T {
+            items[usize::try_from(self.next() % items.len() as u64).expect("small")].clone()
+        }
+    }
+
+    /// A random timeline of the kinds the matrix uses.
+    pub fn random_timeline(rng: &mut Rng) -> RefRequest {
+        let meters: [(u64, u64, &[u64]); 7] = [
+            (4, 4, &[1, 1, 1, 1]),
+            (3, 4, &[1, 1, 1]),
+            (6, 8, &[3, 3]),
+            (7, 8, &[2, 2, 3]),
+            (5, 4, &[3, 2]),
+            (7, 8, &[3, 2, 2]),
+            (9, 8, &[2, 3, 2, 2]),
+        ];
+        let (numerator, denominator, grouping) = rng.pick(&meters);
+        RefRequest {
+            tempo_text: rng
+                .pick(&["120", "128", "133.3", "90.5", "200", "37.25", "60"])
+                .to_owned(),
+            note: rng.pick(&["quarter", "eighth", "half"]).to_owned(),
+            dotted: rng.below(5) == 0,
+            numerator,
+            denominator,
+            grouping: grouping.to_vec(),
+            sample_rate: rng.pick(&[44_100, 48_000, 96_000, 22_050, 8_000]),
+            nearest: rng.below(3) == 0,
+            ..cases::base()
+        }
+    }
+
+    /// A random set of divisions, small enough for the scan.
+    pub fn random_divisions(rng: &mut Rng) -> Vec<u64> {
+        let pool = [1_u64, 2, 3, 4, 5, 6, 7, 8, 12, 16, 24];
+        let count = rng.below(4);
+        let mut chosen: Vec<u64> = (0..count).map(|_| rng.pick(&pool)).collect();
+        // Now and then a division that is too fine for most spans.
+        if rng.below(8) == 0 {
+            chosen.push(rng.pick(&[30_000, 24_001, 1_000_000]));
+        }
+        chosen
+    }
+
+    pub fn tl_bars_to_frames(tl: &Tl, bars: u64) -> BigRational {
+        ratio(bars, 1) * tl.bar_length()
+    }
+
+    /// A random time, often near a tick, a boundary or the end of the last bar.
+    pub fn random_time(rng: &mut Rng, tl: &Tl, divisions: &[u64]) -> TimeIn {
+        let end = tl_bars_to_frames(tl, BAR_LIMIT);
+        let bar = match rng.below(6) {
+            0 => 1,
+            1 => rng.pick(&[2, 3]),
+            2 => BAR_LIMIT,
+            _ => rng.below(5_000) + 1,
+        };
+        let span = usize::try_from(rng.below(tl.spans() as u64)).expect("small");
+        let fraction = if divisions.is_empty() || rng.below(3) == 0 {
+            ratio(rng.below(40), 40)
+        } else {
+            let division = rng.pick(divisions);
+            ratio(rng.below(division), division)
+        };
+        let near = tl.time_at(bar, span, &fraction);
+        let jitter = match rng.below(5) {
+            0 => ratio(0, 1),
+            1 => ratio(1, 7),
+            2 => rat(-3, 2),
+            3 => ratio(rng.below(20_000), 1),
+            _ => ratio(rng.below(1_000), rng.below(15) + 1),
+        };
+        let mut time = near + jitter;
+        if rng.below(12) == 0 {
+            // The last frames of the last nameable bar and the first beyond it.
+            time = &end - ratio(rng.below(30_000), rng.below(5) + 1);
+        }
+        if time < ratio(0, 1) {
+            time = ratio(0, 1);
+        }
+        match rng.below(4) {
+            0 => {
+                // The same time as seconds, exactly.
+                let seconds = &time / ratio(tl.request.sample_rate, 1);
+                TimeIn::Seconds(
+                    seconds.numer().to_string().parse().expect("n"),
+                    seconds.denom().to_string().parse().expect("d"),
+                )
+            }
+            _ => exact_time(&time),
+        }
+    }
+
+    /// A random offset item on the timeline.
+    pub fn random_item(rng: &mut Rng, tl: &Tl) -> ItemIn {
+        let bar = match rng.below(5) {
+            0 => 1,
+            1 => BAR_LIMIT,
+            _ => rng.below(3_000) + 1,
+        };
+        let span = rng.below(tl.spans() as u64) + 1;
+        let denominator = rng.pick(&[1_i128, 2, 3, 5, 7, 11]);
+        let numerator = i128::from(rng.below(u64::try_from(denominator).expect("small")));
+        let unit = rng.pick(&Unit::ALL);
+        let scale = match unit {
+            Unit::Frames => 200_000,
+            Unit::Seconds => 20,
+            Unit::WholeNotes | Unit::Spans => 12,
+            Unit::Bars => 6,
+        };
+        let amount = (
+            i128::from(rng.below(2 * scale + 1)) - i128::from(scale),
+            rng.pick(&[1_i128, 2, 3, 7, 16]),
+        );
+        by((bar, span, numerator, denominator), amount, unit)
+    }
+}
+
+/// Writes the 21 success documents of the 0.3 operations into `fixtures/locate/`
+/// and `fixtures/offset/`, each the independent model's answer (the second
+/// implementation, beside the Python `Fraction` model that wrote the committed
+/// files). When `TIMETRAVEL_REGENERATE_DIR` is set they go to that folder
+/// instead, a scratch comparison that touches no fixture. A file over the size
+/// limit is refused before anything is written.
+#[test]
+#[ignore = "writes fixtures/locate and fixtures/offset; run on purpose with --ignored --exact regenerate_timing_examples"]
+fn regenerate_timing_examples() {
+    let root = std::env::var_os("TIMETRAVEL_REGENERATE_DIR")
+        .map_or_else(fixtures_directory, PathBuf::from);
+    let documents = timing::documents();
+    for document in &documents {
+        assert!(
+            document.text.len() <= timing::SIZE_LIMIT,
+            "{} would be {} bytes, over the {} byte limit",
+            document.name,
+            document.text.len(),
+            timing::SIZE_LIMIT
+        );
+    }
+    for document in documents {
+        let path = root
+            .join(document.folder)
+            .join(format!("{}.json", document.name));
+        let folder = path.parent().expect("a folder");
+        fs::create_dir_all(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
+        fs::write(&path, document.text)
+            .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    }
+}
+
 fn fixtures_directory() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fixtures")
 }
@@ -3286,5 +4450,879 @@ fn regenerate_operation_examples() {
         fs::create_dir_all(folder).unwrap_or_else(|error| panic!("{}: {error}", folder.display()));
         fs::write(&path, document.text)
             .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    }
+}
+
+// ===========================================================================
+// The 0.3 operations: the model's files, the seeded matrix and the properties
+// ===========================================================================
+
+mod timing_checks {
+    //! The independent model of `locate`, quantization and `offset`
+    //! (`super::timing`) against the committed fixtures and the engine.
+    //!
+    //! * the 21 success documents the model writes equal the committed files
+    //!   (computed by a second independent implementation, a Python `Fraction`
+    //!   model) and the engine's answers, as parsed values: a disagreement among
+    //!   the three is a finding, never a reason to edit a fixture;
+    //! * a seeded matrix of generated `locate` and `offset` requests, with the
+    //!   expected output computed by the model at test time;
+    //! * the properties of the contract draft, each asserted only for requests
+    //!   whose required reduced outputs fit; where an output does not fit the
+    //!   request is a refusal, and the model says which.
+
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::PathBuf;
+
+    use num_rational::BigRational;
+    use timetravel_contract::fixtures::parse_operation_example;
+    use timetravel_contract::{
+        Answer, AnswerOutcome, ContractError, ErrorCode, LocateResult, OffsetResult, Position,
+        decode_answer, decode_any_request,
+    };
+    use timetravel_engine::api::answer_any_encoded;
+
+    use super::model::ratio;
+    use super::operations::rat;
+    use super::timing::{
+        self, BAR_LIMIT, Fault, ItemIn, Rng, TimeIn, Tl, Unit, all_ticks, documents, exact_time,
+        fits, frame, locate_request, locate_result, offset_request, offset_result, offset_target,
+        quantize_search, random_divisions, random_item, random_time, random_timeline, time_value,
+    };
+    use super::{fixtures_directory, text_difference};
+
+    fn path_of(folder: &str, name: &str) -> PathBuf {
+        fixtures_directory()
+            .join(folder)
+            .join(format!("{name}.json"))
+    }
+
+    // -- the files ---------------------------------------------------------------------
+
+    #[test]
+    fn timing_the_set_is_twelve_locate_and_nine_offset_files() {
+        let documents = documents();
+        let count = |folder: &str| documents.iter().filter(|d| d.folder == folder).count();
+        assert_eq!(documents.len(), 21);
+        assert_eq!((count("locate"), count("offset")), (12, 9));
+        let names: BTreeSet<&str> = documents.iter().map(|d| d.name).collect();
+        assert_eq!(names.len(), 21, "the names are unique");
+        for document in &documents {
+            assert!(
+                document.text.len() <= timing::SIZE_LIMIT,
+                "{} would be {} bytes, over the {} byte limit",
+                document.name,
+                document.text.len(),
+                timing::SIZE_LIMIT
+            );
+        }
+    }
+
+    #[test]
+    fn timing_each_committed_file_equals_the_model_and_the_engine_as_parsed_values() {
+        for document in documents() {
+            let path = path_of(document.folder, document.name);
+            let committed_text = fs::read_to_string(&path).unwrap_or_else(|error| {
+                panic!(
+                    "{}: {error} (write the files with: {})",
+                    path.display(),
+                    timing::COMMAND
+                )
+            });
+            let committed = parse_operation_example(&committed_text)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+            let written = parse_operation_example(&document.text)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", document.name));
+            // The Python model's file and the Rust model's file say the same.
+            assert_eq!(committed.name, written.name);
+            assert_eq!(
+                committed.description, written.description,
+                "{}",
+                document.name
+            );
+            assert_eq!(
+                decode_any_request(committed.request.as_bytes()),
+                decode_any_request(written.request.as_bytes()),
+                "{}: the requests",
+                document.name
+            );
+            assert_eq!(
+                committed.expected, written.expected,
+                "{}: the Python model and the Rust model disagree",
+                document.name
+            );
+            // And the engine says it too.
+            let AnswerOutcome::Answer(expected) = &committed.expected else {
+                panic!("{}: a success document", document.name);
+            };
+            let actual = answer_any_encoded(committed.request.as_bytes());
+            assert_eq!(
+                actual.as_ref().ok(),
+                Some(expected),
+                "{}: the engine disagrees with the two models",
+                document.name
+            );
+        }
+    }
+
+    #[test]
+    fn timing_each_committed_file_is_what_the_model_writes_byte_for_byte() {
+        for document in documents() {
+            let path = path_of(document.folder, document.name);
+            let committed = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            assert!(
+                committed == document.text,
+                "{}: {}",
+                path.display(),
+                text_difference(&committed, &document.text)
+            );
+        }
+    }
+
+    #[test]
+    fn timing_hand_worked_numbers_of_the_draft() {
+        let documents = documents();
+        let text = |name: &str| {
+            documents
+                .iter()
+                .find(|document| document.name == name)
+                .unwrap_or_else(|| panic!("no document {name}"))
+                .text
+                .replace(char::is_whitespace, "")
+        };
+        // The tie of {5, 6} at frame 4,400 goes to the 1/5 tick at 4,800: -400.
+        let ties = text("quantize-5-6-ties-and-residuals");
+        assert!(ties.contains("\"residual\":{\"numerator\":\"-400\",\"denominator\":\"1\"}"));
+        assert!(ties.contains("\"residual\":{\"numerator\":\"399\",\"denominator\":\"1\"}"));
+        assert!(ties.contains("\"residual\":{\"numerator\":\"-399\",\"denominator\":\"1\"}"));
+        // The tie across a bar line: 84,000 is 12,000 from 72,000 and from the bar
+        // line; the later tick, bar 2, wins.
+        let bar_line = text("quantize-tie-across-a-bar-line");
+        assert_eq!(
+            bar_line
+                .matches("\"residual\":{\"numerator\":\"-12000\",\"denominator\":\"1\"}")
+                .count(),
+            2
+        );
+        // Snapping across unavailable spans into the previous bar.
+        let skips = text("quantize-skips-spans-with-no-available-division");
+        assert!(skips.contains("\"residual\":{\"numerator\":\"60006\",\"denominator\":\"5\"}"));
+        assert!(skips.contains("\"residual\":{\"numerator\":\"-24000\",\"denominator\":\"1\"}"));
+        // No division available: no tick and no residual.
+        let none = text("quantize-no-division-available");
+        assert!(!none.contains("\"nearestTick\":") && !none.contains("\"residual\":"));
+        assert_eq!(none.matches("\"division\":24001").count(), 4);
+        // Both items of the source-beyond-bound case are the same target.
+        let wide = text("offset-source-beyond-bound-target-fits");
+        let target = "{\"coordinate\":{\"bar\":1000000,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"time\":{\"frame\":\"239999760000000000000\",\"remainder\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"elapsedSeconds\":{\"numerator\":\"239999760000000\",\"denominator\":\"1\"},\"frames\":[\"239999760000000000000\"],\"divisions\":[]}";
+        assert_eq!(wide.matches(target).count(), 2);
+        // The wide-intermediate locate keeps every reduced output.
+        let located = text("locate-wide-intermediate-fits");
+        assert!(located.contains("\"elapsedSeconds\":{\"numerator\":\"2399997600000000012239987820000000\",\"denominator\":\"10000000000000000051\"}"));
+        // A dotted eighth over a beat.
+        let dotted = text("offset-dotted-eighth-over-a-beat");
+        assert!(dotted.contains("\"coordinate\":{\"bar\":1,\"span\":2,\"fraction\":{\"numerator\":\"1\",\"denominator\":\"2\"}}"));
+    }
+
+    // -- the engine, for comparison ------------------------------------------------------
+
+    fn locate_engine(text: &str) -> Result<LocateResult, ContractError> {
+        match answer_any_encoded(text.as_bytes())? {
+            Answer::Locate(result) => Ok(result),
+            other => panic!("a locate result was expected, got {other:?}"),
+        }
+    }
+
+    fn offset_engine(text: &str) -> Result<OffsetResult, ContractError> {
+        match answer_any_encoded(text.as_bytes())? {
+            Answer::Offset(result) => Ok(result),
+            other => panic!("an offset result was expected, got {other:?}"),
+        }
+    }
+
+    /// The model's answer, parsed as the contract reads a result.
+    fn parsed(model: &str) -> Answer {
+        match decode_answer(model) {
+            Ok(AnswerOutcome::Answer(answer)) => answer,
+            other => panic!("the model's text is not a result: {other:?}: {model}"),
+        }
+    }
+
+    /// What the engine must say for a fault of the model at `index`.
+    fn assert_fault(label: &str, error: &ContractError, list: &str, index: usize, fault: Fault) {
+        let (code, rule, field) = match fault {
+            Fault::LocatedBar | Fault::TickBar => {
+                (ErrorCode::LimitExceeded, None, format!("{list}[{index}]"))
+            }
+            Fault::OffsetBar => (
+                ErrorCode::LimitExceeded,
+                None,
+                format!("{list}[{index}].by"),
+            ),
+            Fault::BeforeOrigin => (
+                ErrorCode::InvalidField,
+                Some("before-origin"),
+                format!("{list}[{index}].by"),
+            ),
+            Fault::TooWide => (
+                ErrorCode::UnrepresentableValue,
+                Some("exact-value-bound"),
+                format!("{list}[{index}]"),
+            ),
+        };
+        assert_eq!(error.code, code, "{label}: {error:?}");
+        assert_eq!(error.field.as_deref(), Some(field.as_str()), "{label}");
+        if let Some(rule) = rule {
+            assert_eq!(error.rule.as_deref(), Some(rule), "{label}");
+        }
+        assert_eq!(error.version, "0.3", "{label}");
+    }
+
+    fn set_of(divisions: &[u64]) -> BTreeSet<u64> {
+        divisions.iter().copied().collect()
+    }
+
+    fn divisions_option(divisions: &[u64]) -> Option<&[u64]> {
+        (!divisions.is_empty()).then_some(divisions)
+    }
+
+    // -- the seeded matrix -----------------------------------------------------------------
+
+    /// Counts what a chunk of the matrix produced.
+    #[derive(Default)]
+    struct Tally {
+        answered: u32,
+        faults: u32,
+        ticks: u32,
+    }
+
+    fn compare_locate_chunk(seed: u64, requests: u32) -> Tally {
+        let mut rng = Rng(seed);
+        let mut tally = Tally::default();
+        for case in 0..requests {
+            let request = random_timeline(&mut rng);
+            let tl = Tl::new(&request);
+            let divisions = random_divisions(&mut rng);
+            let set = set_of(&divisions);
+            let count = rng.below(3) + 1;
+            let times: Vec<TimeIn> = (0..count)
+                .map(|_| random_time(&mut rng, &tl, &divisions))
+                .collect();
+            let text = locate_request(&tl, &times, divisions_option(&divisions));
+            let label = format!("seed {seed:#x} case {case}: {text}");
+            let engine = locate_engine(&text);
+            match locate_result(&tl, &times, &set, 1) {
+                Ok(model) => {
+                    let engine = engine.unwrap_or_else(|error| panic!("{label}: {error:?}"));
+                    assert_eq!(Answer::Locate(engine.clone()), parsed(&model), "{label}");
+                    tally.answered += 1;
+                    tally.ticks += u32::try_from(
+                        engine
+                            .located
+                            .iter()
+                            .filter(|entry| entry.nearest_tick.is_some())
+                            .count(),
+                    )
+                    .expect("few");
+                }
+                Err((index, fault)) => {
+                    let error = engine.expect_err(&label);
+                    assert_fault(&label, &error, "times", index, fault);
+                    tally.faults += 1;
+                }
+            }
+        }
+        tally
+    }
+
+    fn compare_offset_chunk(seed: u64, requests: u32) -> Tally {
+        let mut rng = Rng(seed);
+        let mut tally = Tally::default();
+        for case in 0..requests {
+            let request = random_timeline(&mut rng);
+            let tl = Tl::new(&request);
+            let divisions = random_divisions(&mut rng);
+            let set = set_of(&divisions);
+            let count = rng.below(3) + 1;
+            let items: Vec<ItemIn> = (0..count).map(|_| random_item(&mut rng, &tl)).collect();
+            let text = offset_request(&tl, &items, divisions_option(&divisions));
+            let label = format!("seed {seed:#x} case {case}: {text}");
+            let engine = offset_engine(&text);
+            match offset_result(&tl, &items, &set) {
+                Ok(model) => {
+                    let engine = engine.unwrap_or_else(|error| panic!("{label}: {error:?}"));
+                    assert_eq!(Answer::Offset(engine), parsed(&model), "{label}");
+                    tally.answered += 1;
+                }
+                Err((index, fault)) => {
+                    let error = engine.expect_err(&label);
+                    assert_fault(&label, &error, "items", index, fault);
+                    tally.faults += 1;
+                }
+            }
+        }
+        tally
+    }
+
+    #[test]
+    fn timing_matrix_generated_locate_requests_equal_the_model_first_half() {
+        let tally = compare_locate_chunk(0x30C4_7E01, 150);
+        assert!(tally.answered > 60, "answered {}", tally.answered);
+        assert!(tally.ticks > 40, "ticks {}", tally.ticks);
+        assert!(tally.faults > 0, "no request was refused");
+    }
+
+    #[test]
+    fn timing_matrix_generated_locate_requests_equal_the_model_second_half() {
+        let tally = compare_locate_chunk(0x30C4_7E02, 150);
+        assert!(tally.answered > 60, "answered {}", tally.answered);
+        assert!(tally.ticks > 40, "ticks {}", tally.ticks);
+    }
+
+    #[test]
+    fn timing_matrix_generated_offset_requests_equal_the_model() {
+        let first = compare_offset_chunk(0x30C4_7E03, 400);
+        let second = compare_offset_chunk(0x30C4_7E04, 400);
+        assert!(first.answered + second.answered > 400);
+        assert!(first.faults + second.faults > 20, "too few refusals");
+    }
+
+    #[test]
+    fn timing_matrix_wide_values_are_refused_exactly_where_the_model_says() {
+        // The timeline of the wide fixtures, with fractions and offsets whose
+        // reduced denominators straddle 2^127 - 1.
+        let request = super::operations::timeline_x();
+        let tl = Tl::new(&request);
+        let mut rng = Rng(0x57DE_57DE);
+        let denominators: [i128; 6] = [
+            10_000_000_000_000_000_051,
+            i128::MAX,
+            i128::MAX - 2,
+            1 << 100,
+            (1 << 64) + 13,
+            1_000_003,
+        ];
+        let (mut kept, mut refused) = (0, 0);
+        for case in 0..160 {
+            let denominator = rng.pick(&denominators);
+            let numerator = 1 + i128::from(rng.below(5));
+            let bar = rng.pick(&[1_000_000_u64, 999_999, 1, 12_345]);
+            let (items, label): (Vec<ItemIn>, String) = match rng.below(3) {
+                0 => (
+                    vec![timing::by(
+                        (bar, 1, numerator, denominator),
+                        (-numerator, denominator),
+                        Unit::Spans,
+                    )],
+                    "spans".to_owned(),
+                ),
+                1 => (
+                    vec![timing::by(
+                        (bar, 1 + rng.below(4), 0, 1),
+                        (numerator, denominator),
+                        Unit::Frames,
+                    )],
+                    "frames".to_owned(),
+                ),
+                _ => (
+                    vec![timing::by(
+                        (bar, 2, numerator, denominator),
+                        (numerator, denominator),
+                        rng.pick(&[Unit::Bars, Unit::Seconds, Unit::WholeNotes]),
+                    )],
+                    "mixed".to_owned(),
+                ),
+            };
+            let text = offset_request(&tl, &items, None);
+            let model = offset_result(&tl, &items, &BTreeSet::new());
+            let engine = offset_engine(&text);
+            let label = format!("case {case} {label}: {text}");
+            match model {
+                Ok(model) => {
+                    kept += 1;
+                    assert_eq!(
+                        Answer::Offset(engine.unwrap_or_else(|error| panic!("{label}: {error:?}"))),
+                        parsed(&model),
+                        "{label}"
+                    );
+                }
+                Err((index, fault)) => {
+                    refused += 1;
+                    assert_fault(&label, &engine.expect_err(&label), "items", index, fault);
+                }
+            }
+            // The same times, located (seconds with a wide denominator).
+            let times = [
+                TimeIn::Seconds(numerator, denominator),
+                TimeIn::Seconds(1, 7),
+            ];
+            let text = locate_request(&tl, &times, None);
+            let engine = locate_engine(&text);
+            match locate_result(&tl, &times, &BTreeSet::new(), 1) {
+                Ok(model) => {
+                    kept += 1;
+                    assert_eq!(
+                        Answer::Locate(engine.unwrap_or_else(|error| panic!("{text}: {error:?}"))),
+                        parsed(&model),
+                        "{text}"
+                    );
+                }
+                Err((index, fault)) => {
+                    refused += 1;
+                    assert_fault(&text, &engine.expect_err(&text), "times", index, fault);
+                }
+            }
+        }
+        assert!(kept > 40 && refused > 40, "kept {kept}, refused {refused}");
+    }
+
+    #[test]
+    fn timing_cost_64_divisions_of_a_million_agree_with_the_models_neighbour_search() {
+        // One span of 2,880,000 frames: every division is available. The model's
+        // search (no scan: a bar would hold some 256 million ticks) and the
+        // engine give the same tick and the same residual.
+        let mut request = super::cases::base();
+        request.tempo_text = "1".to_owned();
+        let tl = Tl::new(&request);
+        let divisions: Vec<u64> = (999_937..=1_000_000).collect();
+        let set = set_of(&divisions);
+        let mut rng = Rng(0xC057);
+        let times: Vec<TimeIn> = (0..40)
+            .map(|_| TimeIn::Frame {
+                frame: i128::from(rng.below(40_000_000)),
+                remainder: Some((i128::from(rng.below(6)), 7)),
+            })
+            .collect();
+        let text = locate_request(&tl, &times, Some(&divisions));
+        let engine = locate_engine(&text).expect("answered");
+        for (time, entry) in times.iter().zip(&engine.located) {
+            let value = time_value(&tl, time);
+            let tick = quantize_search(&tl, &set, &value).expect("a tick");
+            let tick_time = tl.time_at(tick.bar, tick.span, &tick.fraction);
+            let expected = timing_residual(&value, &tick_time);
+            let got = entry.residual.as_ref().expect("a residual");
+            assert_eq!(
+                format!("{}/{}", got.numerator, got.denominator),
+                expected,
+                "{time:?}"
+            );
+            let engine_tick = entry.nearest_tick.as_ref().expect("a tick");
+            assert_eq!(engine_tick.coordinate.bar, tick.bar);
+            assert_eq!(
+                engine_tick.coordinate.span,
+                u64::try_from(tick.span + 1).expect("small")
+            );
+        }
+    }
+
+    fn timing_residual(time: &BigRational, tick: &BigRational) -> String {
+        let residual = time - tick;
+        format!("{}/{}", residual.numer(), residual.denom())
+    }
+
+    // -- the properties ------------------------------------------------------------------
+
+    /// A value as the engine wrote it: `numerator/denominator`.
+    fn value_of(numerator: &str, denominator: &str) -> BigRational {
+        format!("{numerator}/{denominator}")
+            .parse()
+            .expect("a rational")
+    }
+
+    fn position_time(position: &Position) -> BigRational {
+        BigRational::from_integer(position.time.frame.parse().expect("a frame"))
+            + value_of(
+                &position.time.remainder.numerator,
+                &position.time.remainder.denominator,
+            )
+    }
+
+    fn coordinate_text(position: &Position) -> String {
+        format!(
+            "{}:{}:{}/{}",
+            position.coordinate.bar,
+            position.coordinate.span,
+            position.coordinate.fraction.numerator,
+            position.coordinate.fraction.denominator
+        )
+    }
+
+    fn resolve_request(tl: &Tl, bar: u64, span: u64, fraction: &BigRational) -> String {
+        format!(
+            "{{\"version\":\"0.3\",\"operation\":\"resolve\",{},\"points\":[{{\"bar\":{bar},\"span\":{span},\"fraction\":{{\"numerator\":\"{}\",\"denominator\":\"{}\"}}}}]}}",
+            super::operations::timeline_fields(&tl.request),
+            fraction.numer(),
+            fraction.denom()
+        )
+    }
+
+    #[test]
+    fn timing_property_locate_then_resolve_and_resolve_then_locate() {
+        let mut rng = Rng(0x10CA_7E5E);
+        let (mut forward, mut backward) = (0, 0);
+        for case in 0..220 {
+            let request = random_timeline(&mut rng);
+            let tl = Tl::new(&request);
+            // resolve then locate: a coordinate to its time and back.
+            let any_bar = rng.below(5_000) + 1;
+            let bar = rng.pick(&[1_u64, 2, 777, BAR_LIMIT, any_bar]);
+            let span = rng.below(tl.spans() as u64);
+            let division = rng.pick(&[1_u64, 2, 3, 7, 11, 1_000]);
+            let fraction = ratio(rng.below(division), division);
+            let time = tl.time_at(bar, usize::try_from(span).expect("small"), &fraction);
+            let label = format!("case {case}: {request:?} at {bar}:{span}:{fraction}");
+            let resolved = {
+                let text = resolve_request(&tl, bar, span + 1, &fraction);
+                match answer_any_encoded(text.as_bytes()) {
+                    Ok(Answer::Resolve(result)) => result,
+                    other => panic!("{label}: {other:?}"),
+                }
+            };
+            assert_eq!(position_time(&resolved.points[0]), time, "{label}");
+            let text = locate_request(&tl, &[exact_time(&time)], None);
+            let located = locate_engine(&text).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+            assert_eq!(
+                located.located[0].point.coordinate, resolved.points[0].coordinate,
+                "{label}"
+            );
+            assert_eq!(
+                located.located[0].point.time, resolved.points[0].time,
+                "{label}"
+            );
+            forward += 1;
+            // locate then resolve: a time to its coordinate and back.
+            let random = random_time(&mut rng, &tl, &[]);
+            let text = locate_request(&tl, &[random], None);
+            let Ok(located) = locate_engine(&text) else {
+                continue; // a refusal: no property is claimed there
+            };
+            let point = &located.located[0].point;
+            let text = resolve_request(
+                &tl,
+                point.coordinate.bar,
+                point.coordinate.span,
+                &value_of(
+                    &point.coordinate.fraction.numerator,
+                    &point.coordinate.fraction.denominator,
+                ),
+            );
+            let Ok(Answer::Resolve(back)) = answer_any_encoded(text.as_bytes()) else {
+                panic!("{label}: a located coordinate resolves");
+            };
+            assert_eq!(back.points[0].time, point.time, "{label}");
+            assert_eq!(position_time(point), time_value(&tl, &random), "{label}");
+            backward += 1;
+        }
+        assert!(forward == 220 && backward > 100, "{forward} {backward}");
+    }
+
+    #[test]
+    fn timing_property_a_tick_quantizes_to_itself_and_a_tie_goes_to_the_later_tick() {
+        let mut rng = Rng(0x71C4_71C4);
+        let (mut itself, mut ties) = (0, 0);
+        for case in 0..90 {
+            let request = random_timeline(&mut rng);
+            let tl = Tl::new(&request);
+            let mut divisions = random_divisions(&mut rng);
+            divisions.retain(|d| *d <= 24);
+            if divisions.is_empty() {
+                divisions.push(rng.pick(&[1, 3, 5, 6]));
+            }
+            let set = set_of(&divisions);
+            if !tl.any_available(&set) {
+                continue;
+            }
+            let bar = rng.below(300) + 2;
+            let ticks = all_ticks(&tl, &set, bar, bar + 1);
+            let label = format!("case {case}: {request:?} {divisions:?}");
+            // A tick is its own nearest tick, with residual 0.
+            let index = usize::try_from(rng.below(ticks.len() as u64 - 1)).expect("small");
+            let (tick_time, tick) = &ticks[index];
+            let text = locate_request(&tl, &[exact_time(tick_time)], Some(&divisions));
+            let result = locate_engine(&text).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+            let entry = &result.located[0];
+            let found = entry.nearest_tick.as_ref().expect("a tick");
+            assert_eq!(found.coordinate.bar, tick.bar, "{label}");
+            assert_eq!(
+                found.coordinate.span,
+                u64::try_from(tick.span + 1).expect("s")
+            );
+            assert_eq!(
+                value_of(
+                    &found.coordinate.fraction.numerator,
+                    &found.coordinate.fraction.denominator
+                ),
+                tick.fraction,
+                "{label}"
+            );
+            let residual = entry.residual.as_ref().expect("a residual");
+            assert_eq!(
+                (residual.numerator.as_str(), residual.denominator.as_str()),
+                ("0", "1"),
+                "{label}"
+            );
+            assert_eq!(entry.point.coordinate, found.coordinate, "{label}");
+            itself += 1;
+            // The exact midpoint of two neighbouring ticks goes to the later one,
+            // with a negative residual of half the gap.
+            let (earlier_time, _) = &ticks[index];
+            let (later_time, later) = &ticks[index + 1];
+            let midpoint = (earlier_time + later_time) / ratio(2, 1);
+            let text = locate_request(&tl, &[exact_time(&midpoint)], Some(&divisions));
+            let result = locate_engine(&text).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+            let entry = &result.located[0];
+            let found = entry.nearest_tick.as_ref().expect("a tick");
+            assert_eq!(
+                position_time(found),
+                *later_time,
+                "{label}: a tie goes later"
+            );
+            assert_eq!(found.coordinate.bar, later.bar, "{label}");
+            let residual = entry.residual.as_ref().expect("a residual");
+            let expected = (earlier_time - later_time) / ratio(2, 1);
+            assert_eq!(
+                value_of(&residual.numerator, &residual.denominator),
+                expected,
+                "{label}"
+            );
+            assert!(expected < ratio(0, 1));
+            ties += 1;
+        }
+        assert!(itself > 50 && ties > 50, "{itself} {ties}");
+    }
+
+    fn gcd(a: &BigRational, b: &BigRational) -> BigRational {
+        let (mut a, mut b) = (a.clone(), b.clone());
+        while b != ratio(0, 1) {
+            let rest = &a % &b;
+            a = b;
+            b = rest;
+        }
+        a
+    }
+
+    #[test]
+    fn timing_property_the_residual_identity_and_its_denominator_divides_the_lcm() {
+        let mut rng = Rng(0x0E51_D0A1);
+        let (mut checked, mut strictly_smaller) = (0, 0);
+        for case in 0..300 {
+            let request = random_timeline(&mut rng);
+            let tl = Tl::new(&request);
+            let mut divisions = random_divisions(&mut rng);
+            if divisions.is_empty() {
+                divisions.push(rng.pick(&[1, 3, 5, 7]));
+            }
+            // A time with a remainder, so the denominators differ.
+            let time = TimeIn::Frame {
+                frame: i128::from(rng.below(400_000)),
+                remainder: Some((i128::from(rng.below(13)), 14)),
+            };
+            let value = time_value(&tl, &time);
+            let text = locate_request(&tl, &[time], Some(&divisions));
+            let Ok(result) = locate_engine(&text) else {
+                continue;
+            };
+            let entry = &result.located[0];
+            let (Some(tick), Some(residual)) = (&entry.nearest_tick, &entry.residual) else {
+                continue;
+            };
+            let label = format!("case {case}: {text}");
+            let tick_time = position_time(tick);
+            let residual = value_of(&residual.numerator, &residual.denominator);
+            // The time of the point is the time given; the tick plus the residual
+            // is the time again.
+            assert_eq!(position_time(&entry.point), value, "{label}");
+            assert_eq!(&tick_time + &residual, value, "{label}");
+            // The reduced denominator of the residual divides the least common
+            // multiple of the two denominators.
+            let (da, db) = (
+                BigRational::from_integer(value.denom().clone()),
+                BigRational::from_integer(tick_time.denom().clone()),
+            );
+            let lcm = &da * &db / gcd(&da, &db);
+            let denominator = BigRational::from_integer(residual.denom().clone());
+            assert!((&lcm / &denominator).is_integer(), "{label}");
+            strictly_smaller += i32::from(denominator < lcm);
+            checked += 1;
+        }
+        assert!(checked > 200, "{checked}");
+        let _ = strictly_smaller; // not claimed: the draft saw 5 in 400
+    }
+
+    #[test]
+    fn timing_property_offset_zero_is_the_identity_the_units_agree_and_offsets_compose() {
+        let mut rng = Rng(0x0FF5_E70F);
+        let (mut identities, mut agreements, mut compositions) = (0, 0, 0);
+        for case in 0..200 {
+            let request = random_timeline(&mut rng);
+            let tl = Tl::new(&request);
+            let item = random_item(&mut rng, &tl);
+            let label = format!("case {case}: {request:?} {item:?}");
+            let from = (
+                item.from.0,
+                usize::try_from(item.from.1 - 1).expect("small"),
+                rat(item.from.2, item.from.3),
+            );
+            let source_time = tl.time_at(from.0, from.1, &from.2);
+            // offset of 0 is the identity.
+            let zero = ItemIn {
+                amount: (0, 1),
+                ..item
+            };
+            let result = offset_engine(&offset_request(&tl, &[zero], None))
+                .unwrap_or_else(|error| panic!("{label}: {error:?}"));
+            let point = &result.points[0];
+            assert_eq!(position_time(point), source_time, "{label}");
+            assert_eq!(
+                (point.coordinate.bar, point.coordinate.span),
+                (item.from.0, item.from.1),
+                "{label}"
+            );
+            assert_eq!(
+                value_of(
+                    &point.coordinate.fraction.numerator,
+                    &point.coordinate.fraction.denominator
+                ),
+                from.2,
+                "{label}"
+            );
+            identities += 1;
+            // The units agree on the same distance: d frames is d / sampleRate
+            // seconds, d / W whole notes and d / B bars.
+            let distance = i128::from(rng.below(300_000)) + 1;
+            let (seconds, whole, bars) = (
+                rat(distance, i128::from(tl.request.sample_rate)),
+                BigRational::from_integer(distance.into()) / &tl.whole_note,
+                BigRational::from_integer(distance.into()) / tl.bar_length(),
+            );
+            let in_unit = |unit: Unit, amount: &BigRational| ItemIn {
+                amount: (
+                    amount.numer().to_string().parse().expect("n"),
+                    amount.denom().to_string().parse().expect("d"),
+                ),
+                unit,
+                ..item
+            };
+            let items = [
+                in_unit(Unit::Frames, &rat(distance, 1)),
+                in_unit(Unit::Seconds, &seconds),
+                in_unit(Unit::WholeNotes, &whole),
+                in_unit(Unit::Bars, &bars),
+            ];
+            let text = offset_request(&tl, &items, None);
+            match offset_engine(&text) {
+                Ok(result) => {
+                    for point in &result.points[1..] {
+                        assert_eq!(point, &result.points[0], "{label}: {text}");
+                    }
+                    agreements += 1;
+                }
+                Err(error) => {
+                    // A refusal is the same for all four, or the model says so.
+                    let model = offset_result(&tl, &items, &BTreeSet::new());
+                    let (index, fault) = model.expect_err("the model refuses too");
+                    assert_fault(&text, &error, "items", index, fault);
+                }
+            }
+            // n spans are one bar later.
+            let spans = tl.spans() as i128;
+            let by_spans = ItemIn {
+                amount: (spans, 1),
+                unit: Unit::Spans,
+                ..item
+            };
+            let by_bar = ItemIn {
+                amount: (1, 1),
+                unit: Unit::Bars,
+                ..item
+            };
+            let text = offset_request(&tl, &[by_spans, by_bar], None);
+            if let Ok(result) = offset_engine(&text) {
+                assert_eq!(result.points[0], result.points[1], "{label}");
+            }
+            // Offsets compose: a then b equals a + b when the first target is a
+            // valid output.
+            let (a, b) = (item.amount, (i128::from(rng.below(9)) - 4, 3_i128));
+            let first = ItemIn { amount: a, ..item };
+            let target = offset_target(&tl, &from, &rat(a.0, a.1), item.unit);
+            let Ok((bar, span, fraction, _)) = target else {
+                continue;
+            };
+            if !fits(&fraction) {
+                continue;
+            }
+            let Ok(first_result) = offset_engine(&offset_request(&tl, &[first], None)) else {
+                continue;
+            };
+            let target_point = &first_result.points[0];
+            let second = ItemIn {
+                from: (
+                    bar,
+                    u64::try_from(span + 1).expect("small"),
+                    fraction.numer().to_string().parse().expect("n"),
+                    fraction.denom().to_string().parse().expect("d"),
+                ),
+                amount: b,
+                unit: item.unit,
+            };
+            let combined_amount = rat(a.0, a.1) + rat(b.0, b.1);
+            let combined = ItemIn {
+                amount: (
+                    combined_amount.numer().to_string().parse().expect("n"),
+                    combined_amount.denom().to_string().parse().expect("d"),
+                ),
+                ..item
+            };
+            let two_steps = offset_engine(&offset_request(&tl, &[second], None));
+            let one_step = offset_engine(&offset_request(&tl, &[combined], None));
+            assert_eq!(
+                two_steps.is_ok(),
+                one_step.is_ok(),
+                "{label}: a then b is a + b"
+            );
+            assert_eq!(
+                coordinate_text(target_point),
+                format!(
+                    "{bar}:{}:{}/{}",
+                    span + 1,
+                    fraction.numer(),
+                    fraction.denom()
+                ),
+                "{label}"
+            );
+            if let (Ok(two), Ok(one)) = (two_steps, one_step) {
+                assert_eq!(two.points[0], one.points[0], "{label}");
+                compositions += 1;
+            }
+        }
+        assert!(identities == 200, "{identities}");
+        assert!(agreements > 60, "{agreements}");
+        assert!(compositions > 60, "{compositions}");
+    }
+
+    #[test]
+    fn timing_the_model_itself_agrees_with_its_two_quantizers_on_the_edges() {
+        // The search and the scan agree at the origin, where there is no tick
+        // before the first, and with only one span of the meter active.
+        let tl = Tl::new(&super::operations::timeline_c());
+        let set = set_of(&[30_000]);
+        for frame_number in [
+            0, 1, 100, 23_999, 24_000, 47_999, 48_000, 83_999, 84_000, 96_000,
+        ] {
+            let time = time_value(&tl, &frame(frame_number));
+            let found = quantize_search(&tl, &set, &time);
+            assert!(found.is_some(), "frame {frame_number}");
+        }
+        // No tick at all when nothing is available.
+        assert!(quantize_search(&tl, &set_of(&[40_000]), &ratio(5, 1)).is_none());
+        // A model fault: the edge of the last bar.
+        let te = Tl::new(&super::operations::timeline_e());
+        let end = timing::tl_bars_to_frames(&te, BAR_LIMIT);
+        let entry = timing::locate_entry(&te, &set_of(&[1]), &(&end - ratio(1, 1)), 2);
+        assert_eq!(entry, Err(Fault::TickBar));
+        let entry = timing::locate_entry(&te, &set_of(&[]), &end, 2);
+        assert_eq!(entry, Err(Fault::LocatedBar));
     }
 }

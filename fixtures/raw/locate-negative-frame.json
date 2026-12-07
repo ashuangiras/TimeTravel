@@ -1,0 +1,7 @@
+{
+  "name": "locate-negative-frame",
+  "description": "A locate frame written with a sign (there is no time before the origin to locate).",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"-1\"}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "times[0].frame", "rule": "decimal-text",
+                "message": "Times[0] frame must be written as digits with no sign and no leading zeros, such as 3 or 0." }
+}

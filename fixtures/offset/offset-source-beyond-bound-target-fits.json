@@ -1,0 +1,14 @@
+{
+  "name": "offset-source-beyond-bound-target-fits",
+  "description": "TX (0.000001 BPM, 1 MHz): the source coordinate is the one of the raw case resolve-output-beyond-bound, whose seconds need a numerator beyond 2^127 - 1, so resolving it fails; offsetting it by -1/(2^127 - 1) of a span lands on a span start whose outputs all fit.",
+  "request": {"version":"0.3","operation":"offset","tempo":{"value":"0.000001","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"items":[{"from":{"bar":1000000,"span":1,"fraction":{"numerator":"1","denominator":"170141183460469231731687303715884105727"}},"by":{"amount":{"numerator":"-1","denominator":"170141183460469231731687303715884105727"},"unit":"spans"}},{"from":{"bar":1000000,"span":1,"fraction":{"numerator":"1","denominator":"170141183460469231731687303715884105727"}},"by":{"amount":{"numerator":"-60000000000000","denominator":"170141183460469231731687303715884105727"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.3",
+    "points": [
+      {"coordinate":{"bar":1000000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"239999760000000000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"239999760000000","denominator":"1"},"frames":["239999760000000000000"],"divisions":[]},
+      {"coordinate":{"bar":1000000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"239999760000000000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"239999760000000","denominator":"1"},"frames":["239999760000000000000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

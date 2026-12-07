@@ -36,7 +36,12 @@ const RAW_CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/raw
 /// `exact-value-bound` is no longer here: from 0.2 a `resolve` request reaches
 /// it on the wire (`resolve-output-beyond-bound`). `exact-integer-magnitude`
 /// stays, because it is the limit reported under `unrepresentable-value`, never
-/// under `limit-exceeded`.
+/// under `limit-exceeded`. From 0.3 `points-per-request` also counts the `times`
+/// of `locate` and the `items` of `offset`; it stays generated and never stored
+/// (a 10,001-entry request is over 130,000 bytes), and `before-origin` and the
+/// three new paths of `bar-number` have stored cases (`offset-before-origin`,
+/// `locate-bar-beyond-the-limit`, `quantize-tick-beyond-the-bar-limit`,
+/// `offset-bar-beyond-the-limit`).
 const NOT_REACHABLE_BY_A_REQUEST: [(&str, &str); 6] = [
     (
         "exact-integer-magnitude",
@@ -235,13 +240,13 @@ fn error_matrix_every_reachable_rule_and_limit_has_a_case_and_every_case_is_docu
 fn error_matrix_the_table_readers_find_the_whole_tables() {
     // A reader that found nothing would make the completeness check vacuous.
     let rules = documented_rules();
-    assert_eq!(rules.len(), 23, "{rules:?}");
+    assert_eq!(rules.len(), 24, "{rules:?}");
     let limits = documented_limits();
     assert_eq!(limits.len(), 14, "{limits:?}");
 
     let reachable = documented();
-    // 23 rules and 14 limits, less 6 no request reaches, plus unsupported-version.
-    assert_eq!(reachable.len(), 23 + 14 - 6 + 1, "{reachable:?}");
+    // 24 rules and 14 limits, less 6 no request reaches, plus unsupported-version.
+    assert_eq!(reachable.len(), 24 + 14 - 6 + 1, "{reachable:?}");
     for (code, name) in [
         ("malformed-request", "empty-input"),
         ("malformed-request", "duplicate-key"),
@@ -249,6 +254,7 @@ fn error_matrix_the_table_readers_find_the_whole_tables() {
         ("invalid-field", "grouping-sum"),
         ("invalid-field", "decimal-text"),
         ("invalid-field", "item-form"),
+        ("invalid-field", "before-origin"),
         ("limit-exceeded", "request-bytes"),
         ("limit-exceeded", "positions"),
         ("limit-exceeded", "bar-number"),

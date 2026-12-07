@@ -1,0 +1,7 @@
+{
+  "name": "locate-remainder-not-below-one",
+  "description": "A locate remainder of 1 or more.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"5\",\"remainder\":{\"numerator\":\"1\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "times[0].remainder", "rule": "allowed-range",
+                "message": "Times[0] remainder must be at least 0 and below 1." }
+}

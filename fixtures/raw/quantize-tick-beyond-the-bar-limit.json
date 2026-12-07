@@ -1,0 +1,8 @@
+{
+  "name": "quantize-tick-beyond-the-bar-limit",
+  "description": "TE, divisions [1]: the nearest tick of the last frame before bar 1,010,001 is the start of bar 1,010,001, which has no coordinate.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"128\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[2,2,3],\"sampleRate\":44100,\"times\":[{\"frame\":\"73075078124\"}],\"divisions\":[1]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "limit-exceeded", "field": "times[0]",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "The nearest tick of times[0] is in a bar above 1010000." }
+}

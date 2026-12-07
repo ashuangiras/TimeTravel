@@ -117,6 +117,33 @@ const RAW_ADDED_FOR_0_2: [&str; 19] = [
     "resolve-unknown-field-start-bar",
 ];
 
+/// The 20 raw cases that contract 0.3 adds to `fixtures/raw/` after the 0.1
+/// baseline was captured. Like the 19 of 0.2 they are not part of the baseline
+/// (`version-99-0` is in it, whose file changed its expected answer again, not
+/// its input).
+const RAW_ADDED_FOR_0_3: [&str; 20] = [
+    "grid-0-3-error-carries-0-3",
+    "locate-bar-beyond-the-limit",
+    "locate-field-from-resolve",
+    "locate-item-form",
+    "locate-negative-frame",
+    "locate-output-beyond-bound",
+    "locate-remainder-not-below-one",
+    "locate-seconds-denominator-zero",
+    "offset-amount-negative-zero",
+    "offset-amount-plus-sign",
+    "offset-bar-beyond-the-limit",
+    "offset-before-origin",
+    "offset-missing-by",
+    "offset-target-beyond-bound",
+    "offset-unit-not-allowed",
+    "operation-locate-in-0-1-request",
+    "operation-not-in-0-3",
+    "operation-offset-in-0-2-request",
+    "quantize-tick-beyond-the-bar-limit",
+    "unsupported-version-0-9",
+];
+
 // ---- the repository ----------------------------------------------------------------------
 
 fn workspace_root() -> PathBuf {
@@ -181,11 +208,14 @@ fn matrix_cases() -> Vec<Case> {
 }
 
 /// The raw fixtures of 0.1: the files of `fixtures/raw/`, sorted, without the
-/// 19 cases that 0.2 added.
+/// 19 cases that 0.2 added and the 20 that 0.3 added.
 fn raw_files_of_0_1() -> Vec<(String, String)> {
     json_files("fixtures/raw")
         .into_iter()
-        .filter(|(name, _)| !RAW_ADDED_FOR_0_2.contains(&name.as_str()))
+        .filter(|(name, _)| {
+            !RAW_ADDED_FOR_0_2.contains(&name.as_str())
+                && !RAW_ADDED_FOR_0_3.contains(&name.as_str())
+        })
         .collect()
 }
 
@@ -463,10 +493,16 @@ fn baseline_is_the_frozen_0_1_capture() {
             "the 0.2 raw case {added} is not in fixtures/raw"
         );
     }
+    for added in RAW_ADDED_FOR_0_3 {
+        assert!(
+            raw_names.contains(added),
+            "the 0.3 raw case {added} is not in fixtures/raw"
+        );
+    }
     assert_eq!(
         raw_names.len(),
-        29 + RAW_ADDED_FOR_0_2.len(),
-        "fixtures/raw holds the 29 raw inputs of 0.1 and the 19 cases of 0.2"
+        29 + RAW_ADDED_FOR_0_2.len() + RAW_ADDED_FOR_0_3.len(),
+        "fixtures/raw holds the 29 raw inputs of 0.1, the 19 cases of 0.2 and the 20 of 0.3"
     );
     assert_eq!(
         labels,
@@ -670,10 +706,13 @@ fn compat_version_99_0_is_the_one_baseline_line_that_changes() {
         .text
         .clone()
         .expect("an error line holds its text");
-    let (message_old, message_new) = ("Supported versions: 0.1.", "Supported versions: 0.1, 0.2.");
+    let (message_old, message_new) = (
+        "Supported versions: 0.1.",
+        "Supported versions: 0.1, 0.2, 0.3.",
+    );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);

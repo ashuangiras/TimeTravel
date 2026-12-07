@@ -54,19 +54,34 @@ pub struct GridRequest {
     pub frame_rounding: Option<String>,
 }
 
-/// The operation a 0.2 request names in `operation` (`grid` when it is
-/// omitted). A 0.1 request has no such field.
+/// The operation a 0.2 or later request names in `operation` (`grid` when it is
+/// omitted). A 0.1 request has no such field. Which operations a request may
+/// name depends on its version ([`ContractVersion::operations`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Operation {
     /// The grid of ticks over a range of bars (the only 0.1 operation).
     Grid,
-    /// Coordinates to times.
+    /// Coordinates to times (from 0.2).
     Resolve,
-    /// Times at other sample rates.
+    /// Times at other sample rates (from 0.2).
     Reexpress,
+    /// Times to coordinates, with optional quantization to the nearest tick
+    /// (from 0.3).
+    Locate,
+    /// A coordinate plus a signed duration (from 0.3).
+    Offset,
 }
 
 impl Operation {
+    /// Every operation any version defines, in the contract's order.
+    pub const ALL: [Self; 5] = [
+        Self::Grid,
+        Self::Resolve,
+        Self::Reexpress,
+        Self::Locate,
+        Self::Offset,
+    ];
+
     /// The operation as written in `operation`.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -74,16 +89,65 @@ impl Operation {
             Self::Grid => "grid",
             Self::Resolve => "resolve",
             Self::Reexpress => "reexpress",
+            Self::Locate => "locate",
+            Self::Offset => "offset",
         }
     }
 
     /// Reads an operation name, or `None` for any other text (the match is
-    /// exact: `Grid` and `grid ` are not operations).
+    /// exact: `Grid` and `grid ` are not operations). It knows every name any
+    /// version defines; whether the request's version defines it is
+    /// [`ContractVersion::operations`].
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        [Self::Grid, Self::Resolve, Self::Reexpress]
+        Self::ALL
             .into_iter()
             .find(|operation| operation.as_str() == name)
+    }
+}
+
+/// The unit of a duration in an `offset` request (contract 0.3), as written in
+/// `by.unit`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum DurationUnit {
+    /// One sample frame.
+    Frames,
+    /// One second: the sample rate in frames.
+    Seconds,
+    /// One whole note (`whole-notes`).
+    WholeNotes,
+    /// One bar.
+    Bars,
+    /// One beat span, whatever its length.
+    Spans,
+}
+
+impl DurationUnit {
+    /// The five units, in the contract's order.
+    pub const ALL: [Self; 5] = [
+        Self::Frames,
+        Self::Seconds,
+        Self::WholeNotes,
+        Self::Bars,
+        Self::Spans,
+    ];
+
+    /// The unit as written in `by.unit`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Frames => "frames",
+            Self::Seconds => "seconds",
+            Self::WholeNotes => "whole-notes",
+            Self::Bars => "bars",
+            Self::Spans => "spans",
+        }
+    }
+
+    /// Reads a unit name, or `None` for any other text (the match is exact).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|unit| unit.as_str() == name)
     }
 }
 
@@ -129,6 +193,70 @@ impl ExactText {
 impl std::fmt::Display for ExactText {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str(&self.0)
+    }
+}
+
+/// A signed exact integer of a 0.3 request (the numerator of a duration's
+/// `amount`), kept as canonical decimal text with an optional leading `-`:
+/// digits with no leading zeros, `0` for zero. `-0`, a plus sign and a leading
+/// zero are not spellings of it.
+///
+/// Like [`ExactText`], it keeps the text at any length, so a magnitude above
+/// `2^127 - 1` survives the decoder and is refused at its own field path by the
+/// engine's value checks ([`SignedExactText::exceeds_bound`]).
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct SignedExactText {
+    negative: bool,
+    magnitude: ExactText,
+}
+
+impl SignedExactText {
+    /// Reads canonical signed decimal text (`^(0|-?[1-9][0-9]*)$`), or `None`
+    /// for any other spelling: empty, `-0`, `+1`, a leading zero, a decimal
+    /// point, an exponent, whitespace or a non-ASCII digit.
+    #[must_use]
+    pub fn parse(text: &str) -> Option<Self> {
+        match text.strip_prefix('-') {
+            Some(digits) => {
+                let magnitude = ExactText::parse(digits)?;
+                (magnitude.as_str() != "0").then_some(Self {
+                    negative: true,
+                    magnitude,
+                })
+            }
+            None => ExactText::parse(text).map(|magnitude| Self {
+                negative: false,
+                magnitude,
+            }),
+        }
+    }
+
+    /// Whether the value is below zero (never true for zero).
+    #[must_use]
+    pub const fn is_negative(&self) -> bool {
+        self.negative
+    }
+
+    /// The digits of the value without its sign, canonical.
+    #[must_use]
+    pub const fn magnitude(&self) -> &ExactText {
+        &self.magnitude
+    }
+
+    /// Whether the magnitude is above `2^127 - 1`
+    /// ([`limits::EXACT_INTEGER_MAGNITUDE`]).
+    #[must_use]
+    pub fn exceeds_bound(&self) -> bool {
+        self.magnitude.exceeds_bound()
+    }
+}
+
+impl std::fmt::Display for SignedExactText {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.negative {
+            formatter.write_str("-")?;
+        }
+        formatter.write_str(self.magnitude.as_str())
     }
 }
 
@@ -212,16 +340,111 @@ pub struct ReexpressRequest {
     pub frame_rounding: Option<String>,
 }
 
+/// A signed fraction in a 0.3 request (a duration's `amount`): any terms, so
+/// `-6/16` reads as `-3/8`. The decoder checks only the spelling of the two
+/// components; the denominator and the bound are value checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SignedFractionInput {
+    /// The numerator, canonical signed decimal text.
+    pub numerator: SignedExactText,
+    /// The denominator, canonical unsigned decimal text (a value check requires
+    /// 1 or more).
+    pub denominator: ExactText,
+}
+
+/// One time of a `locate` request (contract 0.3): exactly one of a frame
+/// position and an amount of seconds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TimeInput {
+    /// `{ "frame": "...", "remainder": {...} }`: `frame + remainder` frames at
+    /// the request's `sampleRate`. A missing `remainder` is `0/1`.
+    Frame {
+        /// The whole frame.
+        frame: ExactText,
+        /// The part of a frame after it, as written; `None` when omitted.
+        remainder: Option<FractionInput>,
+    },
+    /// `{ "seconds": {...} }`: `seconds × sampleRate` frames, exactly.
+    Seconds(FractionInput),
+}
+
+/// The duration of an `offset` item (contract 0.3): a signed amount in a unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DurationInput {
+    /// The signed amount, as written.
+    pub amount: SignedFractionInput,
+    /// The unit as written. Whether it is one of the five ([`DurationUnit`]) is
+    /// a value check, so a unit that is text always decodes.
+    pub unit: String,
+}
+
+/// One item of an `offset` request: a coordinate and a duration.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetItem {
+    /// The coordinate to start from.
+    pub from: CoordinateInput,
+    /// The duration to move by.
+    pub by: DurationInput,
+}
+
+/// A `locate` request: times to coordinates, with optional quantization to the
+/// nearest tick of the requested divisions (contract 0.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LocateRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second: the rate of every frame time.
+    pub sample_rate: WholeNumber,
+    /// The times, as supplied: all of them, in order, with repeats.
+    pub times: Vec<TimeInput>,
+    /// The divisions, as supplied; empty when the request names none.
+    pub divisions: Vec<WholeNumber>,
+    /// The optional frame-rounding choice, as supplied.
+    pub frame_rounding: Option<String>,
+}
+
+/// An `offset` request: a coordinate plus a signed duration, item by item
+/// (contract 0.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OffsetRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The items, as supplied: all of them, in order, with repeats.
+    pub items: Vec<OffsetItem>,
+    /// The divisions, as supplied; empty when the request names none.
+    pub divisions: Vec<WholeNumber>,
+    /// The optional frame-rounding choice, as supplied.
+    pub frame_rounding: Option<String>,
+}
+
 /// A decoded request of any operation (`decode_any_request`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnyRequest {
-    /// A `grid` request: every 0.1 request, and a 0.2 request that omits
+    /// A `grid` request: every 0.1 request, and a 0.2 or 0.3 request that omits
     /// `operation` or names `grid`.
     Grid(GridRequest),
-    /// A `resolve` request (0.2).
+    /// A `resolve` request (0.2 and later).
     Resolve(ResolveRequest),
-    /// A `reexpress` request (0.2).
+    /// A `reexpress` request (0.2 and later).
     Reexpress(ReexpressRequest),
+    /// A `locate` request (0.3).
+    Locate(LocateRequest),
+    /// An `offset` request (0.3).
+    Offset(OffsetRequest),
 }
 
 impl AnyRequest {
@@ -232,6 +455,8 @@ impl AnyRequest {
             Self::Grid(request) => &request.version,
             Self::Resolve(request) => &request.version,
             Self::Reexpress(request) => &request.version,
+            Self::Locate(request) => &request.version,
+            Self::Offset(request) => &request.version,
         }
     }
 
@@ -242,6 +467,8 @@ impl AnyRequest {
             Self::Grid(_) => Operation::Grid,
             Self::Resolve(_) => Operation::Resolve,
             Self::Reexpress(_) => Operation::Reexpress,
+            Self::Locate(_) => Operation::Locate,
+            Self::Offset(_) => Operation::Offset,
         }
     }
 }

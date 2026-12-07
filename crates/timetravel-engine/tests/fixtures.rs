@@ -171,8 +171,8 @@ fn fixtures_grid_the_one_bar_fixture_holds_the_acceptance_numbers() {
 #[test]
 fn fixtures_raw_every_case_gives_its_recorded_error_on_the_library() {
     let cases = raw_cases();
-    // The 29 cases of contract 0.1 and the 19 that 0.2 adds.
-    assert_eq!(cases.len(), 29 + 19);
+    // The 29 cases of contract 0.1, the 19 that 0.2 adds and the 20 that 0.3 adds.
+    assert_eq!(cases.len(), 29 + 19 + 20);
     for (path, case) in &cases {
         assert_eq!(&stem(path), &case.name);
         // Through the dispatcher, the entry the command line tool and the bridge
@@ -240,6 +240,8 @@ fn fixtures_every_envelope_resolve_and_reexpress_example_gives_its_recorded_resu
                 Answer::Grid(_) => "grid",
                 Answer::Resolve(_) => "resolve",
                 Answer::Reexpress(_) => "reexpress",
+                Answer::Locate(_) => "locate",
+                Answer::Offset(_) => "offset",
             };
             assert_eq!(kind_of(&actual), kind_of(expected), "{}", example.name);
         }

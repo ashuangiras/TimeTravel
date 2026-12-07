@@ -1,0 +1,17 @@
+{
+  "name": "quantize-skips-spans-with-no-available-division",
+  "description": "TC, division 30,000: available only in the 36,000-frame span 3 (step 1.2 frames); spans 1 and 2 have none. A time in an unavailable span is snapped across it, even into the previous bar.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"times":[{"frame":"24000"},{"frame":"96000"}],"divisions":[30000]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"},"frames":["48000"],"divisions":[30000]},"residual":{"numerator":"-24000","denominator":"1"}},
+      {"point":{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"96000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"2","denominator":"1"},"frames":["96000"],"divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"29999","denominator":"30000"}},"time":{"frame":"83998","remainder":{"numerator":"4","denominator":"5"}},"elapsedSeconds":{"numerator":"69999","denominator":"40000"},"frames":["83998","83999"],"divisions":[30000]},"residual":{"numerator":"60006","denominator":"5"}}
+    ],
+    "unavailableSpans": [
+      {"division":30000,"span":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

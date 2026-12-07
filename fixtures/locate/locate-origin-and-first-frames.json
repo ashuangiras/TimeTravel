@@ -1,0 +1,16 @@
+{
+  "name": "locate-origin-and-first-frames",
+  "description": "TA: the origin and the first frames of bar 1 (no divisions).",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"0"},{"frame":"1"},{"seconds":{"numerator":"1","denominator":"48000"}},{"frame":"95999"}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"24000"}},"time":{"frame":"1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"48000"},"frames":["1"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"24000"}},"time":{"frame":"1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"48000"},"frames":["1"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"time":{"frame":"95999","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"95999","denominator":"48000"},"frames":["95999"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

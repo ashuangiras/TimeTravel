@@ -20,6 +20,12 @@
 //! at the start of the answer changes, and the test writes it back to `0.1` in
 //! place before it compares.
 //!
+//! Contract 0.3 adds two more of the same kind: the leading version rewritten to
+//! `0.3`, once with `operation` omitted and once with `"operation":"grid"`. Every
+//! matrix request is a version 0.1 request whose only errors (the three refusals
+//! for size) are found after the version is identified, so each replayed answer
+//! carries 0.3 and is the baseline line with that version written back to `0.1`.
+//!
 //! Every test is `#[ignore]`d: `cargo test --workspace` and the coverage run do
 //! not run them. `scripts/check.sh` runs them as step 4c with
 //!
@@ -601,11 +607,25 @@ enum Variant {
     /// The leading version rewritten to 0.2 and `"operation":"grid"` inserted
     /// right after the version member.
     GridAt0_2,
+    /// The leading version rewritten to 0.3, `operation` omitted.
+    OmittedAt0_3,
+    /// The leading version rewritten to 0.3 and `"operation":"grid"` inserted
+    /// right after the version member.
+    GridAt0_3,
 }
 
 const HEAD_0_1: &str = r#"{"version":"0.1","#;
 
 impl Variant {
+    /// The version the replayed answers carry; `None` as written (0.1).
+    fn replayed_version(self) -> Option<&'static str> {
+        match self {
+            Self::AsWritten => None,
+            Self::OmittedAt0_2 | Self::GridAt0_2 => Some("0.2"),
+            Self::OmittedAt0_3 | Self::GridAt0_3 => Some("0.3"),
+        }
+    }
+
     fn request(self, line: &MatrixLine) -> Vec<u8> {
         let tail = line.text.strip_prefix(HEAD_0_1).unwrap_or_else(|| {
             panic!(
@@ -617,17 +637,20 @@ impl Variant {
             Self::AsWritten => line.text.clone(),
             Self::OmittedAt0_2 => format!(r#"{{"version":"0.2",{tail}"#),
             Self::GridAt0_2 => format!(r#"{{"version":"0.2","operation":"grid",{tail}"#),
+            Self::OmittedAt0_3 => format!(r#"{{"version":"0.3",{tail}"#),
+            Self::GridAt0_3 => format!(r#"{{"version":"0.3","operation":"grid",{tail}"#),
         }
         .into_bytes()
     }
 }
 
 /// Requires `text` to be the baseline's answer to `line`: the exact text for an
-/// error, the byte length and the SHA-256 for a result. For a replay under 0.2 the
-/// leading `"version":"0.2"` of the answer is first written back to `0.1` in
+/// error, the byte length and the SHA-256 for a result. For a replay under 0.2 or
+/// 0.3 the leading `"version"` of the answer is first written back to `0.1` in
 /// place (the same length, no second copy of a large answer), and the answer
-/// must carry 0.2 to begin with: every matrix request is version 0.1 and each
-/// error the matrix has is found after the version was identified.
+/// must carry the replayed version to begin with: every matrix request is
+/// version 0.1 and each error the matrix has is found after the version was
+/// identified.
 fn matches_baseline(
     line: &MatrixLine,
     baseline: &BaselineLine,
@@ -637,15 +660,15 @@ fn matches_baseline(
 ) -> Result<(), String> {
     let label = line.label();
     let mut bytes = text.into_bytes();
-    if variant != Variant::AsWritten {
-        let marker = br#""version":"0.2""#;
+    if let Some(replayed) = variant.replayed_version() {
+        let marker = format!(r#""version":"{replayed}""#).into_bytes();
         let head = &bytes[..bytes.len().min(64)];
         let at = head
             .windows(marker.len())
-            .position(|window| window == marker)
+            .position(|window| window == marker.as_slice())
             .ok_or_else(|| {
                 format!(
-                    "{label}: {surface}: the answer does not carry version 0.2 at its start: {}",
+                    "{label}: {surface}: the answer does not carry version {replayed} at its start: {}",
                     String::from_utf8_lossy(head)
                 )
             })?;
@@ -689,7 +712,8 @@ fn matrix_against_baseline(folder: &str, variant: Variant) {
     // request cap, empty or non-UTF-8 input, not JSON, nesting depth, a
     // duplicate key, a non-object, the version's own faults): all 821 requests
     // start with the version 0.1, and the only errors in the baseline are the
-    // three refusals for size, found after it. So every replayed answer is 0.2.
+    // three refusals for size, found after it. So every replayed answer carries
+    // the replayed version (0.2 or 0.3).
     for (line, base) in lines.iter().zip(&baseline) {
         assert!(line.text.starts_with(HEAD_0_1), "{}", line.label());
         let refused = base.text.as_deref().is_some_and(|text| {
@@ -769,6 +793,8 @@ fn matrix_against_baseline(folder: &str, variant: Variant) {
             Variant::AsWritten => "as written, version 0.1",
             Variant::OmittedAt0_2 => "version 0.2, operation omitted",
             Variant::GridAt0_2 => "version 0.2, operation grid",
+            Variant::OmittedAt0_3 => "version 0.3, operation omitted",
+            Variant::GridAt0_3 => "version 0.3, operation grid",
         },
         seconds(started.elapsed()),
         seconds(node_time),
@@ -797,6 +823,19 @@ fn matrix_every_line_replayed_under_0_2_with_operation_omitted_equals_the_baseli
 #[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
 fn matrix_every_line_replayed_under_0_2_with_operation_grid_equals_the_baseline_but_the_version() {
     matrix_against_baseline("matrix/replay-grid", Variant::GridAt0_2);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_3_with_operation_omitted_equals_the_baseline_but_the_version()
+{
+    matrix_against_baseline("matrix/replay-0-3-omitted", Variant::OmittedAt0_3);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_3_with_operation_grid_equals_the_baseline_but_the_version() {
+    matrix_against_baseline("matrix/replay-0-3-grid", Variant::GridAt0_3);
 }
 
 // ---- divisions 24,000 and 24,001 (the CLI half of the split check) ----------------------------------

@@ -1,0 +1,13 @@
+{
+  "name": "offset-push-over-a-bar-line",
+  "description": "TB, nearest: 10 frames before the bar line of bar 2 is in bar 1, span 4.",
+  "request": {"version":"0.3","operation":"offset","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"items":[{"from":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-10","denominator":"1"},"unit":"frames"}}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.3",
+    "points": [
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"33059","denominator":"33075"}},"time":{"frame":"82677","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"33071","denominator":"17640"},"frames":["82677","82678"],"nearestFrame":"82678","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -104,6 +104,26 @@ pub struct ResolvedPoint {
 }
 
 impl ResolvedPoint {
+    /// Builds a point from its parts: the engine's other operations (`locate`
+    /// and `offset`, contract 0.3) answer with the same position.
+    pub(crate) const fn new(
+        coordinate: Coordinate,
+        time: FramePosition,
+        elapsed_seconds: ExactFraction,
+        frames: Vec<i128>,
+        nearest_frame: Option<i128>,
+        divisions: Vec<u64>,
+    ) -> Self {
+        Self {
+            coordinate,
+            time,
+            elapsed_seconds,
+            frames,
+            nearest_frame,
+            divisions,
+        }
+    }
+
     /// The coordinate that was resolved.
     #[must_use]
     pub const fn coordinate(&self) -> Coordinate {
@@ -152,6 +172,18 @@ pub struct Resolved {
 }
 
 impl Resolved {
+    /// Builds an answer from its points and the unavailable spans (shared with
+    /// `offset`, contract 0.3, whose result has the same shape).
+    pub(crate) const fn new(
+        points: Vec<ResolvedPoint>,
+        unavailable_spans: Vec<UnavailableSpan>,
+    ) -> Self {
+        Self {
+            points,
+            unavailable_spans,
+        }
+    }
+
     /// Entry `i` answers point `i` of the request.
     #[must_use]
     pub fn points(&self) -> &[ResolvedPoint] {
@@ -277,7 +309,7 @@ impl<'a> Placer<'a> {
 }
 
 /// The requested divisions as the grid sees them: sorted, repeats removed.
-fn distinct(divisions: &[Division]) -> Vec<Division> {
+pub(crate) fn distinct(divisions: &[Division]) -> Vec<Division> {
     let mut requested = divisions.to_vec();
     requested.sort_unstable();
     requested.dedup();
@@ -285,7 +317,7 @@ fn distinct(divisions: &[Division]) -> Vec<Division> {
 }
 
 /// The frames of a time and, when asked, its nearest frame.
-fn frames_of(
+pub(crate) fn frames_of(
     time: &SplitTime,
     rounding: FrameRounding,
 ) -> Result<(Vec<i128>, Option<i128>), ExactError> {
@@ -298,7 +330,7 @@ fn frames_of(
 
 /// The available divisions that reach a point: a division `d` has a tick at
 /// `p/q` (in lowest terms) exactly when `q` divides `d`.
-fn members(available: &[Division], fraction: ExactFraction) -> Vec<u64> {
+pub(crate) fn members(available: &[Division], fraction: ExactFraction) -> Vec<u64> {
     available
         .iter()
         .map(|division| division.get())

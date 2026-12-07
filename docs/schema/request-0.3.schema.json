@@ -1,0 +1,382 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TimeTravel request, contract version 0.3",
+  "description": "One request of contract version 0.3, as the timetravel command line tool reads it on standard input and as the WebAssembly bridge's handleRequest receives it: a grid, resolve, reexpress, locate or offset request, told apart by operation (grid when it is left out). Written from the approved YAML schema of contract version 0.3 (docs/proposals/contract-0.3.md, section 2.8). The rules this schema cannot express are listed in docs/wire-reference.md.",
+  "$comment": "Annotations: x-rule names the invalid-field rule; x-limit names a documented input limit. A breach of minimum, minItems or pattern is invalid-field (the x-rule or the rule the comment names); a value above an x-limit maximum is limit-exceeded. Request schemas are strict (additionalProperties: false); an unknown field is invalid-field, rule unknown-field, and a missing required field is invalid-field, rule required. Properties are listed in the fixed checking order. Integer fields (type: integer) are spelled as an optional minus sign and digits only: a token written with a decimal point or an exponent (1.0, 1e0) is invalid-field, rule whole-number, whatever its value. The allowed values of operation depend on the request's version (0.2: grid, resolve, reexpress; 0.3: those three plus locate and offset); this schema does not tie an operation to a version. In a 0.1 request operation is an unknown field; use grid-request-0.1.schema.json for a 0.1 request and request-0.2.schema.json for a 0.2 request.",
+  "oneOf": [
+    { "$ref": "#/definitions/GridRequest" },
+    { "$ref": "#/definitions/ResolveRequest" },
+    { "$ref": "#/definitions/ReexpressRequest" },
+    { "$ref": "#/definitions/LocateRequest" },
+    { "$ref": "#/definitions/OffsetRequest" }
+  ],
+  "definitions": {
+    "Version": {
+      "$comment": "Missing: required; not a string: wrong-type; not major.minor: version-format; well formed but not supported: unsupported-version. A request that names locate or offset is a version 0.3 request; this schema checks the major.minor form only.",
+      "type": "string",
+      "pattern": "^[0-9]+\\.[0-9]+$"
+    },
+    "Operation": {
+      "$comment": "The allowed set depends on the request's version: 0.2 grid, resolve, reexpress; 0.3 also locate and offset. Another string: invalid-field, rule allowed-value, field operation; not a string: wrong-type.",
+      "type": "string",
+      "enum": ["grid", "resolve", "reexpress", "locate", "offset"]
+    },
+    "DecimalString": {
+      "$comment": "Frame addresses and fraction components. Any other spelling is invalid-field, rule decimal-text. Magnitude at most 2^127 - 1; above it: unrepresentable-value.",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "SignedDecimalString": {
+      "$comment": "0.3: the numerator of a signed fraction. \"-0\", \"+1\" and \"01\": invalid-field, rule decimal-text. Magnitude above 2^127 - 1: unrepresentable-value.",
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "Tempo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "note"],
+      "properties": {
+        "value": {
+          "$comment": "Wrong type: wrong-type. Not digits with an optional decimal point and digits: invalid-field, rule tempo-text. The digits are counted as supplied. A value that reads as zero: invalid-field, rule greater-than-zero.",
+          "type": "string",
+          "pattern": "^[0-9]+(\\.[0-9]+)?$",
+          "x-limit": {
+            "whole-digits": { "name": "tempo-whole-digits", "maximum": 6 },
+            "decimal-digits": { "name": "tempo-decimal-digits", "maximum": 6 }
+          },
+          "x-rule": "greater-than-zero"
+        },
+        "note": {
+          "$comment": "Otherwise invalid-field, rule allowed-value.",
+          "type": "string",
+          "enum": ["whole", "half", "quarter", "eighth", "sixteenth", "thirty-second"]
+        },
+        "dotted": {
+          "$comment": "Wrong type: wrong-type.",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "Meter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": {
+          "$comment": "Outside 1 to 32: invalid-field, rule allowed-range (a rule, not an input limit).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 32
+        },
+        "denominator": {
+          "$comment": "Otherwise invalid-field, rule allowed-value.",
+          "type": "integer",
+          "enum": [1, 2, 4, 8, 16, 32]
+        }
+      }
+    },
+    "BeatGrouping": {
+      "$comment": "Entries add up to the numerator, in notes of the denominator. A sum that differs from the numerator, or an empty list: invalid-field, rule grouping-sum.",
+      "type": "array",
+      "items": {
+        "$comment": "Below 1: invalid-field, rule positive-whole-number.",
+        "type": "integer",
+        "minimum": 1
+      },
+      "x-rule": "grouping-sum"
+    },
+    "SampleRate": {
+      "$comment": "Below 1: invalid-field, rule positive-whole-number.",
+      "type": "integer",
+      "minimum": 1,
+      "x-limit": { "name": "sample-rate", "maximum": 1000000 }
+    },
+    "Divisions": {
+      "$comment": "Whole-number divisions of a beat span; a repeated division is returned once; an empty list is valid. The entries are counted before duplicates are removed.",
+      "type": "array",
+      "x-limit": { "name": "divisions-per-request", "maximum": 64 },
+      "items": {
+        "type": "integer",
+        "minimum": 1,
+        "x-limit": { "name": "division", "maximum": 1000000 }
+      }
+    },
+    "FrameRounding": {
+      "$comment": "Optional. Otherwise invalid-field, rule allowed-value. Adds nearestFrame to every position, boundary or converted time.",
+      "type": "string",
+      "enum": ["nearest"]
+    },
+    "FractionInput": {
+      "$comment": "A fraction in a request, in any terms (2/14 reads as 1/7). Another field: unknown-field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "$ref": "#/definitions/DecimalString" },
+        "denominator": {
+          "$comment": "0: invalid-field, rule positive-whole-number.",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "SignedFractionInput": {
+      "$comment": "0.3: a signed fraction in a request, in any terms. A component above 2^127 - 1 in magnitude: unrepresentable-value at its own path.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "$ref": "#/definitions/SignedDecimalString" },
+        "denominator": {
+          "$comment": "0: invalid-field, rule positive-whole-number.",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "CoordinateInput": {
+      "$comment": "A coordinate in a request, written as results write it. Another field: unknown-field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bar", "span", "fraction"],
+      "properties": {
+        "bar": {
+          "$comment": "Below 1: invalid-field, rule positive-whole-number.",
+          "type": "integer",
+          "minimum": 1,
+          "x-limit": { "name": "bar-number", "maximum": 1010000 }
+        },
+        "span": {
+          "$comment": "Below 1: invalid-field, rule positive-whole-number; above the number of beatGrouping entries: invalid-field, rule allowed-range.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "fraction": {
+          "$comment": "At least 0; 1 or more: invalid-field, rule allowed-range.",
+          "$ref": "#/definitions/FractionInput"
+        }
+      }
+    },
+    "ReexpressPoint": {
+      "$comment": "0.2: exactly one form, {coordinate} or {frame, remainder}; otherwise invalid-field, rule item-form, at points[i].",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "coordinate": { "$ref": "#/definitions/CoordinateInput" },
+        "frame": {
+          "$comment": "A whole frame at the request's sampleRate.",
+          "$ref": "#/definitions/DecimalString"
+        },
+        "remainder": {
+          "$comment": "With frame only; optional, default 0/1; 1 or more: invalid-field, rule allowed-range.",
+          "$ref": "#/definitions/FractionInput"
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["coordinate"],
+          "not": { "anyOf": [{ "required": ["frame"] }, { "required": ["remainder"] }] }
+        },
+        {
+          "required": ["frame"],
+          "not": { "required": ["coordinate"] }
+        }
+      ]
+    },
+    "TimeInput": {
+      "$comment": "0.3: exactly one form, {frame, remainder?} or {seconds}; otherwise invalid-field, rule item-form, at times[i]. There is no signed time: a sign in frame is decimal-text.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "frame": {
+          "$comment": "A whole frame at the request's sampleRate, 0 or more.",
+          "$ref": "#/definitions/DecimalString"
+        },
+        "remainder": {
+          "$comment": "With frame only; optional, default 0/1; at least 0 and below 1: otherwise invalid-field, rule allowed-range.",
+          "$ref": "#/definitions/FractionInput"
+        },
+        "seconds": {
+          "$comment": "seconds x sampleRate frames, exactly; at least 0, in any terms.",
+          "$ref": "#/definitions/FractionInput"
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["frame"],
+          "not": { "required": ["seconds"] }
+        },
+        {
+          "required": ["seconds"],
+          "not": { "anyOf": [{ "required": ["frame"] }, { "required": ["remainder"] }] }
+        }
+      ]
+    },
+    "DurationInput": {
+      "$comment": "0.3: a signed amount in one unit. Both fields are required: a missing by is invalid-field, rule required, at items[i].by.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["amount", "unit"],
+      "properties": {
+        "amount": { "$ref": "#/definitions/SignedFractionInput" },
+        "unit": {
+          "$comment": "frames: one frame; seconds: the sample rate in frames; whole-notes: W frames; bars: B frames; spans: one beat span whatever its length. Another string: invalid-field, rule allowed-value, at items[i].by.unit; not a string: wrong-type.",
+          "type": "string",
+          "enum": ["frames", "seconds", "whole-notes", "bars", "spans"]
+        }
+      }
+    },
+    "GridRequest": {
+      "$comment": "The 0.1 grid request with the version 0.3 (or 0.2) and the optional operation. Its answer is the 0.1 document with that version.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "tempo", "meter", "beatGrouping", "sampleRate", "startBar", "barCount", "divisions"],
+      "properties": {
+        "version": { "$ref": "#/definitions/Version" },
+        "operation": {
+          "$comment": "From 0.2; optional, default grid; checked at step 3b.",
+          "const": "grid"
+        },
+        "tempo": { "$ref": "#/definitions/Tempo" },
+        "meter": { "$ref": "#/definitions/Meter" },
+        "beatGrouping": { "$ref": "#/definitions/BeatGrouping" },
+        "sampleRate": { "$ref": "#/definitions/SampleRate" },
+        "startBar": {
+          "type": "integer",
+          "minimum": 1,
+          "x-limit": { "name": "start-bar", "maximum": 1000000 }
+        },
+        "barCount": {
+          "type": "integer",
+          "minimum": 1,
+          "x-limit": { "name": "bar-count", "maximum": 10000 }
+        },
+        "divisions": { "$ref": "#/definitions/Divisions" },
+        "frameRounding": { "$ref": "#/definitions/FrameRounding" }
+      }
+    },
+    "ResolveRequest": {
+      "$comment": "Coordinates to times (0.2, with the version 0.3 in a 0.3 request). startBar, barCount, sampleRates or any other field: unknown-field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "operation", "tempo", "meter", "beatGrouping", "sampleRate", "points"],
+      "properties": {
+        "version": { "$ref": "#/definitions/Version" },
+        "operation": { "const": "resolve" },
+        "tempo": { "$ref": "#/definitions/Tempo" },
+        "meter": { "$ref": "#/definitions/Meter" },
+        "beatGrouping": { "$ref": "#/definitions/BeatGrouping" },
+        "sampleRate": { "$ref": "#/definitions/SampleRate" },
+        "points": {
+          "$comment": "May be empty. Counted as supplied, before the entries.",
+          "type": "array",
+          "x-limit": { "name": "points-per-request", "maximum": 10000 },
+          "items": { "$ref": "#/definitions/CoordinateInput" }
+        },
+        "divisions": {
+          "$comment": "Optional here, default []; used for membership and unavailableSpans.",
+          "$ref": "#/definitions/Divisions"
+        },
+        "frameRounding": { "$ref": "#/definitions/FrameRounding" }
+      }
+    },
+    "ReexpressRequest": {
+      "$comment": "Times at other sample rates (0.2, with the version 0.3 in a 0.3 request). startBar, barCount, divisions or any other field: unknown-field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "operation", "tempo", "meter", "beatGrouping", "sampleRate", "points", "sampleRates"],
+      "properties": {
+        "version": { "$ref": "#/definitions/Version" },
+        "operation": { "const": "reexpress" },
+        "tempo": { "$ref": "#/definitions/Tempo" },
+        "meter": { "$ref": "#/definitions/Meter" },
+        "beatGrouping": { "$ref": "#/definitions/BeatGrouping" },
+        "sampleRate": {
+          "$comment": "Also the rate of every frame-position point.",
+          "$ref": "#/definitions/SampleRate"
+        },
+        "points": {
+          "$comment": "May be empty. Counted as supplied, before the entries.",
+          "type": "array",
+          "x-limit": { "name": "points-per-request", "maximum": 10000 },
+          "items": { "$ref": "#/definitions/ReexpressPoint" }
+        },
+        "sampleRates": {
+          "$comment": "The target rates, answered in this order; a repeated rate is answered again. An empty list: invalid-field, rule allowed-range. Counted as supplied, before the entries.",
+          "type": "array",
+          "minItems": 1,
+          "x-limit": { "name": "sample-rates-per-request", "maximum": 8 },
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "x-limit": { "name": "sample-rate", "maximum": 1000000 }
+          }
+        },
+        "frameRounding": { "$ref": "#/definitions/FrameRounding" }
+      }
+    },
+    "LocateRequest": {
+      "$comment": "0.3: times to coordinates, with optional quantization to the nearest tick of divisions. startBar, barCount, points, items, sampleRates or any other field: unknown-field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "operation", "tempo", "meter", "beatGrouping", "sampleRate", "times"],
+      "properties": {
+        "version": {
+          "$comment": "A version that defines locate: 0.3.",
+          "$ref": "#/definitions/Version"
+        },
+        "operation": { "const": "locate" },
+        "tempo": { "$ref": "#/definitions/Tempo" },
+        "meter": { "$ref": "#/definitions/Meter" },
+        "beatGrouping": { "$ref": "#/definitions/BeatGrouping" },
+        "sampleRate": { "$ref": "#/definitions/SampleRate" },
+        "times": {
+          "$comment": "May be empty. Counted as supplied, before the entries.",
+          "type": "array",
+          "x-limit": { "name": "points-per-request", "maximum": 10000 },
+          "items": { "$ref": "#/definitions/TimeInput" }
+        },
+        "divisions": {
+          "$comment": "Optional, default []. When not empty, every time is also quantized to the nearest tick of these divisions.",
+          "$ref": "#/definitions/Divisions"
+        },
+        "frameRounding": { "$ref": "#/definitions/FrameRounding" }
+      }
+    },
+    "OffsetRequest": {
+      "$comment": "0.3: a coordinate moved by a signed duration. times, points, startBar, barCount, sampleRates or any other field: unknown-field.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["version", "operation", "tempo", "meter", "beatGrouping", "sampleRate", "items"],
+      "properties": {
+        "version": {
+          "$comment": "A version that defines offset: 0.3.",
+          "$ref": "#/definitions/Version"
+        },
+        "operation": { "const": "offset" },
+        "tempo": { "$ref": "#/definitions/Tempo" },
+        "meter": { "$ref": "#/definitions/Meter" },
+        "beatGrouping": { "$ref": "#/definitions/BeatGrouping" },
+        "sampleRate": { "$ref": "#/definitions/SampleRate" },
+        "items": {
+          "$comment": "May be empty. Counted as supplied, before the entries. An encoded request cannot hold 10,000 items: the encoded byte cap (request-bytes, 1,048,576 bytes) binds first.",
+          "type": "array",
+          "x-limit": { "name": "points-per-request", "maximum": 10000 },
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["from", "by"],
+            "properties": {
+              "from": { "$ref": "#/definitions/CoordinateInput" },
+              "by": { "$ref": "#/definitions/DurationInput" }
+            }
+          }
+        },
+        "divisions": {
+          "$comment": "Optional, default []. They decide each target's divisions and the unavailableSpans; they add no points.",
+          "$ref": "#/definitions/Divisions"
+        },
+        "frameRounding": { "$ref": "#/definitions/FrameRounding" }
+      }
+    }
+  }
+}

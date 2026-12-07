@@ -1,0 +1,15 @@
+{
+  "name": "offset-bars-seconds-frames-agree",
+  "description": "TA: half a bar, a third of a second and 16,000 frames, in their own units.",
+  "request": {"version":"0.3","operation":"offset","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":4,"fraction":{"numerator":"1","denominator":"2"}},"by":{"amount":{"numerator":"1","denominator":"2"},"unit":"bars"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"1","denominator":"3"},"unit":"seconds"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"16000","denominator":"1"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.3",
+    "points": [
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"132000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"11","denominator":"4"},"frames":["132000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"16000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"3"},"frames":["16000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"16000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"3"},"frames":["16000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

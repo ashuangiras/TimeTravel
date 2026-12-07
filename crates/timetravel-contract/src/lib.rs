@@ -1,11 +1,11 @@
 //! The shared TimeTravel contract, its limits and the one decoder.
 //!
 //! This crate owns the messages (request, result, error) of contract versions
-//! 0.1 and 0.2, the documented limits, the error wording (BR6.1) and the **one**
-//! shared decoder that the command line tool and the browser bridge both use,
-//! so they cannot diverge (C1). It is the only crate that reads or writes JSON
-//! (NFR10.16). It knows nothing of musical arithmetic: the engine depends on
-//! this crate, never the reverse.
+//! 0.1, 0.2 and 0.3, the documented limits, the error wording (BR6.1) and the
+//! **one** shared decoder that the command line tool and the browser bridge both
+//! use, so they cannot diverge (C1). It is the only crate that reads or writes
+//! JSON (NFR10.16). It knows nothing of musical arithmetic: the engine depends
+//! on this crate, never the reverse.
 //!
 //! Errors are values. Nothing here panics on input, and no operation on input
 //! text can overflow or index out of bounds (NFR10.8).
@@ -20,7 +20,9 @@
 //!   [`FramePosition`], [`Fraction`] and [`UnavailableSpan`].
 //! * From 0.2, the other results: [`ResolveResult`] (its entries are grid
 //!   [`Position`]s) and [`ReexpressResult`] with [`ReexpressedPoint`] and
-//!   [`RateEntry`], all three as an [`Answer`].
+//!   [`RateEntry`]; from 0.3 [`LocateResult`] (with [`LocatedTime`] and the
+//!   signed [`SignedFraction`] residual) and [`OffsetResult`], all five as an
+//!   [`Answer`].
 //! * The error: [`ContractError`], whose fields are those of [`ErrorBody`],
 //!   with [`ErrorCode`] and [`Limit`].
 //! * Text: [`Outcome`], [`encode_result`], [`encode_error`],
@@ -29,33 +31,41 @@
 //!   [`decode_answer`] and [`AnswerOutcome`] for the outcome of any operation.
 //!   For requests, [`decode_request`] and [`encode_request`] with the decoded
 //!   grid request [`GridRequest`], [`Tempo`], [`Meter`], [`WholeNumber`] and
-//!   [`ContractVersion`]; and, from 0.2, [`decode_any_request`] with
-//!   [`AnyRequest`], [`Operation`], [`ResolveRequest`], [`ReexpressRequest`]
-//!   and the exact inputs [`CoordinateInput`], [`FractionInput`],
-//!   [`ReexpressPoint`] and [`ExactText`].
+//!   [`ContractVersion`]; from 0.2, [`decode_any_request`] with [`AnyRequest`],
+//!   [`Operation`], [`ResolveRequest`], [`ReexpressRequest`] and the exact
+//!   inputs [`CoordinateInput`], [`FractionInput`], [`ReexpressPoint`] and
+//!   [`ExactText`]; and from 0.3 [`LocateRequest`] with [`TimeInput`], and
+//!   [`OffsetRequest`] with [`OffsetItem`], [`DurationInput`],
+//!   [`DurationUnit`], [`SignedFractionInput`] and [`SignedExactText`].
 //! * Versions and limits: [`CURRENT_VERSION`], [`LATEST_VERSION`],
 //!   [`SUPPORTED_VERSIONS`], [`is_major_minor`] and the constants of [`limits`].
 //!
 //! Frame addresses, frame counts and fraction components in a result are
 //! canonical decimal strings: base 10, no sign, no leading zeros, `"0"` for
-//! zero, never a floating-point value. Read them as exact integers. Bar, span
-//! and division numbers are `u64`. The meaning of every field, error and limit
-//! is the wire contract's: `docs/wire-reference.md` in the repository.
+//! zero, never a floating-point value; the one signed value is the residual of a
+//! `locate` result, a [`SignedFraction`] whose numerator may start with `-`.
+//! Read them as exact integers. Bar, span and division numbers are `u64`. The
+//! meaning of every field, error and limit is the wire contract's:
+//! `docs/wire-reference.md` in the repository.
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1 and 0.2, and a request names one
-//! exact version. Request fields are strict: a field the version does not
-//! define is refused. A 0.1 request is a grid request and is answered exactly
-//! as in 0.1, and `operation` is an unknown field in it. A 0.2 request may name
-//! its operation (`grid`, `resolve` or `reexpress`; `grid` when omitted), and a
-//! 0.2 grid request is a 0.1 request with the new version. An error carries the
-//! request's version once the decoder has identified a supported one, and `0.1`
-//! before that ([`CURRENT_VERSION`]). Result and error documents are open: a
-//! later minor version may add fields, and a caller ignores the ones it does
-//! not know, as [`decode_outcome`] and [`decode_answer`] do. Until contract
-//! version 1.0 a new version may also break compatibility. The crate itself is
-//! at 0.1.0 and unpublished, with no stability promise for its Rust API.
+//! The messages are contract versions 0.1, 0.2 and 0.3, and a request names one
+//! exact version. Request fields are strict: a field the version does not define
+//! is refused. A 0.1 request is a grid request and is answered exactly as in
+//! 0.1, and `operation` is an unknown field in it. A 0.2 request may name its
+//! operation (`grid`, `resolve` or `reexpress`; `grid` when omitted), and a 0.2
+//! grid request is a 0.1 request with the new version. A 0.3 request may also
+//! name `locate` or `offset`, which exist from 0.3 only: a 0.2 request that
+//! names one is refused with the 0.2 error, and a 0.3 `grid`, `resolve` or
+//! `reexpress` request is the 0.2 request with the version `"0.3"`. An error
+//! carries the request's version once the decoder has identified a supported
+//! one, and `0.1` before that ([`CURRENT_VERSION`]). Result and error documents
+//! are open: a later minor version may add fields, and a caller ignores the ones
+//! it does not know, as [`decode_outcome`] and [`decode_answer`] do. Until
+//! contract version 1.0 a new version may also break compatibility. The crate
+//! itself is at 0.1.0 and unpublished, with no stability promise for its Rust
+//! API: adding an operation adds a variant to [`Answer`] and [`AnyRequest`].
 //!
 //! # Internal items
 //!
@@ -119,13 +129,14 @@ pub use error::{ContractError, ErrorBody, ErrorCode, Limit};
 pub use number::WholeNumber;
 pub use recorded::{RecordedExample, RecordedSet, RecordedSetError, RecordedSetErrorKind};
 pub use request::{
-    AnyRequest, CoordinateInput, ExactText, FractionInput, GridRequest, Meter, Operation,
-    ReexpressPoint, ReexpressRequest, ResolveRequest, Tempo,
+    AnyRequest, CoordinateInput, DurationInput, DurationUnit, ExactText, FractionInput,
+    GridRequest, LocateRequest, Meter, OffsetItem, OffsetRequest, Operation, ReexpressPoint,
+    ReexpressRequest, ResolveRequest, SignedExactText, SignedFractionInput, Tempo, TimeInput,
 };
 pub use result::{
     Answer, AnswerOutcome, Bar, BeatSpan, BoundaryPoint, Fraction, FramePosition, GridResult,
-    MusicalCoordinate, Outcome, Position, Range, RateEntry, ReexpressResult, ReexpressedPoint,
-    ResolveResult, UnavailableSpan,
+    LocateResult, LocatedTime, MusicalCoordinate, OffsetResult, Outcome, Position, Range,
+    RateEntry, ReexpressResult, ReexpressedPoint, ResolveResult, SignedFraction, UnavailableSpan,
 };
 pub use version::{
     CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,

@@ -82,9 +82,9 @@ fn refused(text: &str) -> ContractError {
 }
 
 /// The error the contract's constructors give, as an identified 0.2 request
-/// gets it (D2).
+/// gets it (D2). (`ContractVersion::latest()` is 0.3 from contract 0.3.)
 fn at_0_2(error: ContractError) -> ContractError {
-    error.at_version(&ContractVersion::latest())
+    error.at_version(&ContractVersion::parse("0.2").expect("0.2"))
 }
 
 // ---------------------------------------------------------------------------
@@ -856,7 +856,7 @@ fn ops_an_error_carries_the_version_the_decoder_identified_and_otherwise_0_1() {
         "a limit found by EngineApi"
     );
     // Found before it: 0.1, whatever the request named.
-    assert_eq!(refused(&one_bar("0.3", "1")).version, "0.1");
+    assert_eq!(refused(&one_bar("0.4", "1")).version, "0.1");
     assert_eq!(refused(&one_bar("99", "1")).version, "0.1");
     assert_eq!(refused("{not json").version, "0.1");
     assert_eq!(
@@ -1005,7 +1005,7 @@ fn ops_the_typed_entries_refuse_what_the_encoded_ones_refuse() {
             .as_deref(),
         Some("version-format")
     );
-    request.version = "0.3".to_owned();
+    request.version = "0.4".to_owned();
     assert_eq!(
         answer_resolve_typed(&request).expect_err("refused").code,
         ErrorCode::UnsupportedVersion

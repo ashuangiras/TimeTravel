@@ -1,0 +1,13 @@
+{
+  "name": "quantize-with-nearest-frame-and-seconds",
+  "description": "TB, divisions [4], nearest: 1/2 second is 22,050 frames; the tick before it is (1, 2, 0) at 20,671 + 7/8.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"times":[{"seconds":{"numerator":"1","denominator":"2"}}],"divisions":[4],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"15"}},"time":{"frame":"22050","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["22050"],"nearestFrame":"22050","divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"20671","remainder":{"numerator":"7","denominator":"8"}},"elapsedSeconds":{"numerator":"15","denominator":"32"},"frames":["20671","20672"],"nearestFrame":"20672","divisions":[4]},"residual":{"numerator":"11025","denominator":"8"}}
+    ],
+    "unavailableSpans": []
+  }
+}

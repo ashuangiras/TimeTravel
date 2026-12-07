@@ -1,0 +1,174 @@
+{
+  "stage": "code-generation",
+  "version": 1,
+  "upstream_ids": ["D-1", "D-2", "D-3", "D-4", "D-5", "D-6", "C1", "C2", "C3", "C4"],
+  "coverage": [
+    { "id": "D-1", "status": "OK", "target": "crates/timetravel-engine/src/timing.rs" },
+    { "id": "D-2", "status": "OK", "target": "crates/timetravel-engine/src/timing.rs" },
+    { "id": "D-3", "status": "OK", "target": "crates/timetravel-engine/src/timing.rs" },
+    { "id": "D-4", "status": "OK", "target": "crates/timetravel-engine/src/timing.rs" },
+    { "id": "D-5", "status": "OK", "target": "crates/timetravel-contract/src/decode.rs" },
+    { "id": "D-6", "status": "OK", "target": "docs/proposals/contract-0.3.md" },
+    { "id": "C1", "status": "OK", "target": "crates/timetravel-engine/src/exact.rs" },
+    { "id": "C2", "status": "OK", "target": "fixtures/offset/offset-source-beyond-bound-target-fits.json" },
+    { "id": "C3", "status": "OK", "target": "measure/batch-wasm-0-3.mjs" },
+    { "id": "C4", "status": "OK", "target": "fixtures/raw/unsupported-version-0-9.json" }
+  ],
+  "decisions": [
+    {
+      "id": "D-1",
+      "decision": "Quantization is part of locate (divisions and optional frameRounding), not a separate operation",
+      "plan_steps": ["3", "4", "5", "6"],
+      "files": [
+        "crates/timetravel-contract/src/decode.rs",
+        "crates/timetravel-contract/src/result.rs",
+        "crates/timetravel-engine/src/timing.rs",
+        "fixtures/locate/quantize-5-6-ties-and-residuals.json",
+        "fixtures/locate/quantize-with-nearest-frame-and-seconds.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/timing.rs",
+        "crates/timetravel-engine/tests/timing.rs",
+        "crates/timetravel-engine/tests/reference_model.rs"
+      ]
+    },
+    {
+      "id": "D-2",
+      "decision": "A tick is nearest by exact distance; a tie goes to the later tick; residual is input time minus tick time, in frames (a tie is always negative)",
+      "plan_steps": ["5", "6"],
+      "files": [
+        "crates/timetravel-engine/src/timing.rs",
+        "crates/timetravel-engine/src/exact.rs",
+        "fixtures/locate/quantize-tie-across-a-beat.json",
+        "fixtures/locate/quantize-tie-across-a-bar-line.json",
+        "fixtures/locate/quantize-skips-spans-with-no-available-division.json",
+        "fixtures/locate/quantize-no-division-available.json"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/timing.rs",
+        "crates/timetravel-engine/tests/reference_model.rs",
+        "crates/timetravel-cli/tests/agreement.rs"
+      ]
+    },
+    {
+      "id": "D-3",
+      "decision": "Five offset units (frames, seconds, whole-notes, bars, spans), by per item; MIDI ticks and a request-wide by deferred",
+      "plan_steps": ["3", "4", "5", "6"],
+      "files": [
+        "crates/timetravel-contract/src/request.rs",
+        "crates/timetravel-contract/src/decode.rs",
+        "crates/timetravel-engine/src/timing.rs",
+        "crates/timetravel-engine/src/timeline.rs",
+        "fixtures/offset/offset-bars-seconds-frames-agree.json",
+        "fixtures/offset/offset-spans-in-7-8.json",
+        "fixtures/offset/offset-dotted-eighth-over-a-beat.json",
+        "fixtures/raw/offset-unit-not-allowed.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/timing.rs",
+        "crates/timetravel-engine/tests/timing.rs",
+        "crates/timetravel-engine/tests/reference_model.rs"
+      ]
+    },
+    {
+      "id": "D-4",
+      "decision": "Origin and edges: before-origin at items[i].by; a bar above 1,010,000 is bar-number, also when the true nearest tick lies in bar 1,010,001",
+      "plan_steps": ["3", "4", "5", "6"],
+      "files": [
+        "crates/timetravel-contract/src/messages.rs",
+        "crates/timetravel-contract/src/error.rs",
+        "crates/timetravel-engine/src/timing.rs",
+        "fixtures/raw/offset-before-origin.json",
+        "fixtures/raw/offset-bar-beyond-the-limit.json",
+        "fixtures/raw/locate-bar-beyond-the-limit.json",
+        "fixtures/raw/quantize-tick-beyond-the-bar-limit.json",
+        "fixtures/locate/locate-last-representable-bar.json",
+        "fixtures/offset/offset-last-nameable-bar.json",
+        "fixtures/offset/offset-to-and-from-the-origin.json"
+      ],
+      "tests": [
+        "crates/timetravel-contract/tests/error_matrix.rs",
+        "crates/timetravel-engine/tests/timing.rs",
+        "crates/timetravel-cli/tests/agreement.rs"
+      ]
+    },
+    {
+      "id": "D-5",
+      "decision": "Operations are version-gated: locate and offset exist from 0.3 only; 0.1 and 0.2 answers stay byte-identical; version-99-0 is the one existing fixture that changes; every unsupported version lists [0.1, 0.2, 0.3]",
+      "plan_steps": ["1", "3", "4", "8"],
+      "files": [
+        "crates/timetravel-contract/src/version.rs",
+        "crates/timetravel-contract/src/decode.rs",
+        "fixtures/raw/version-99-0.json",
+        "fixtures/raw/operation-locate-in-0-1-request.json",
+        "fixtures/raw/operation-offset-in-0-2-request.json",
+        "fixtures/raw/operation-not-in-0-3.json",
+        "fixtures/raw/grid-0-3-error-carries-0-3.json",
+        "fixtures/compat/outcomes-0-2.tsv",
+        "fixtures/compat/generated-0-2.jsonl"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/compat_0_3.rs",
+        "crates/timetravel-engine/tests/compat_0_2.rs",
+        "crates/timetravel-cli/tests/agreement.rs",
+        "crates/timetravel-cli/tests/matrix.rs"
+      ]
+    },
+    {
+      "id": "D-6",
+      "decision": "No request-wide duration in 0.3 (per-item by only)",
+      "plan_steps": ["3"],
+      "files": ["docs/proposals/contract-0.3.md", "crates/timetravel-contract/src/decode.rs"],
+      "tests": ["crates/timetravel-contract/tests/timing.rs"]
+    },
+    {
+      "id": "C1",
+      "decision": "The 2^127 - 1 bound applies to required reduced outputs only; wide intermediates never refuse; the residual's reduced denominator divides the lcm of the time and tick denominators",
+      "plan_steps": ["5", "6"],
+      "files": [
+        "crates/timetravel-engine/src/exact.rs",
+        "crates/timetravel-engine/src/exact_wide.rs",
+        "fixtures/locate/locate-wide-intermediate-fits.json",
+        "fixtures/raw/locate-output-beyond-bound.json",
+        "fixtures/raw/offset-target-beyond-bound.json"
+      ],
+      "tests": [
+        "crates/timetravel-engine/tests/exact.rs",
+        "crates/timetravel-engine/tests/timing.rs",
+        "crates/timetravel-engine/tests/reference_model.rs"
+      ]
+    },
+    {
+      "id": "C2",
+      "decision": "offset-source-beyond-bound-target-fits holds a span item (-1/(2^127 - 1) spans) and a frame item (-60,000,000,000,000/(2^127 - 1) frames) reaching the same target",
+      "plan_steps": ["2", "5", "7"],
+      "files": ["fixtures/offset/offset-source-beyond-bound-target-fits.json"],
+      "tests": [
+        "crates/timetravel-engine/tests/timing.rs",
+        "crates/timetravel-cli/tests/agreement.rs"
+      ]
+    },
+    {
+      "id": "C3",
+      "decision": "Item cap (10,000) and encoded byte cap (1,048,576 bytes) stay distinct; the valid 6,951-item offset batch replaces the invalid 10,000-item one; the 10,000-item offset output is a theoretical bound only",
+      "plan_steps": ["9", "10"],
+      "files": [
+        "measure/batch-wasm-0-3.mjs",
+        "measure/README.md",
+        "docs/wire-reference.md",
+        "docs/proposals/contract-0.3.md"
+      ],
+      "tests": ["measure/batch-wasm-0-3.mjs (run by hand: 10,000-time locate, 6,951-item offset, one item over the cap)"]
+    },
+    {
+      "id": "C4",
+      "decision": "The 0.9 fixture stays unsupported when 0.4 ships; its supported list and message will still change then",
+      "plan_steps": ["2", "8"],
+      "files": ["fixtures/raw/unsupported-version-0-9.json"],
+      "tests": [
+        "crates/timetravel-engine/tests/compat_0_3.rs",
+        "crates/timetravel-cli/tests/agreement.rs"
+      ]
+    }
+  ]
+}

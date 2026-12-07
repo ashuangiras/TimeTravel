@@ -8,7 +8,9 @@
 //!
 //! This is the only file in the engine that names the big-integer crate. It is
 //! a private child module of `exact` (declared there with a `path` attribute),
-//! and nothing in it is public: no wide value leaves the module. Every
+//! and nothing in it is public: no wide value appears in a public type. `Big`
+//! is held privately by `exact::Num` (contract 0.3), which keeps a value in its
+//! 128-bit form whenever it has one. Every
 //! operation uses the crate's checked methods, so the lint
 //! `arithmetic_side_effects` (which also flags `BigInt` operators) needs no
 //! allow in this file, and the only division (`checked_div`) is by a greatest
@@ -19,6 +21,9 @@
 //! serve `SplitTime`: they keep the intermediate as an unreduced, unnarrowed
 //! ratio, split it into a whole frame and a remainder, and apply the bound to
 //! the reduced parts of the result only.
+
+use std::cmp::Ordering;
+use std::fmt;
 
 use num_bigint::{BigInt, Sign};
 
@@ -74,9 +79,8 @@ fn gcd(left: &BigInt, right: &BigInt) -> Result<BigInt, ExactError> {
 }
 
 /// Reduces `numerator / denominator` to lowest terms with a positive
-/// denominator and converts it back to the 128-bit form, applying the bound to
-/// the reduced parts.
-fn reduce(numerator: BigInt, denominator: BigInt) -> Result<ExactFraction, ExactError> {
+/// denominator, at any size.
+fn lowest_terms(numerator: BigInt, denominator: BigInt) -> Result<(BigInt, BigInt), ExactError> {
     let (numerator, denominator) = match denominator.sign() {
         Sign::NoSign => return Err(ExactError::DivisionByZero),
         Sign::Plus => (numerator, denominator),
@@ -89,11 +93,20 @@ fn reduce(numerator: BigInt, denominator: BigInt) -> Result<ExactFraction, Exact
         }
     };
     if is_zero(&numerator) {
-        return Ok(ExactFraction::zero());
+        return Ok((numerator, big(1)));
     }
     let divisor = gcd(&numerator, &denominator)?;
-    let numerator = present(numerator.checked_div(&divisor))?;
-    let denominator = present(denominator.checked_div(&divisor))?;
+    Ok((
+        present(numerator.checked_div(&divisor))?,
+        present(denominator.checked_div(&divisor))?,
+    ))
+}
+
+/// Reduces `numerator / denominator` to lowest terms with a positive
+/// denominator and converts it back to the 128-bit form, applying the bound to
+/// the reduced parts.
+fn reduce(numerator: BigInt, denominator: BigInt) -> Result<ExactFraction, ExactError> {
+    let (numerator, denominator) = lowest_terms(numerator, denominator)?;
     ExactFraction::from_reduced(
         i128::try_from(&numerator).map_err(|_| ExactError::Overflow)?,
         i128::try_from(&denominator).map_err(|_| ExactError::Overflow)?,
@@ -197,6 +210,139 @@ pub(super) fn scaled(
         present(time_numerator.checked_mul(&big(numerator)))?,
         present(time_denominator.checked_mul(&big(denominator)))?,
     )
+}
+
+/// An exact rational of any size, in lowest terms with a positive denominator:
+/// the unbounded intermediate of the 0.3 operations. `exact::Num` holds one only
+/// when its value has no 128-bit form, so a `Big` is rare and short-lived; the
+/// bound `2^127 - 1` is applied by whoever turns a `Big` into a required output
+/// (`to_small`), never here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Big {
+    numerator: BigInt,
+    denominator: BigInt,
+}
+
+impl fmt::Display for Big {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(formatter, "{}/{}", self.numerator, self.denominator)
+    }
+}
+
+impl Big {
+    pub(super) fn from_fraction(value: ExactFraction) -> Self {
+        Self {
+            numerator: big(value.numerator),
+            denominator: big(value.denominator),
+        }
+    }
+
+    pub(super) fn from_integer(value: i128) -> Self {
+        Self {
+            numerator: big(value),
+            denominator: big(1),
+        }
+    }
+
+    fn from_ratio(numerator: BigInt, denominator: BigInt) -> Result<Self, ExactError> {
+        let (numerator, denominator) = lowest_terms(numerator, denominator)?;
+        Ok(Self {
+            numerator,
+            denominator,
+        })
+    }
+
+    /// `self + other`, exactly.
+    pub(super) fn plus(&self, other: &Self) -> Result<Self, ExactError> {
+        let left = present(self.numerator.checked_mul(&other.denominator))?;
+        let right = present(other.numerator.checked_mul(&self.denominator))?;
+        let denominator = present(self.denominator.checked_mul(&other.denominator))?;
+        Self::from_ratio(present(left.checked_add(&right))?, denominator)
+    }
+
+    /// `self x other`, exactly.
+    pub(super) fn times(&self, other: &Self) -> Result<Self, ExactError> {
+        Self::from_ratio(
+            present(self.numerator.checked_mul(&other.numerator))?,
+            present(self.denominator.checked_mul(&other.denominator))?,
+        )
+    }
+
+    /// `-self`.
+    pub(super) fn negated(&self) -> Result<Self, ExactError> {
+        Ok(Self {
+            numerator: present(self.numerator.checked_mul(&big(-1)))?,
+            denominator: self.denominator.clone(),
+        })
+    }
+
+    /// `1 / self`, or a division by zero.
+    pub(super) fn reciprocal(&self) -> Result<Self, ExactError> {
+        Self::from_ratio(self.denominator.clone(), self.numerator.clone())
+    }
+
+    pub(super) fn is_negative(&self) -> bool {
+        self.numerator.sign() == Sign::Minus
+    }
+
+    /// Exact comparison by cross-multiplying. The products always exist (the
+    /// checked multiplication of two `BigInt`s has no failing case), so the
+    /// `Equal` fallback is unreachable.
+    pub(super) fn compare(&self, other: &Self) -> Ordering {
+        match (
+            self.numerator.checked_mul(&other.denominator),
+            other.numerator.checked_mul(&self.denominator),
+        ) {
+            (Some(left), Some(right)) => left.cmp(&right),
+            _ => Ordering::Equal,
+        }
+    }
+
+    /// The whole number not above the value, as a `Big`.
+    pub(super) fn floor(&self) -> Result<Self, ExactError> {
+        let quotient = present(self.numerator.checked_div(&self.denominator))?;
+        let product = present(quotient.checked_mul(&self.denominator))?;
+        let rest = present(self.numerator.checked_sub(&product))?;
+        // Division truncates toward zero: a negative value with a remainder
+        // needs one more below.
+        let quotient = if self.is_negative() && !is_zero(&rest) {
+            present(quotient.checked_sub(&big(1)))?
+        } else {
+            quotient
+        };
+        Ok(Self {
+            numerator: quotient,
+            denominator: big(1),
+        })
+    }
+
+    /// The 128-bit form, when both reduced parts fit within the bound.
+    pub(super) fn to_small(&self) -> Option<ExactFraction> {
+        let numerator = i128::try_from(&self.numerator).ok()?;
+        let denominator = i128::try_from(&self.denominator).ok()?;
+        ExactFraction::from_reduced(numerator, denominator).ok()
+    }
+
+    /// The whole number of the value, as a `u64`: 0 for a value below 0 and
+    /// `u64::MAX` for one above it.
+    pub(super) fn floor_u64(&self) -> u64 {
+        if self.is_negative() {
+            return 0;
+        }
+        self.floor()
+            .ok()
+            .and_then(|whole| u64::try_from(&whole.numerator).ok())
+            .unwrap_or(u64::MAX)
+    }
+
+    /// The value of a non-negative time as a whole frame and a remainder, each
+    /// judged against the bound; the quotient is never narrowed first.
+    pub(super) fn split_time(&self) -> Result<(i128, ExactFraction), ExactError> {
+        if self.is_negative() {
+            return Err(ExactError::Negative);
+        }
+        split_ratio(self.numerator.clone(), self.denominator.clone())
+    }
 }
 
 #[cfg(test)]

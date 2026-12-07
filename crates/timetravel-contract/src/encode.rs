@@ -108,8 +108,25 @@ pub fn encode_outcome(outcome: &Result<GridResult, ContractError>) -> String {
 }
 
 /// Writes an answer of any operation as one compact JSON document, with `kind`
-/// `grid-result`, `resolve-result` or `reexpress-result`. For [`Answer::Grid`]
-/// it is the text [`encode_result`] writes, byte for byte.
+/// `grid-result`, `resolve-result`, `reexpress-result`, `locate-result` or
+/// `offset-result`. For [`Answer::Grid`] it is the text [`encode_result`] writes,
+/// byte for byte.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::{Answer, LocateResult, encode_answer};
+///
+/// let answer = Answer::Locate(LocateResult {
+///     version: "0.3".to_owned(),
+///     located: Vec::new(),
+///     unavailable_spans: Vec::new(),
+/// });
+/// assert_eq!(
+///     encode_answer(&answer),
+///     r#"{"kind":"locate-result","version":"0.3","located":[],"unavailableSpans":[]}"#
+/// );
+/// ```
 #[must_use]
 pub fn encode_answer(answer: &Answer) -> String {
     serde_json::to_string(answer).unwrap_or_else(|_| FALLBACK.to_owned())

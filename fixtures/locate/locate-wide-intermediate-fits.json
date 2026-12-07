@@ -1,0 +1,13 @@
+{
+  "name": "locate-wide-intermediate-fits",
+  "description": "TX: the time of the 0.2 fixture resolve-wide-intermediate-fits (frame 239,999,760,000,000,000,000 + 60,000,000,000,000/10,000,000,000,000,000,051) located: the intermediates are wide, every reduced output fits.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"0.000001","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"times":[{"frame":"239999760000000000000","remainder":{"numerator":"60000000000000","denominator":"10000000000000000051"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1000000,"span":1,"fraction":{"numerator":"1","denominator":"10000000000000000051"}},"time":{"frame":"239999760000000000000","remainder":{"numerator":"60000000000000","denominator":"10000000000000000051"}},"elapsedSeconds":{"numerator":"2399997600000000012239987820000000","denominator":"10000000000000000051"},"frames":["239999760000000000000","239999760000000000001"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

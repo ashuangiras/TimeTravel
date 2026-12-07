@@ -1,0 +1,7 @@
+{
+  "name": "locate-seconds-denominator-zero",
+  "description": "A locate seconds fraction with denominator 0.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"seconds\":{\"numerator\":\"1\",\"denominator\":\"0\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "times[0].seconds.denominator", "rule": "positive-whole-number",
+                "message": "Times[0] seconds denominator must be a whole number of 1 or more." }
+}

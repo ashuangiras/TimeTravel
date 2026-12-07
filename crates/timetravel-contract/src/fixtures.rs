@@ -2,8 +2,8 @@
 //!
 //! The fixture formats of contract section C4: grid fixtures (`RecordedExample`),
 //! raw-input cases (`RawInputCase`) and, from contract 0.2, operation examples
-//! (`RecordedExample` for `grid`, `resolve` and `reexpress`) and inverse cases
-//! (`InverseCase`).
+//! (`RecordedExample` for `grid`, `resolve` and `reexpress`, and from 0.3 for
+//! `locate` and `offset`) and inverse cases (`InverseCase`).
 //!
 //! U1 records its own fixtures in these formats and U2 reuses them. The shapes
 //! are strict, as the schema says (`additionalProperties: false`). A grid
@@ -17,7 +17,7 @@ use crate::encode::string_literal;
 use crate::error::ContractError;
 use crate::number::WholeNumber;
 use crate::request::{ExactText, Meter, Tempo};
-use crate::result::{AnswerOutcome, Fraction, FramePosition, MusicalCoordinate, Outcome};
+use crate::result::{Answer, AnswerOutcome, Fraction, FramePosition, MusicalCoordinate, Outcome};
 
 /// Why a fixture file could not be read.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -77,8 +77,9 @@ pub struct InversePair {
 
 /// An inverse case (contract 0.2): coordinate and time pairs on one timeline.
 /// `resolve` is checked against them from 0.2 (each coordinate resolves to its
-/// time and seconds), and the operation that locates a time, planned for 0.3,
-/// must reproduce them unchanged in the other direction.
+/// time and seconds), and `locate` from 0.3 reproduces them unchanged in the
+/// other direction (each time, and each amount of elapsed seconds, locates to
+/// its coordinate).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InverseCase {
     /// The stable, unique case name.
@@ -92,6 +93,37 @@ pub struct InverseCase {
 }
 
 impl InverseCase {
+    /// The timeline fields of a request document, written as a request writes
+    /// them (`"tempo":{...},"meter":{...},"beatGrouping":[...],"sampleRate":N`).
+    fn timeline_text(&self) -> String {
+        let timeline = &self.timeline;
+        let dotted = if timeline.tempo.dotted {
+            r#","dotted":true"#
+        } else {
+            ""
+        };
+        let grouping = timeline
+            .beat_grouping
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        format!(
+            concat!(
+                r#""tempo":{{"value":{value},"note":{note}{dotted}}},"#,
+                r#""meter":{{"numerator":{numerator},"denominator":{denominator}}},"#,
+                r#""beatGrouping":[{grouping}],"sampleRate":{rate}"#
+            ),
+            value = string_literal(&timeline.tempo.value),
+            note = string_literal(&timeline.tempo.note),
+            dotted = dotted,
+            numerator = timeline.meter.numerator,
+            denominator = timeline.meter.denominator,
+            grouping = grouping,
+            rate = timeline.sample_rate,
+        )
+    }
+
     /// The 0.2 `resolve` request document (compact JSON, with `"version":"0.2"`
     /// and `"operation":"resolve"`, the four timeline fields, no `divisions` and
     /// no `frameRounding`) whose `points` are the coordinates of the pairs at
@@ -113,33 +145,47 @@ impl InverseCase {
             })
             .collect::<Vec<_>>()
             .join(",");
-        let timeline = &self.timeline;
-        let dotted = if timeline.tempo.dotted {
-            r#","dotted":true"#
-        } else {
-            ""
+        format!(
+            r#"{{"version":"0.2","operation":"resolve",{},"points":[{points}]}}"#,
+            self.timeline_text()
+        )
+    }
+
+    /// The 0.3 `locate` request document (compact JSON, with `"version":"0.3"`
+    /// and `"operation":"locate"`, the four timeline fields, no `divisions` and
+    /// no `frameRounding`) whose `times` are the times of the pairs at
+    /// `pair_indexes`, in that order: each pair's `time` as a frame and its
+    /// remainder, or with `from_seconds` its `elapsedSeconds` as a `seconds`
+    /// time. Locating each must give the pair's coordinate. An index past the
+    /// last pair is ignored.
+    #[must_use]
+    pub fn locate_request_text(&self, pair_indexes: &[usize], from_seconds: bool) -> String {
+        let fraction_text = |fraction: &Fraction| {
+            format!(
+                r#"{{"numerator":{},"denominator":{}}}"#,
+                string_literal(&fraction.numerator),
+                string_literal(&fraction.denominator),
+            )
         };
-        let grouping = timeline
-            .beat_grouping
+        let times = pair_indexes
             .iter()
-            .map(ToString::to_string)
+            .filter_map(|index| self.pairs.get(*index))
+            .map(|pair| {
+                if from_seconds {
+                    format!(r#"{{"seconds":{}}}"#, fraction_text(&pair.elapsed_seconds))
+                } else {
+                    format!(
+                        r#"{{"frame":{},"remainder":{}}}"#,
+                        string_literal(&pair.time.frame),
+                        fraction_text(&pair.time.remainder),
+                    )
+                }
+            })
             .collect::<Vec<_>>()
             .join(",");
         format!(
-            concat!(
-                r#"{{"version":"0.2","operation":"resolve","#,
-                r#""tempo":{{"value":{value},"note":{note}{dotted}}},"#,
-                r#""meter":{{"numerator":{numerator},"denominator":{denominator}}},"#,
-                r#""beatGrouping":[{grouping}],"sampleRate":{rate},"points":[{points}]}}"#
-            ),
-            value = string_literal(&timeline.tempo.value),
-            note = string_literal(&timeline.tempo.note),
-            dotted = dotted,
-            numerator = timeline.meter.numerator,
-            denominator = timeline.meter.denominator,
-            grouping = grouping,
-            rate = timeline.sample_rate,
-            points = points,
+            r#"{{"version":"0.3","operation":"locate",{},"times":[{times}]}}"#,
+            self.timeline_text()
         )
     }
 }
@@ -277,19 +323,34 @@ struct OperationExampleWire {
     expected: AnswerOutcome,
 }
 
-/// Reads an operation example file (contract 0.2).
+/// Reads an operation example file (contract 0.2, and from 0.3 the `locate` and
+/// `offset` examples).
 ///
 /// # Errors
 /// A [`FixtureError`] when the text is not an operation example of the C4
 /// shape: an unknown or missing property, a request that is not a JSON object,
-/// or an expected outcome that is not a result of one of the three operations
-/// or an error.
+/// or an expected outcome that is not a result of one of the five operations
+/// or an error. A `locate` entry that has a `nearestTick` without a `residual`,
+/// or a `residual` without a `nearestTick`, is refused too: the contract writes
+/// them together or not at all.
 pub fn parse_operation_example(text: &str) -> Result<OperationExample, FixtureError> {
     let wire: OperationExampleWire =
         serde_json::from_str(text).map_err(|error| fail(error.to_string()))?;
     let request = wire.request.get();
     if !request.starts_with('{') {
         return Err(fail("an example's request must be a JSON object"));
+    }
+    let unpaired = match &wire.expected {
+        AnswerOutcome::Answer(Answer::Locate(result)) => result
+            .located
+            .iter()
+            .position(|entry| entry.nearest_tick.is_some() != entry.residual.is_some()),
+        _ => None,
+    };
+    if let Some(index) = unpaired {
+        return Err(fail(format!(
+            "located[{index}] must have nearestTick and residual together or neither"
+        )));
     }
     Ok(OperationExample {
         name: wire.name,

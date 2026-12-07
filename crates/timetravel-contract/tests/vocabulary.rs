@@ -194,18 +194,18 @@ fn vocabulary_not_yet_supported_stays_reserved_in_the_vocabulary() {
 }
 
 #[test]
-fn vocabulary_the_supported_versions_are_exactly_0_1_and_0_2() {
-    assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2"]);
+fn vocabulary_the_supported_versions_are_exactly_0_1_0_2_and_0_3() {
+    assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3"]);
     let unsupported = ContractError::unsupported_version("99.0");
     assert_eq!(unsupported.version, "0.1");
     assert_eq!(unsupported.requested_version.as_deref(), Some("99.0"));
     assert_eq!(
         unsupported.supported_versions.as_deref(),
-        Some(&["0.1".to_owned(), "0.2".to_owned()][..])
+        Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..])
     );
     assert_eq!(
         unsupported.message,
-        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2."
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3."
     );
     let malformed = ContractError::version_format("99");
     assert_eq!(malformed.version, "0.1");
@@ -275,6 +275,115 @@ fn vocabulary_the_0_2_rules_and_limits_are_documented_and_constructible() {
 }
 
 #[test]
+fn vocabulary_the_0_3_rule_limits_and_field_paths_are_documented_and_constructible() {
+    // One new rule, `before-origin`, under `invalid-field`; no new limit name.
+    let error = ContractError::before_origin("items[0].by");
+    assert_eq!(error.code, ErrorCode::InvalidField);
+    assert_eq!(error.field.as_deref(), Some("items[0].by"));
+    assert_eq!(error.rule.as_deref(), Some("before-origin"));
+    let text = summary();
+    assert!(
+        text.contains("| | `before-origin` |"),
+        "the rule table lacks before-origin"
+    );
+    // `points-per-request` counts times and items; `bar-number` has three new paths.
+    for needle in [
+        "| `points-per-request` | 10,000 |",
+        "| `bar-number` | 1,010,000 |",
+    ] {
+        let row = text
+            .lines()
+            .find(|line| line.starts_with(needle))
+            .unwrap_or_else(|| panic!("the limits table lacks {needle:?}"));
+        assert!(
+            row.contains("from 0.3"),
+            "the row does not mention 0.3: {row}"
+        );
+    }
+    for (error, field, name) in [
+        (
+            ContractError::entries_per_request("times"),
+            "times",
+            "points-per-request",
+        ),
+        (
+            ContractError::entries_per_request("items"),
+            "items",
+            "points-per-request",
+        ),
+        (
+            ContractError::located_bar_limit("times[0]"),
+            "times[0]",
+            "bar-number",
+        ),
+        (
+            ContractError::tick_bar_limit("times[0]"),
+            "times[0]",
+            "bar-number",
+        ),
+        (
+            ContractError::offset_bar_limit("items[0].by"),
+            "items[0].by",
+            "bar-number",
+        ),
+    ] {
+        assert_eq!(error.code, ErrorCode::LimitExceeded, "{field}");
+        assert_eq!(error.field.as_deref(), Some(field));
+        assert_eq!(
+            error.limit.as_ref().map(|limit| limit.name.as_str()),
+            Some(name)
+        );
+    }
+    // The field paths of the summary's vocabulary list the new entries.
+    let paths = text
+        .split("**`limit.name` values:**")
+        .nth(1)
+        .expect("the field paths paragraph")
+        .split("\n### ")
+        .next()
+        .expect("the paragraph");
+    for path in [
+        "times[0]",
+        "times[0].frame",
+        "times[0].remainder.numerator",
+        "times[0].remainder.denominator",
+        "times[0].seconds",
+        "times[0].seconds.numerator",
+        "times[0].seconds.denominator",
+        "items[0]",
+        "items[0].from.bar",
+        "items[0].from.span",
+        "items[0].from.fraction.numerator",
+        "items[0].by",
+        "items[0].by.amount.numerator",
+        "items[0].by.amount.denominator",
+        "items[0].by.unit",
+    ] {
+        assert!(
+            paths.contains(&format!("`{path}`")),
+            "the paths lack {path}"
+        );
+    }
+    // Every new path produces a label in the contract's words.
+    for (path, message) in [
+        (
+            "times[2].seconds.numerator",
+            "Times[2] seconds numerator must be a whole number of 1 or more.",
+        ),
+        (
+            "items[4].from.span",
+            "Items[4] from span must be a whole number of 1 or more.",
+        ),
+        (
+            "items[4].by.amount.denominator",
+            "Items[4] amount denominator must be a whole number of 1 or more.",
+        ),
+    ] {
+        assert_eq!(ContractError::positive_whole_number(path).message, message);
+    }
+}
+
+#[test]
 fn vocabulary_unexpected_argument_shows_the_invocation_and_names_no_argument() {
     let error = ContractError::unexpected_argument();
     assert_eq!(error.code, ErrorCode::MalformedRequest);
@@ -335,6 +444,7 @@ fn vocabulary_every_documented_rule_can_be_produced_and_no_other_exists() {
     add(ContractError::grouping_sum(4));
     add(ContractError::decimal_text("points[0].fraction.numerator"));
     add(ContractError::item_form("points[0]"));
+    add(ContractError::before_origin("items[0].by"));
     add(ContractError::unrepresentable_value());
     add(ContractError::not_yet_supported());
     add(ContractError::engine_failure());

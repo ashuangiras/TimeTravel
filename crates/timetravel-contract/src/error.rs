@@ -28,8 +28,9 @@ pub enum ErrorCode {
     /// It names the `field` and the `rule`: `required`, `wrong-type`,
     /// `unknown-field`, `whole-number`, `version-format`,
     /// `positive-whole-number`, `tempo-text`, `greater-than-zero`,
-    /// `allowed-value`, `allowed-range` or `grouping-sum`, and from contract
-    /// 0.2 also `decimal-text` and `item-form`.
+    /// `allowed-value`, `allowed-range` or `grouping-sum`, from contract
+    /// 0.2 also `decimal-text` and `item-form`, and from 0.3 also
+    /// `before-origin` (an `offset` target before the start of bar 1).
     InvalidField,
     /// The version is well formed but not supported.
     ///
@@ -46,7 +47,10 @@ pub enum ErrorCode {
     /// request within the documented limits reaches it. From contract 0.2 a
     /// `resolve` or `reexpress` request can, and then `field` names the request
     /// component (`points[0].fraction.denominator`) or the point whose output
-    /// needs the value (`points[1]`).
+    /// needs the value (`points[1]`). From 0.3 a `locate` or `offset` request
+    /// can as well: `field` names the item whose required reduced output needs
+    /// it (`times[0]`, `items[0]`), never a wide intermediate or an offset's
+    /// source coordinate.
     UnrepresentableValue,
     /// The request passed the decoder but is outside the first slice.
     ///
@@ -88,7 +92,9 @@ impl ErrorCode {
 /// `divisions-per-request` and `positions` (all `limit-exceeded`), from
 /// contract 0.2 also `points-per-request`, `bar-number` and
 /// `sample-rates-per-request`, and `exact-integer-magnitude`
-/// (`unrepresentable-value`).
+/// (`unrepresentable-value`). Contract 0.3 adds no limit name:
+/// `points-per-request` counts `times` and `items` too, and `bar-number` bounds
+/// a located bar, a quantized tick's bar and an offset target's bar.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
     /// The public limit name, for example `tempo-whole-digits`.

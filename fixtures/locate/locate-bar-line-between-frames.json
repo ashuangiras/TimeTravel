@@ -1,0 +1,15 @@
+{
+  "name": "locate-bar-line-between-frames",
+  "description": "TB: bar 2 starts at frame 82,687 + 1/2; frames either side and the bar line itself, with nearest.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"times":[{"frame":"82687"},{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},{"frame":"82688"}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"165371","denominator":"165375"}},"time":{"frame":"82687","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"82687","denominator":"44100"},"frames":["82687"],"nearestFrame":"82687","divisions":[]}},
+      {"point":{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"nearestFrame":"82688","divisions":[]}},
+      {"point":{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"4","denominator":"165375"}},"time":{"frame":"82688","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"20672","denominator":"11025"},"frames":["82688"],"nearestFrame":"82688","divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

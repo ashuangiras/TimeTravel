@@ -1,0 +1,7 @@
+{
+  "name": "operation-offset-in-0-2-request",
+  "description": "A 0.2 request naming offset with offset's fields: the operation error comes at step 3b, before any unknown field, with the 0.2 message.",
+  "input": { "text": "{\"version\":\"0.2\",\"operation\":\"offset\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"items\":[{\"from\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"by\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"frames\"}}]}" },
+  "expected": { "kind": "error", "version": "0.2", "code": "invalid-field", "field": "operation", "rule": "allowed-value",
+                "message": "Operation must be one of grid, resolve or reexpress." }
+}

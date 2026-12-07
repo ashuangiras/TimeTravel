@@ -2,9 +2,10 @@
 //!
 //! One call takes one request as text and returns one outcome as text: the
 //! result document on success or the error document on failure, told apart by
-//! `kind`. The request may be of any operation contract 0.1 and 0.2 define
-//! (`grid`, and from 0.2 `resolve` and `reexpress`); the result's `kind` names
-//! it (`grid-result`, `resolve-result`, `reexpress-result`). It measures the
+//! `kind`. The request may be of any operation contract 0.1, 0.2 and 0.3 define
+//! (`grid`, from 0.2 `resolve` and `reexpress`, from 0.3 `locate` and `offset`);
+//! the result's `kind` names it (`grid-result`, `resolve-result`,
+//! `reexpress-result`, `locate-result`, `offset-result`). It measures the
 //! UTF-8 length of the text against the byte cap, then calls the shared decoder
 //! and `EngineApi`. It has no logic of its own.
 //!
@@ -223,7 +224,7 @@ mod tests {
         assert_eq!(error.code, ErrorCode::UnsupportedVersion);
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned(), "0.2".to_owned()][..])
+            Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..])
         );
     }
 

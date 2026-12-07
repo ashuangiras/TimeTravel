@@ -11,7 +11,7 @@
 use crate::error::{ContractError, ErrorBody, ErrorCode, Limit};
 use crate::limits;
 use crate::request::Operation;
-use crate::version::{CURRENT_VERSION, SUPPORTED_VERSIONS};
+use crate::version::{CURRENT_VERSION, ContractVersion, SUPPORTED_VERSIONS};
 
 /// What a field was expected to be, in the words of the `wrong-type` message.
 #[derive(Debug, Clone, Copy)]
@@ -60,20 +60,29 @@ impl ValueKind {
 }
 
 /// The human name of a request path, capitalized, with any index kept
-/// (`beatGrouping[1]` is `Beat grouping[1]`). A path inside a point names the
-/// point first and then the parts, as words: `points[0].fraction.numerator` is
-/// `Points[0] fraction numerator`.
+/// (`beatGrouping[1]` is `Beat grouping[1]`). A path inside an entry of `points`,
+/// `times` or `items` names the entry first and then the parts, as words:
+/// `points[0].fraction.numerator` is `Points[0] fraction numerator`, and
+/// `items[0].by.amount.numerator` is `Items[0] amount numerator` (`by` only
+/// holds the amount and the unit, so it is left out when a part follows it).
 fn display_name(path: &str) -> String {
-    if let Some((index, tail)) = path
-        .strip_prefix("points[")
-        .and_then(|rest| rest.split_once(']'))
-    {
-        let words: Vec<&str> = tail.split('.').filter(|word| !word.is_empty()).collect();
-        let label = format!("Points[{index}]");
+    for (prefix, label) in [("points", "Points"), ("times", "Times"), ("items", "Items")] {
+        let Some((index, tail)) = path
+            .strip_prefix(prefix)
+            .and_then(|rest| rest.strip_prefix('['))
+            .and_then(|rest| rest.split_once(']'))
+        else {
+            continue;
+        };
+        let mut words: Vec<&str> = tail.split('.').filter(|word| !word.is_empty()).collect();
+        if prefix == "items" && words.len() > 1 && words.first() == Some(&"by") {
+            words.remove(0);
+        }
+        let entry = format!("{label}[{index}]");
         return if words.is_empty() {
-            label
+            entry
         } else {
-            format!("{label} {}", words.join(" "))
+            format!("{entry} {}", words.join(" "))
         };
     }
     let (base, index) = match path.find('[') {
@@ -96,11 +105,38 @@ fn display_name(path: &str) -> String {
         "barCount" => "Bar count",
         "divisions" => "Divisions",
         "points" => "Points",
+        "times" => "Times",
+        "items" => "Items",
         "sampleRates" => "Sample rates",
         "frameRounding" => "Frame rounding",
         other => other,
     };
     format!("{name}{index}")
+}
+
+/// The name of the entry a path is in, such as `Items[0]` for
+/// `items[0].by`; the whole path when it is not inside an entry.
+fn entry_label(path: &str) -> String {
+    display_name(path.split_inclusive(']').next().unwrap_or(path))
+}
+
+/// Whether `text` is one or more ASCII digits: an entry index such as `12`.
+fn is_index(text: &str) -> bool {
+    !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
+}
+
+/// The names of `operations` as the allowed-value message lists them:
+/// `grid, resolve or reexpress`.
+fn operation_names(operations: &[Operation]) -> String {
+    let names: Vec<&str> = operations
+        .iter()
+        .map(|operation| operation.as_str())
+        .collect();
+    match names.split_last() {
+        Some((last, rest)) if !rest.is_empty() => format!("{} or {last}", rest.join(", ")),
+        Some((last, _)) => (*last).to_owned(),
+        None => String::new(),
+    }
 }
 
 /// **Internal**: these constructor functions are not part of the consumer API.
@@ -255,10 +291,20 @@ impl ContractError {
         )
     }
 
-    /// A required field is missing; `path` is the field's request path.
+    /// A required field is missing; `path` is the field's request path. A
+    /// missing `by` of an `offset` item (`items[2].by`) has its own wording.
     #[must_use]
     pub fn required(path: &str) -> Self {
-        Self::field_rule(path, "required", format!("The request has no {path}."))
+        let missing_by = path
+            .strip_prefix("items[")
+            .and_then(|rest| rest.strip_suffix("].by"))
+            .filter(|index| is_index(index));
+        match missing_by {
+            Some(index) => {
+                Self::field_rule(path, "required", format!("Items[{index}] is missing by."))
+            }
+            None => Self::field_rule(path, "required", format!("The request has no {path}.")),
+        }
     }
 
     /// A value has the wrong JSON type.
@@ -305,12 +351,31 @@ impl ContractError {
         }
     }
 
-    /// `operation` is text but not `grid`, `resolve` or `reexpress` (step 3b).
-    /// The grid-only entry `decode_request` also returns it for a 0.2 request
-    /// that names another operation.
+    /// `operation` is text but not one of the three operations of a `0.2`
+    /// request (`grid`, `resolve` or `reexpress`), the wording a `0.2` request
+    /// keeps (step 3b). The grid-only entry `decode_request` also returns it
+    /// for a `0.2` request that names another operation. For the set of another
+    /// version, see [`ContractError::operation_allowed_value_in`].
     #[must_use]
     pub fn operation_allowed_value() -> Self {
         Self::allowed_value("operation")
+    }
+
+    /// `operation` is text but not one of the operations the request's version
+    /// defines (step 3b): the message names that version's own set, so a `0.2`
+    /// request keeps "grid, resolve or reexpress" and a `0.3` request gets
+    /// "grid, resolve, reexpress, locate or offset".
+    #[must_use]
+    pub fn operation_allowed_value_in(version: &ContractVersion) -> Self {
+        let operations = version.operations();
+        if operations.is_empty() {
+            return Self::operation_allowed_value();
+        }
+        Self::field_rule(
+            "operation",
+            "allowed-value",
+            format!("Operation must be one of {}.", operation_names(operations)),
+        )
     }
 
     /// An exact integer of a 0.2 request is not canonical decimal text (digits
@@ -328,18 +393,39 @@ impl ContractError {
         )
     }
 
-    /// A `reexpress` point has neither or both of `coordinate` and `frame`, or
-    /// a `remainder` without `frame`; `path` is the point, such as `points[0]`.
+    /// The signed numerator of a 0.3 duration (`items[0].by.amount.numerator`)
+    /// is not canonical signed decimal text: digits with an optional leading
+    /// minus sign, no leading zeros, `0` for zero (`-0` and `+1` are refused).
     #[must_use]
-    pub fn item_form(path: &str) -> Self {
+    pub fn signed_decimal_text(path: &str) -> Self {
         Self::field_rule(
             path,
-            "item-form",
+            "decimal-text",
             format!(
-                "{} must have exactly one of coordinate and frame.",
+                "{} must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3.",
                 display_name(path)
             ),
         )
+    }
+
+    /// A `reexpress` point has neither or both of `coordinate` and `frame`, or
+    /// a `remainder` without `frame`; `path` is the point, such as `points[0]`.
+    /// A `locate` time has neither or both of `frame` and `seconds`, or a
+    /// `remainder` without `frame` (contract 0.3); `path` is `times[0]`.
+    #[must_use]
+    pub fn item_form(path: &str) -> Self {
+        let message = if path.starts_with("times[") {
+            format!(
+                "{} must use one form: a frame with an optional remainder, or seconds.",
+                display_name(path)
+            )
+        } else {
+            format!(
+                "{} must have exactly one of coordinate and frame.",
+                display_name(path)
+            )
+        };
+        Self::field_rule(path, "item-form", message)
     }
 
     /// An integer field is spelled with a decimal point or an exponent.
@@ -456,8 +542,10 @@ impl ContractError {
     }
 
     /// The value at `path` is not one of the allowed words or numbers (BR1.3):
-    /// `tempo.note`, `meter.denominator`, `frameRounding` or, from 0.2,
-    /// `operation`.
+    /// `tempo.note`, `meter.denominator`, `frameRounding`, from 0.2 `operation`
+    /// (judged against the 0.2 set; see
+    /// [`ContractError::operation_allowed_value_in`] for another version's) and
+    /// from 0.3 the unit of a duration (`items[0].by.unit`).
     #[must_use]
     pub fn allowed_value(path: &str) -> Self {
         let allowed = match path {
@@ -465,6 +553,7 @@ impl ContractError {
             "meter.denominator" => "one of 1, 2, 4, 8, 16 or 32",
             "frameRounding" => "nearest",
             "operation" => "one of grid, resolve or reexpress",
+            _ if path.ends_with(".by.unit") => "one of frames, seconds, whole-notes, bars or spans",
             _ => "one of the allowed values",
         };
         Self::field_rule(
@@ -580,6 +669,82 @@ impl ContractError {
         Self::above_limit(path, "bar-number", limits::BAR_NUMBER)
     }
 
+    /// The request lists more than 10,000 entries in `times` (`locate`) or
+    /// `items` (`offset`), counted as supplied (0.3); `field` is `times` or
+    /// `items`. It is the `points-per-request` limit, as for `points`.
+    #[must_use]
+    pub fn entries_per_request(field: &str) -> Self {
+        Self::limit_exceeded(
+            Some(field),
+            "points-per-request",
+            &limits::POINTS_PER_REQUEST.to_string(),
+            &format!(
+                "The request lists more than {} entries.",
+                limits::POINTS_PER_REQUEST
+            ),
+        )
+    }
+
+    /// A located time (`times[0]`) is in a bar above 1,010,000 (0.3).
+    #[must_use]
+    pub fn located_bar_limit(path: &str) -> Self {
+        Self::limit_exceeded(
+            Some(path),
+            "bar-number",
+            &limits::BAR_NUMBER.to_string(),
+            &format!(
+                "{} is in a bar above {}.",
+                display_name(path),
+                limits::BAR_NUMBER
+            ),
+        )
+    }
+
+    /// The nearest tick of a quantized time (`times[0]`) is in a bar above
+    /// 1,010,000 (0.3): the tick chosen is always the true nearest.
+    #[must_use]
+    pub fn tick_bar_limit(path: &str) -> Self {
+        Self::limit_exceeded(
+            Some(path),
+            "bar-number",
+            &limits::BAR_NUMBER.to_string(),
+            &format!(
+                "The nearest tick of {path} is in a bar above {}.",
+                limits::BAR_NUMBER
+            ),
+        )
+    }
+
+    /// The target of an `offset` item lands in a bar above 1,010,000 (0.3);
+    /// `path` is `items[0].by`, the amount that moved it.
+    #[must_use]
+    pub fn offset_bar_limit(path: &str) -> Self {
+        Self::limit_exceeded(
+            Some(path),
+            "bar-number",
+            &limits::BAR_NUMBER.to_string(),
+            &format!(
+                "{} offset lands in a bar above {}.",
+                entry_label(path),
+                limits::BAR_NUMBER
+            ),
+        )
+    }
+
+    /// The target of an `offset` item lies before the start of bar 1, beat 1
+    /// (0.3): never clamped. `path` is `items[0].by`.
+    #[must_use]
+    pub fn before_origin(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "before-origin",
+            format!(
+                "{} offset lands before the start of bar 1.",
+                entry_label(path)
+            ),
+        )
+    }
+
     /// The target sample rate at `path` (`sampleRates[0]` and so on) is above
     /// 1,000,000 Hz (0.2); the limit is `sample-rate`, as for the request's own
     /// rate.
@@ -613,13 +778,19 @@ impl ContractError {
     }
 
     /// The fraction (or remainder) at `path` is not at least 0 and below 1
-    /// (0.2).
+    /// (0.2). The remainder of a `locate` time (`times[0].remainder`, 0.3) has
+    /// its own wording ("below 1").
     #[must_use]
     pub fn fraction_range(path: &str) -> Self {
+        let upper = if path.starts_with("times[") {
+            "below 1"
+        } else {
+            "less than 1"
+        };
         Self::field_rule(
             path,
             "allowed-range",
-            format!("{} must be at least 0 and less than 1.", display_name(path)),
+            format!("{} must be at least 0 and {upper}.", display_name(path)),
         )
     }
 

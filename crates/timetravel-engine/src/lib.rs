@@ -56,6 +56,22 @@
 //! limit is the wire contract's: `docs/wire-reference.md` in the repository,
 //! beside the integration guide `docs/api.md`.
 //!
+//! Contract 0.3 adds two more operations, both from version `"0.3"` only:
+//! `locate` (times to coordinates, with optional quantization to the nearest
+//! tick of the requested divisions and its exact residual) and `offset` (a
+//! coordinate plus a signed duration in frames, seconds, whole notes, bars or
+//! spans). [`api::answer_any_encoded`] answers them too, and
+//! [`api::answer_locate_typed`] and [`api::answer_offset_typed`] answer a
+//! [`api::TypedLocateRequest`] and a [`api::TypedOffsetRequest`] built in Rust;
+//! [`api::answer_locate`] and [`api::answer_offset`] answer a request already
+//! decoded. [`timetravel_contract::Answer`] gains the variants `Locate` and
+//! `Offset`, which breaks an exhaustive `match` on it in a consumer; the grid
+//! entries ([`api::answer_typed`], [`api::answer_encoded`], [`api::answer`])
+//! stay grid-only and unchanged. The operations never round a musical
+//! position: a tick is the nearest by exact distance (the later one on a tie),
+//! a quantization is found without building a pattern, and only a required
+//! reduced output beyond `2^127 - 1` is refused.
+//!
 //! # Example
 //!
 //! ```
@@ -105,12 +121,14 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1 and 0.2 and follow the contract's
-//! versioning rules: a request names one exact version, and a later minor
-//! version may add fields to results and errors, which a caller ignores. A 0.1
-//! request is answered exactly as before; 0.2 adds the `operation` field and
-//! the two operations, and a request with an identified supported version gets
-//! its errors in that version. Until contract version 1.0 a new version may
+//! The messages are contract versions 0.1, 0.2 and 0.3 and follow the
+//! contract's versioning rules: a request names one exact version, and a later
+//! minor version may add fields to results and errors, which a caller ignores. A
+//! 0.1 request is answered exactly as before; 0.2 adds the `operation` field and
+//! the operations `resolve` and `reexpress`, 0.3 adds `locate` and `offset`, and
+//! a request with an identified supported version gets its errors in that
+//! version. A 0.2 request that names `locate` or `offset` keeps its 0.2 error.
+//! Until contract version 1.0 a new version may
 //! also break compatibility. The crates themselves are
 //! at 0.1.0 and unpublished (`publish = false`), and make no stability promise
 //! for the Rust API: names, types and signatures may change from one commit to
@@ -121,8 +139,8 @@
 //!
 //! These are public so that the workspace's own tests, measurements and tools
 //! can reach them. They are not part of the consumer API and may change
-//! without notice: the modules [`exact`], [`input`], [`operations`] and
-//! [`range`]; everything in [`timeline`] and [`generator`] other than
+//! without notice: the modules [`exact`], [`input`], [`operations`], [`range`]
+//! and [`timing`]; everything in [`timeline`] and [`generator`] other than
 //! [`timeline::CountedNote`] and [`generator::FrameRounding`];
 //! [`api::ValidatedRequest`], [`api::answer_with`] and [`api::map_exact_error`];
 //! and the crate feature `force-wide`, a test and measurement switch that no
@@ -131,13 +149,15 @@
 //! # Design
 //!
 //! Exact arithmetic, the timeline, the range resolver, the grid generator and
-//! the 0.2 operations take plain values and know nothing of the wire contract;
-//! `api` is the one place that maps between the contract's vocabulary and the
-//! engine's (ADR-002). A `resolve` or `reexpress` time is kept as a whole frame
-//! and a remainder ([`exact::SplitTime`]), never as one fraction, so a point
-//! whose reduced outputs fit is answered even when one fraction for its time
-//! would not fit (contract 0.2, decision D4). Every operation that can fail
-//! returns an error value; nothing in this crate panics on input, wraps on
+//! the 0.2 and 0.3 operations take plain values and know nothing of the wire
+//! contract; `api` is the one place that maps between the contract's vocabulary
+//! and the engine's (ADR-002). A `resolve` or `reexpress` time is kept as a
+//! whole frame and a remainder ([`exact::SplitTime`]), never as one fraction, so
+//! a point whose reduced outputs fit is answered even when one fraction for its
+//! time would not fit (contract 0.2, decision D4); the intermediates of
+//! `locate`, quantization and `offset` are [`exact::Num`] values that are never
+//! refused for their size (contract 0.3, decision C1). Every operation that can
+//! fail returns an error value; nothing in this crate panics on input, wraps on
 //! overflow or uses floating point (NFR1.1, NFR1.2, NFR10.8).
 //!
 //! [`GridResult`]: timetravel_contract::GridResult
@@ -167,3 +187,4 @@ pub mod input;
 pub mod operations;
 pub mod range;
 pub mod timeline;
+pub mod timing;

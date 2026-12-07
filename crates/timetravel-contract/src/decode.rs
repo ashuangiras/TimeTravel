@@ -20,6 +20,15 @@
 //! An error found after step 3 identifies a supported version carries that
 //! version; an error before that carries `0.1` (D2).
 //!
+//! **Contract 0.3.** The operations a request may name depend on its version
+//! ([`ContractVersion::operations`]): `locate` and `offset` exist from `0.3`
+//! only, so a `0.2` request that names one is refused at step 3b exactly as it
+//! always was, and a `0.1` request still has an unknown field `operation`. The
+//! entries of `times` and `items` are read like the entries of `points`: kept
+//! as supplied, their exact integers as canonical text (a duration's numerator
+//! as canonical signed text), and their counts, ranges, units and bounds are
+//! step 6 value checks.
+//!
 //! **Nesting depth.** Depth is the number of JSON objects and arrays open at
 //! the same time. The root value (the request's top-level object) is depth 1,
 //! each object or array inside another adds 1, and scalars add no level. At
@@ -45,8 +54,9 @@ use crate::limits;
 use crate::messages::{Expected, ValueKind};
 use crate::number::WholeNumber;
 use crate::request::{
-    AnyRequest, CoordinateInput, ExactText, FractionInput, GridRequest, Meter, Operation,
-    ReexpressPoint, ReexpressRequest, ResolveRequest, Tempo,
+    AnyRequest, CoordinateInput, DurationInput, ExactText, FractionInput, GridRequest,
+    LocateRequest, Meter, OffsetItem, OffsetRequest, Operation, ReexpressPoint, ReexpressRequest,
+    ResolveRequest, SignedExactText, SignedFractionInput, Tempo, TimeInput,
 };
 use crate::scan;
 use crate::version::ContractVersion;
@@ -98,11 +108,36 @@ const REEXPRESS_FIELDS: [&str; 9] = [
     "sampleRates",
     "frameRounding",
 ];
+const LOCATE_FIELDS: [&str; 9] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "times",
+    "divisions",
+    "frameRounding",
+];
+const OFFSET_FIELDS: [&str; 9] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "items",
+    "divisions",
+    "frameRounding",
+];
 const TEMPO_FIELDS: [&str; 3] = ["value", "note", "dotted"];
 const METER_FIELDS: [&str; 2] = ["numerator", "denominator"];
 const COORDINATE_FIELDS: [&str; 3] = ["bar", "span", "fraction"];
 const FRACTION_FIELDS: [&str; 2] = ["numerator", "denominator"];
 const REEXPRESS_POINT_FIELDS: [&str; 3] = ["coordinate", "frame", "remainder"];
+const TIME_FIELDS: [&str; 3] = ["frame", "remainder", "seconds"];
+const OFFSET_ITEM_FIELDS: [&str; 2] = ["from", "by"];
+const DURATION_FIELDS: [&str; 2] = ["amount", "unit"];
 
 type Members = [(String, Node)];
 
@@ -310,14 +345,15 @@ fn check_version(root: &Members) -> Result<ContractVersion, ContractError> {
 }
 
 /// Step 3b (from 0.2): the operation. It is optional and defaults to `grid`; a
-/// value that is not text, `null` included, is `wrong-type`, and other text is
-/// `allowed-value`.
-fn read_operation(root: &Members) -> Result<Operation, ContractError> {
+/// value that is not text, `null` included, is `wrong-type`, and other text that
+/// the request's version does not define is `allowed-value`, with that
+/// version's own set in the message.
+fn read_operation(root: &Members, version: &ContractVersion) -> Result<Operation, ContractError> {
     match member(root, "operation") {
         None => Ok(Operation::Grid),
-        Some(Node::Text(name)) => {
-            Operation::from_name(name).ok_or_else(ContractError::operation_allowed_value)
-        }
+        Some(Node::Text(name)) => Operation::from_name(name)
+            .filter(|operation| version.operations().contains(operation))
+            .ok_or_else(|| ContractError::operation_allowed_value_in(version)),
         Some(other) => Err(ContractError::wrong_type(
             "operation",
             Expected::Text,
@@ -379,7 +415,7 @@ fn reject_unknown_in_points(root: &Members, operation: Operation) -> Result<(), 
     for (index, point) in points.iter().enumerate() {
         let path = format!("points[{index}].");
         match operation {
-            Operation::Grid => {}
+            Operation::Grid | Operation::Locate | Operation::Offset => {}
             Operation::Resolve => reject_unknown_in_coordinate(point, &path, operation)?,
             Operation::Reexpress => {
                 let Node::Object(fields) = point else {
@@ -407,10 +443,73 @@ fn reject_unknown_in_points(root: &Members, operation: Operation) -> Result<(), 
     Ok(())
 }
 
+/// A fraction object nested in an entry, named `name` (`remainder`, `seconds`,
+/// `fraction`, `amount`); `prefix` is the entry's path with a dot.
+fn reject_unknown_in_named_fraction(
+    fields: &Members,
+    name: &str,
+    prefix: &str,
+    operation: Operation,
+) -> Result<(), ContractError> {
+    if let Some(Node::Object(fraction)) = member(fields, name) {
+        reject_unknown(
+            fraction,
+            &FRACTION_FIELDS,
+            &format!("{prefix}{name}."),
+            operation,
+        )?;
+    }
+    Ok(())
+}
+
+/// Each entry of `times` (`locate`) that is an object, in order, followed by its
+/// `remainder` or `seconds` (contract 0.3).
+fn reject_unknown_in_times(root: &Members, operation: Operation) -> Result<(), ContractError> {
+    let Some(Node::List(times)) = member(root, "times") else {
+        return Ok(());
+    };
+    for (index, time) in times.iter().enumerate() {
+        let Node::Object(fields) = time else {
+            continue;
+        };
+        let path = format!("times[{index}].");
+        reject_unknown(fields, &TIME_FIELDS, &path, operation)?;
+        reject_unknown_in_named_fraction(fields, "remainder", &path, operation)?;
+        reject_unknown_in_named_fraction(fields, "seconds", &path, operation)?;
+    }
+    Ok(())
+}
+
+/// Each entry of `items` (`offset`) that is an object, in order, followed by its
+/// `from`, the `fraction` of `from`, then `by` and its `amount` (contract 0.3).
+fn reject_unknown_in_items(root: &Members, operation: Operation) -> Result<(), ContractError> {
+    let Some(Node::List(items)) = member(root, "items") else {
+        return Ok(());
+    };
+    for (index, item) in items.iter().enumerate() {
+        let Node::Object(fields) = item else {
+            continue;
+        };
+        let path = format!("items[{index}].");
+        reject_unknown(fields, &OFFSET_ITEM_FIELDS, &path, operation)?;
+        if let Some(from) = member(fields, "from") {
+            reject_unknown_in_coordinate(from, &format!("{path}from."), operation)?;
+        }
+        if let Some(Node::Object(by)) = member(fields, "by") {
+            let by_path = format!("{path}by.");
+            reject_unknown(by, &DURATION_FIELDS, &by_path, operation)?;
+            reject_unknown_in_named_fraction(by, "amount", &by_path, operation)?;
+        }
+    }
+    Ok(())
+}
+
 /// Step 4: a field the version does not define, at any depth. The root is
 /// checked first, in document order, then `tempo` and `meter`; from `0.2` then
-/// each entry of `points`, in order, with its nested objects. In a `0.1`
-/// request the defined fields are the `0.1` ones, so `operation` is unknown.
+/// each entry of `points`, in order, with its nested objects; from `0.3` the
+/// entries of `times` (`locate`) or `items` (`offset`) in the same way. In a
+/// `0.1` request the defined fields are the `0.1` ones, so `operation` is
+/// unknown.
 fn check_unknown_fields(
     root: &Members,
     version: &ContractVersion,
@@ -421,6 +520,8 @@ fn check_unknown_fields(
         (false, Operation::Grid) => &GRID_FIELDS,
         (false, Operation::Resolve) => &RESOLVE_FIELDS,
         (false, Operation::Reexpress) => &REEXPRESS_FIELDS,
+        (false, Operation::Locate) => &LOCATE_FIELDS,
+        (false, Operation::Offset) => &OFFSET_FIELDS,
     };
     reject_unknown(root, allowed, "", operation)?;
     if let Some(Node::Object(tempo)) = member(root, "tempo") {
@@ -429,7 +530,12 @@ fn check_unknown_fields(
     if let Some(Node::Object(meter)) = member(root, "meter") {
         reject_unknown(meter, &METER_FIELDS, "meter.", operation)?;
     }
-    reject_unknown_in_points(root, operation)
+    match operation {
+        Operation::Grid => Ok(()),
+        Operation::Resolve | Operation::Reexpress => reject_unknown_in_points(root, operation),
+        Operation::Locate => reject_unknown_in_times(root, operation),
+        Operation::Offset => reject_unknown_in_items(root, operation),
+    }
 }
 
 fn read_tempo(root: &Members) -> Result<Tempo, ContractError> {
@@ -616,10 +722,7 @@ fn read_resolve(version: ContractVersion, root: &Members) -> Result<ResolveReque
         .enumerate()
         .map(|(index, point)| read_coordinate(point, &format!("points[{index}]")))
         .collect::<Result<Vec<_>, _>>()?;
-    let divisions = match member(root, "divisions") {
-        Some(node) => whole_numbers(node, "divisions")?,
-        None => Vec::new(),
-    };
+    let divisions = read_optional_divisions(root)?;
     let frame_rounding = read_frame_rounding(root)?;
     Ok(ResolveRequest {
         version,
@@ -659,6 +762,142 @@ fn read_reexpress(
     })
 }
 
+/// A signed exact integer of a `0.3` request: canonical decimal text with an
+/// optional leading `-`, kept at any length. Text in another spelling (`-0`,
+/// `+1`, a leading zero) is `decimal-text`; anything that is not text is
+/// `wrong-type`.
+fn signed_exact_text(node: &Node, path: &str) -> Result<SignedExactText, ContractError> {
+    match node {
+        Node::Text(value) => {
+            SignedExactText::parse(value).ok_or_else(|| ContractError::signed_decimal_text(path))
+        }
+        other => Err(ContractError::wrong_type(
+            path,
+            Expected::Text,
+            other.kind(),
+        )),
+    }
+}
+
+/// A signed fraction object: the numerator, then the denominator.
+fn read_signed_fraction(node: &Node, path: &str) -> Result<SignedFractionInput, ContractError> {
+    let fields = object(node, path)?;
+    let numerator_path = format!("{path}.numerator");
+    let denominator_path = format!("{path}.denominator");
+    let numerator = signed_exact_text(
+        required(fields, "numerator", &numerator_path)?,
+        &numerator_path,
+    )?;
+    let denominator = exact_text(
+        required(fields, "denominator", &denominator_path)?,
+        &denominator_path,
+    )?;
+    Ok(SignedFractionInput {
+        numerator,
+        denominator,
+    })
+}
+
+/// A `locate` time: exactly one of `{ frame, remainder? }` and `{ seconds }`,
+/// judged before the parts of the form (`item-form` at the time).
+fn read_time(node: &Node, path: &str) -> Result<TimeInput, ContractError> {
+    let fields = object(node, path)?;
+    match (
+        member(fields, "frame"),
+        member(fields, "remainder"),
+        member(fields, "seconds"),
+    ) {
+        (Some(frame), remainder, None) => {
+            let frame = exact_text(frame, &format!("{path}.frame"))?;
+            let remainder = match remainder {
+                Some(node) => Some(read_fraction(node, &format!("{path}.remainder"))?),
+                None => None,
+            };
+            Ok(TimeInput::Frame { frame, remainder })
+        }
+        (None, None, Some(seconds)) => Ok(TimeInput::Seconds(read_fraction(
+            seconds,
+            &format!("{path}.seconds"),
+        )?)),
+        _ => Err(ContractError::item_form(path)),
+    }
+}
+
+/// The `by` of an `offset` item: the `amount`, then the `unit`, which is kept as
+/// written (whether it is one of the five is a value check).
+fn read_duration(node: &Node, path: &str) -> Result<DurationInput, ContractError> {
+    let fields = object(node, path)?;
+    let amount_path = format!("{path}.amount");
+    let unit_path = format!("{path}.unit");
+    let amount = read_signed_fraction(required(fields, "amount", &amount_path)?, &amount_path)?;
+    let unit = text(required(fields, "unit", &unit_path)?, &unit_path)?;
+    Ok(DurationInput { amount, unit })
+}
+
+/// One `offset` item: `from`, then `by`.
+fn read_offset_item(node: &Node, path: &str) -> Result<OffsetItem, ContractError> {
+    let fields = object(node, path)?;
+    let from_path = format!("{path}.from");
+    let by_path = format!("{path}.by");
+    let from = read_coordinate(required(fields, "from", &from_path)?, &from_path)?;
+    let by = read_duration(required(fields, "by", &by_path)?, &by_path)?;
+    Ok(OffsetItem { from, by })
+}
+
+/// The optional `divisions` of `resolve`, `locate` and `offset`.
+fn read_optional_divisions(root: &Members) -> Result<Vec<WholeNumber>, ContractError> {
+    match member(root, "divisions") {
+        Some(node) => whole_numbers(node, "divisions"),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// Step 5 for `locate`: the timeline, then `times` and each entry, then the
+/// optional `divisions` and `frameRounding`.
+fn read_locate(version: ContractVersion, root: &Members) -> Result<LocateRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let times = list(required(root, "times", "times")?, "times")?
+        .iter()
+        .enumerate()
+        .map(|(index, time)| read_time(time, &format!("times[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let divisions = read_optional_divisions(root)?;
+    let frame_rounding = read_frame_rounding(root)?;
+    Ok(LocateRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        times,
+        divisions,
+        frame_rounding,
+    })
+}
+
+/// Step 5 for `offset`: the timeline, then `items` and each entry, then the
+/// optional `divisions` and `frameRounding`.
+fn read_offset(version: ContractVersion, root: &Members) -> Result<OffsetRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let items = list(required(root, "items", "items")?, "items")?
+        .iter()
+        .enumerate()
+        .map(|(index, item)| read_offset_item(item, &format!("items[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let divisions = read_optional_divisions(root)?;
+    let frame_rounding = read_frame_rounding(root)?;
+    Ok(OffsetRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        items,
+        divisions,
+        frame_rounding,
+    })
+}
+
 /// Steps 1 to 3: the size, the document and the version. It returns the
 /// identified version and the root object's members.
 fn open(input: &[u8]) -> Result<(ContractVersion, Vec<(String, Node)>), ContractError> {
@@ -681,8 +920,8 @@ fn open(input: &[u8]) -> Result<(ContractVersion, Vec<(String, Node)>), Contract
     Ok((version, members))
 }
 
-/// Steps 1 to 5 for a request of any operation; with `grid_only` a `0.2`
-/// request that names another operation is refused at step 3b.
+/// Steps 1 to 5 for a request of any operation; with `grid_only` a request of
+/// version `0.2` or later that names another operation is refused at step 3b.
 fn decode(input: &[u8], grid_only: bool) -> Result<AnyRequest, ContractError> {
     let (version, root) = open(input)?;
     if version.is_0_1() {
@@ -694,15 +933,17 @@ fn decode(input: &[u8], grid_only: bool) -> Result<AnyRequest, ContractError> {
     // From here the version is identified: every error carries it (D2).
     let identified = version.clone();
     let carry = |error: ContractError| error.at_version(&identified);
-    let operation = read_operation(&root).map_err(carry)?;
+    let operation = read_operation(&root, &version).map_err(carry)?;
     if grid_only && operation != Operation::Grid {
-        return Err(carry(ContractError::operation_allowed_value()));
+        return Err(carry(ContractError::operation_allowed_value_in(&version)));
     }
     check_unknown_fields(&root, &version, operation).map_err(carry)?;
     let request = match operation {
         Operation::Grid => read_grid(version, &root).map(AnyRequest::Grid),
         Operation::Resolve => read_resolve(version, &root).map(AnyRequest::Resolve),
         Operation::Reexpress => read_reexpress(version, &root).map(AnyRequest::Reexpress),
+        Operation::Locate => read_locate(version, &root).map(AnyRequest::Locate),
+        Operation::Offset => read_offset(version, &root).map(AnyRequest::Offset),
     };
     request.map_err(carry)
 }
@@ -711,13 +952,17 @@ fn decode(input: &[u8], grid_only: bool) -> Result<AnyRequest, ContractError> {
 /// document.
 ///
 /// A `0.1` request decodes exactly as [`decode_request`] decodes it, and
-/// `operation` is an unknown field in it. A `0.2` request names its operation
-/// in `operation` (`grid` when omitted, step 3b), and then its operation's own
-/// fields are checked, unknown fields first and shapes second.
+/// `operation` is an unknown field in it. A `0.2` or `0.3` request names its
+/// operation in `operation` (`grid` when omitted, step 3b), and then its
+/// operation's own fields are checked, unknown fields first and shapes second.
+/// The operations a request may name depend on its version: `locate` and
+/// `offset` exist from `0.3` only, so a `0.2` request that names one is refused
+/// with the `0.2` `allowed-value` error, whatever else it holds.
 ///
-/// The decoder stops at step 5. It keeps every entry of `points` and
-/// `sampleRates`, and every exact integer as canonical text of any length, so
-/// the counts, the ranges and the `2^127 - 1` bound are for `EngineApi`.
+/// The decoder stops at step 5. It keeps every entry of `points`, `times`,
+/// `items` and `sampleRates`, and every exact integer as canonical text of any
+/// length, so the counts, the ranges, the units and the `2^127 - 1` bound are
+/// for `EngineApi`.
 ///
 /// # Errors
 /// The first problem found, as one [`ContractError`] (BR1.7). It carries the
@@ -733,11 +978,11 @@ pub fn decode_any_request(input: &[u8]) -> Result<AnyRequest, ContractError> {
 /// hand cannot skip it; the command line tool also enforces it while reading,
 /// so it never holds an oversized input.
 ///
-/// A `0.2` grid request (`operation` omitted or `"grid"`) decodes to the same
-/// request type; a `0.2` request that names `resolve` or `reexpress` is refused
-/// with `allowed-value` on `operation`, because this is the grid-only entry
-/// (use [`decode_any_request`] for the others). A `0.1` request is read exactly
-/// as it always was.
+/// A `0.2` or `0.3` grid request (`operation` omitted or `"grid"`) decodes to
+/// the same request type; a request of those versions that names another
+/// operation is refused with `allowed-value` on `operation`, because this is
+/// the grid-only entry (use [`decode_any_request`] for the others). A `0.1`
+/// request is read exactly as it always was.
 ///
 /// # Errors
 /// The first problem found, as one [`ContractError`] (BR1.7): `limit-exceeded`
@@ -748,8 +993,9 @@ pub fn decode_request(input: &[u8]) -> Result<GridRequest, ContractError> {
         AnyRequest::Grid(request) => Ok(request),
         // Unreachable by construction (the grid-only decode refuses the other
         // operations first); an error, never a panic.
-        AnyRequest::Resolve(_) | AnyRequest::Reexpress(_) => {
-            Err(ContractError::operation_allowed_value())
-        }
+        AnyRequest::Resolve(_)
+        | AnyRequest::Reexpress(_)
+        | AnyRequest::Locate(_)
+        | AnyRequest::Offset(_) => Err(ContractError::operation_allowed_value()),
     }
 }

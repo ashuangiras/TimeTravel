@@ -7,7 +7,7 @@ use std::cmp::Ordering;
 
 use num_rational::BigRational;
 use timetravel_engine::exact::{
-    ExactError, ExactFraction, FramePosition, MAX_MAGNITUDE, SplitTime,
+    BarLayout, ExactError, ExactFraction, FramePosition, MAX_MAGNITUDE, Num, SplitTime,
 };
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
@@ -891,4 +891,441 @@ fn exact_property_split_time_matches_an_independent_exact_model() {
     let (kept, refused) = (tally.kept, tally.refused);
     assert!(kept > 8_000, "the model keeps many results ({kept})");
     assert!(refused > 500, "the model refuses many results ({refused})");
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.3: unbounded intermediates, the coordinate of a time and distances
+//
+// `Num` is an exact rational that never refuses an intermediate; only turning a
+// required output into an `ExactFraction` or a `SplitTime` applies the
+// `2^127 - 1` bound, to the reduced parts. `BarLayout` locates a time on a
+// timeline (the inverse of `resolve`) with `Num` throughout. Written before the
+// behaviour: until they exist this file does not compile (the red state).
+// ---------------------------------------------------------------------------
+
+fn num(numerator: i128, denominator: i128) -> Num {
+    Num::from_fraction(frac(numerator, denominator))
+}
+
+fn int(value: i128) -> Num {
+    Num::from_integer(value)
+}
+
+/// `numerator/denominator` as `Num` prints it, from the model's value.
+fn model_text(value: &BigRational) -> String {
+    format!("{}/{}", value.numer(), value.denom())
+}
+
+fn model_of(value: &Num) -> BigRational {
+    value
+        .to_string()
+        .parse()
+        .unwrap_or_else(|error| panic!("{value}: {error:?}"))
+}
+
+fn ok(result: Result<Num, ExactError>) -> Num {
+    result.expect("an exact result")
+}
+
+#[test]
+fn exact_num_is_exact_in_lowest_terms_and_prints_numerator_over_denominator() {
+    assert_eq!(num(6, 8).to_string(), "3/4");
+    assert_eq!(num(-6, 8).to_string(), "-3/4");
+    assert_eq!(int(5).to_string(), "5/1");
+    assert_eq!(int(0).to_string(), "0/1");
+    assert!(int(0).is_zero() && !int(1).is_zero());
+    assert!(num(-1, 3).is_negative() && !num(1, 3).is_negative() && !int(0).is_negative());
+    assert_eq!(num(1, 3).compare(&num(1, 2)), Ordering::Less);
+    assert_eq!(num(2, 4).compare(&num(1, 2)), Ordering::Equal);
+    assert_eq!(num(-1, 2).compare(&num(-1, 3)), Ordering::Less);
+    // 2^127 in magnitude is not an ExactFraction but is a Num.
+    assert_eq!(
+        int(i128::MIN).to_string(),
+        "-170141183460469231731687303715884105728/1"
+    );
+    assert_eq!(int(i128::MIN).to_fraction(), Err(ExactError::Overflow));
+}
+
+#[test]
+fn exact_num_arithmetic_is_exact() {
+    assert_eq!(ok(num(1, 3).plus(&num(1, 6))), num(1, 2));
+    assert_eq!(ok(num(1, 2).minus(&num(3, 4))), num(-1, 4));
+    assert_eq!(ok(num(2, 3).times(&num(3, 4))), num(1, 2));
+    assert_eq!(ok(num(1, 2).divided_by(&num(1, 4))), num(2, 1));
+    assert_eq!(ok(num(-1, 2).divided_by(&num(-1, 4))), num(2, 1));
+    assert_eq!(ok(num(1, 2).divided_by(&num(-1, 4))), num(-2, 1));
+    assert_eq!(
+        num(1, 2).divided_by(&int(0)),
+        Err(ExactError::DivisionByZero),
+        "a zero divisor is an error value"
+    );
+    assert_eq!(ok(num(7, 2).floor()), int(3));
+    assert_eq!(ok(num(-7, 2).floor()), int(-4));
+    assert_eq!(ok(num(8, 2).floor()), int(4));
+    assert_eq!(ok(num(1, 3).distance(&num(1, 2))), num(1, 6));
+    assert_eq!(ok(num(1, 2).distance(&num(1, 3))), num(1, 6));
+    assert_eq!(ok(num(5, 7).distance(&num(5, 7))), int(0));
+}
+
+#[test]
+fn exact_num_keeps_an_intermediate_beyond_the_bound_and_judges_only_the_output() {
+    let max = int(MAX_MAGNITUDE);
+    // 2^127 - 1 squared is far beyond the bound, and is still a value ...
+    let square = ok(max.times(&max));
+    assert_eq!(square.to_fraction(), Err(ExactError::Overflow));
+    // ... that comes back inside the bound when it is divided down again.
+    let back = ok(square.divided_by(&max));
+    assert_eq!(back.to_fraction(), Ok(frac(MAX_MAGNITUDE, 1)));
+    assert_eq!(back, max);
+    // One beyond the bound, by addition, and back.
+    let above = ok(max.plus(&int(1)));
+    assert_eq!(above.to_fraction(), Err(ExactError::Overflow));
+    assert_eq!(
+        ok(above.minus(&int(1))).to_fraction(),
+        Ok(frac(MAX_MAGNITUDE, 1))
+    );
+    // A denominator beyond the bound is refused as an output the same way.
+    let tiny = ok(int(1).divided_by(&ok(max.times(&int(2)))));
+    assert_eq!(tiny.to_fraction(), Err(ExactError::Overflow));
+    assert_eq!(
+        ok(tiny.times(&int(2))).to_fraction(),
+        Ok(frac(1, MAX_MAGNITUDE))
+    );
+    // A sum of two values that each fit, whose single fraction does not.
+    let a = num(MAX_MAGNITUDE - 1, MAX_MAGNITUDE);
+    let sum = ok(a.plus(&a));
+    assert_eq!(sum.to_fraction(), Err(ExactError::Overflow));
+    assert_eq!(
+        ok(sum.minus(&int(1))).to_fraction(),
+        Ok(frac(MAX_MAGNITUDE - 2, MAX_MAGNITUDE))
+    );
+    // The unreduced intermediate collapses: (x + y) - y is x exactly.
+    let x = num(3, 7);
+    let y = num(1, MAX_MAGNITUDE);
+    assert_eq!(ok(ok(x.plus(&y)).minus(&y)), x);
+}
+
+#[test]
+fn exact_num_to_a_split_time_applies_the_bound_to_the_whole_frame_and_the_remainder() {
+    let max = int(MAX_MAGNITUDE);
+    // At the bound: whole frame 2^127 - 1 with a remainder of 1/3.
+    let at_bound = ok(max.plus(&num(1, 3)));
+    let split = at_bound.to_split_time().expect("fits");
+    assert_eq!(split.whole(), MAX_MAGNITUDE);
+    assert_eq!(parts(split.remainder()), (1, 3));
+    // One beyond: the whole frame needs 2^127.
+    let above = ok(at_bound.plus(&int(1)));
+    assert_eq!(above.to_split_time().err(), Some(ExactError::Overflow));
+    // A remainder whose denominator is beyond the bound is refused, even though
+    // the whole frame is small.
+    let thin = ok(int(5).plus(&ok(int(1).divided_by(&ok(max.times(&int(2)))))));
+    assert_eq!(thin.to_split_time().err(), Some(ExactError::Overflow));
+    // But a value whose single fraction is beyond the bound while both parts fit
+    // is a split time: 2^100 + 1/(2^127 - 1).
+    let wide = ok(int(1_i128 << 100).plus(&num(1, MAX_MAGNITUDE)));
+    assert_eq!(wide.to_fraction(), Err(ExactError::Overflow));
+    let split = wide.to_split_time().expect("both parts fit");
+    assert_eq!(split.whole(), 1_i128 << 100);
+    assert_eq!(parts(split.remainder()), (1, MAX_MAGNITUDE));
+    // A time before the origin has no split form.
+    assert_eq!(num(-1, 3).to_split_time().err(), Some(ExactError::Negative));
+    // And a split time becomes a Num again, exactly.
+    let again = Num::from_split_time(&split).expect("a number");
+    assert_eq!(again, wide);
+}
+
+#[test]
+fn exact_num_floor_to_u64_saturates_and_never_wraps() {
+    assert_eq!(num(5, 2).floor_u64(), 2);
+    assert_eq!(int(0).floor_u64(), 0);
+    assert_eq!(num(-3, 2).floor_u64(), 0, "a value below zero is zero");
+    assert_eq!(int(i128::from(u64::MAX)).floor_u64(), u64::MAX);
+    assert_eq!(
+        ok(int(i128::from(u64::MAX)).plus(&int(1))).floor_u64(),
+        u64::MAX
+    );
+    let huge = int(MAX_MAGNITUDE);
+    assert_eq!(ok(huge.times(&huge)).floor_u64(), u64::MAX);
+}
+
+#[test]
+fn exact_property_num_agrees_with_an_independent_exact_model_with_no_bound_on_intermediates() {
+    let mut rng = Xorshift(0x9E37_79B9_7F4A_7C15);
+    let mut wide_seen = 0_u32;
+    for case in 0..4_000_u64 {
+        let (a, b) = wide_pair(&mut rng, case);
+        let (na, nb) = (Num::from_fraction(a), Num::from_fraction(b));
+        let (ra, rb) = (reference(a), reference(b));
+        let label = format!("{a:?} and {b:?}");
+        for (name, got, expected) in [
+            ("plus", na.plus(&nb), &ra + &rb),
+            ("minus", na.minus(&nb), &ra - &rb),
+            ("times", na.times(&nb), &ra * &rb),
+        ] {
+            let got = got.unwrap_or_else(|error| panic!("{name} {label}: {error:?}"));
+            assert_eq!(got.to_string(), model_text(&expected), "{name} {label}");
+            // The output bound applies to the reduced result and nothing else.
+            assert_eq!(
+                got.to_fraction().ok().map(parts),
+                fits(&expected),
+                "{name} {label}"
+            );
+            wide_seen += u32::from(fits(&expected).is_none());
+        }
+        if !b.is_zero() {
+            let got = na.divided_by(&nb).expect("a quotient");
+            let expected = &ra / &rb;
+            assert_eq!(got.to_string(), model_text(&expected), "divided_by {label}");
+        }
+        let distance = na.distance(&nb).expect("a distance");
+        let expected = if ra >= rb { &ra - &rb } else { &rb - &ra };
+        assert_eq!(
+            distance.to_string(),
+            model_text(&expected),
+            "distance {label}"
+        );
+        assert_eq!(na.compare(&nb), ra.cmp(&rb), "compare {label}");
+        // The model reads a Num back exactly.
+        assert_eq!(model_of(&na), ra);
+    }
+    assert!(
+        wide_seen > 1_000,
+        "only {wide_seen} results were beyond the bound"
+    );
+}
+
+// --- the coordinate of a time ---------------------------------------------------------
+
+/// TA: 4/4 at 120 BPM and 48 kHz, four spans of 24,000 frames.
+fn layout_ta() -> BarLayout {
+    BarLayout::new(frac(96_000, 1), &[frac(24_000, 1); 4]).expect("a layout")
+}
+
+/// TE: 7/8 grouped 2+2+3 at 128 BPM and 44.1 kHz, a bar of 72,351.5625 frames.
+fn layout_te() -> BarLayout {
+    BarLayout::new(
+        frac(1_157_625, 16),
+        &[frac(165_375, 8), frac(165_375, 8), frac(496_125, 16)],
+    )
+    .expect("a layout")
+}
+
+/// TX: 0.000001 BPM at 1 MHz, four spans of 6 x 10^13 frames.
+fn layout_tx() -> BarLayout {
+    BarLayout::new(
+        frac(240_000_000_000_000, 1),
+        &[frac(60_000_000_000_000, 1); 4],
+    )
+    .expect("a layout")
+}
+
+#[test]
+fn exact_layout_locates_the_inverse_of_resolve_on_a_whole_frame_timeline() {
+    let layout = layout_ta();
+    // Frame 48,000 is the start of span 3, which is also the end of span 2: the
+    // later span, with fraction 0. The bar line belongs to the later bar.
+    let at = |frame: i128| layout.locate(&int(frame)).expect("located");
+    let located = at(48_000);
+    assert_eq!((located.bar(), located.span()), (1, 2));
+    assert_eq!(located.fraction(), &int(0));
+    let located = at(96_000);
+    assert_eq!((located.bar(), located.span()), (2, 0));
+    assert_eq!(located.fraction(), &int(0));
+    let located = at(95_999);
+    assert_eq!((located.bar(), located.span()), (1, 3));
+    assert_eq!(located.fraction(), &num(23_999, 24_000));
+    // 1/7 of a beat: 24,000/7 frames.
+    let located = layout.locate(&num(24_000, 7)).expect("located");
+    assert_eq!((located.bar(), located.span()), (1, 0));
+    assert_eq!(located.fraction(), &num(1, 7));
+    // A time before the origin has no coordinate.
+    assert_eq!(layout.locate(&num(-1, 3)).err(), Some(ExactError::Negative));
+}
+
+#[test]
+fn exact_layout_resolve_and_locate_are_inverse_where_the_bar_line_is_between_frames() {
+    let layout = layout_te();
+    // The bar line of bar 2 is at frame 72,351.5625 = 1,157,625/16.
+    let located = layout.locate(&num(1_157_625, 16)).expect("located");
+    assert_eq!((located.bar(), located.span()), (2, 0));
+    assert_eq!(located.fraction(), &int(0));
+    let before = ok(num(1_157_625, 16).minus(&num(1, 16)));
+    let located = layout.locate(&before).expect("located");
+    assert_eq!((located.bar(), located.span()), (1, 2));
+    // Every coordinate round-trips through its time, in many bars.
+    for bar in [1_u64, 2, 3, 1_000, 1_010_000] {
+        for span in 0..3_usize {
+            for fraction in [num(0, 1), num(1, 7), num(2, 3), num(496_124, 496_125)] {
+                let time = layout.time_of(bar, span, &fraction).expect("a time");
+                let located = layout.locate(&time).expect("located");
+                assert_eq!(
+                    (located.bar(), located.span(), located.fraction().clone()),
+                    (bar, span, fraction.clone()),
+                    "bar {bar} span {span} fraction {fraction}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_layout_the_bar_number_saturates_and_its_remainder_is_still_exact() {
+    // One bar of 1/32 of a frame: 2^127 - 1 frames is 32 x (2^127 - 1) bars,
+    // beyond 64 bits. The bar saturates; nothing wraps or panics.
+    let layout = BarLayout::new(frac(1, 32), &[frac(1, 32)]).expect("a layout");
+    let located = layout.locate(&int(MAX_MAGNITUDE)).expect("located");
+    assert_eq!(located.bar(), u64::MAX);
+    assert_eq!(located.span(), 0);
+    assert_eq!(located.fraction(), &int(0));
+    // The last bar a u64 can hold, and the first one beyond it.
+    let at = |bars: u128| {
+        let time = ok(num(1, 32).times(&int(i128::try_from(bars).expect("fits"))));
+        layout.locate(&time).expect("located").bar()
+    };
+    assert_eq!(at(0), 1);
+    assert_eq!(at(1_010_000), 1_010_001);
+    assert_eq!(at(u128::from(u64::MAX) - 1), u64::MAX);
+    assert_eq!(at(u128::from(u64::MAX)), u64::MAX);
+}
+
+#[test]
+fn exact_layout_a_wide_intermediate_is_located_and_only_the_output_is_judged() {
+    let layout = layout_tx();
+    // Bar 1,000,000 of TX starts at frame 239,999,760,000,000,000,000. A time
+    // 6 x 10^13/(10^19 + 51) frames later is span 1, fraction 1/(10^19 + 51):
+    // the time as one fraction has a 39-digit numerator, beyond 2^127 - 1.
+    let q = 10_000_000_000_000_000_051_i128;
+    let start = int(239_999_760_000_000_000_000);
+    let time = ok(start.plus(&num(60_000_000_000_000, q)));
+    assert_eq!(time.to_fraction(), Err(ExactError::Overflow));
+    let located = layout.locate(&time).expect("located");
+    assert_eq!((located.bar(), located.span()), (1_000_000, 0));
+    assert_eq!(located.fraction().to_fraction(), Ok(frac(1, q)));
+    // With 1/D of a frame instead, the fraction of the span is 1/(6 x 10^13 x D):
+    // located exactly, a value, but not an output that fits.
+    let time = ok(start.plus(&num(1, MAX_MAGNITUDE)));
+    let located = layout.locate(&time).expect("located");
+    assert_eq!((located.bar(), located.span()), (1_000_000, 0));
+    assert_eq!(located.fraction().to_fraction(), Err(ExactError::Overflow));
+    assert_eq!(
+        ok(located.fraction().times(&int(60_000_000_000_000))).to_fraction(),
+        Ok(frac(1, MAX_MAGNITUDE))
+    );
+    // time_of goes the other way with the same exactness.
+    let back = layout
+        .time_of(1_000_000, 0, located.fraction())
+        .expect("a time");
+    assert_eq!(back, time);
+}
+
+#[test]
+fn exact_layout_counts_spans_and_locates_a_span_count() {
+    let layout = layout_te(); // three spans in a bar
+    // (bar 3, span 2 of 0..3, fraction 1/2) is span count 2 x 3 + 1 + 1/2.
+    let count = layout
+        .span_count_of(3, 1, &num(1, 2))
+        .expect("a span count");
+    assert_eq!(count, num(15, 2));
+    let located = layout.locate_span_count(&count).expect("located");
+    assert_eq!((located.bar(), located.span()), (3, 1));
+    assert_eq!(located.fraction(), &num(1, 2));
+    // Exactly on a bar boundary: the later bar, span 0, fraction 0.
+    let located = layout.locate_span_count(&int(9)).expect("located");
+    assert_eq!((located.bar(), located.span()), (4, 0));
+    assert_eq!(located.fraction(), &int(0));
+    // Before the first span there is nothing.
+    assert_eq!(
+        layout.locate_span_count(&num(-1, 3)).err(),
+        Some(ExactError::Negative)
+    );
+    // A span count beyond any bar saturates the bar and keeps the rest exact.
+    let huge = ok(int(MAX_MAGNITUDE).times(&int(MAX_MAGNITUDE)));
+    let located = layout.locate_span_count(&huge).expect("located");
+    assert_eq!(located.bar(), u64::MAX);
+}
+
+#[test]
+fn exact_layout_an_empty_or_inconsistent_layout_is_an_error_value_not_a_panic() {
+    assert!(BarLayout::new(frac(96_000, 1), &[]).is_err());
+    assert!(BarLayout::new(frac(0, 1), &[frac(24_000, 1)]).is_err());
+    // A coordinate that names no span is reported, never indexed.
+    let layout = layout_ta();
+    assert!(layout.time_of(1, 4, &int(0)).is_err());
+    assert!(layout.time_of(0, 0, &int(0)).is_err());
+}
+
+#[test]
+fn exact_property_layout_locate_agrees_with_an_independent_model_on_wide_values() {
+    let mut rng = Xorshift(0x0DDB_1A5E_5BAD_5EED);
+    let layouts = [layout_ta(), layout_te(), layout_tx()];
+    // The same timelines as plain rationals for the model.
+    let bars = [
+        BigRational::new(96_000.into(), 1.into()),
+        BigRational::new(1_157_625.into(), 16.into()),
+        BigRational::new(240_000_000_000_000_i128.into(), 1.into()),
+    ];
+    let lengths: [Vec<BigRational>; 3] = [
+        vec![BigRational::new(24_000.into(), 1.into()); 4],
+        vec![
+            BigRational::new(165_375.into(), 8.into()),
+            BigRational::new(165_375.into(), 8.into()),
+            BigRational::new(496_125.into(), 16.into()),
+        ],
+        vec![BigRational::new(60_000_000_000_000_i128.into(), 1.into()); 4],
+    ];
+    for case in 0..3_000_u64 {
+        let which = usize::try_from(case % 3).expect("small");
+        let time = {
+            // A non-negative value that is often wide: a whole part and a
+            // remainder with a large denominator.
+            let whole = i128::from(rng.next() >> 2);
+            let denominator = (rng.wide().abs() | 1).max(2);
+            let numerator = rng.wide().abs() % denominator;
+            ok(int(whole).plus(&num(numerator, denominator)))
+        };
+        let located = layouts[which].locate(&time).expect("located");
+        // The model: bar = floor(t / B) + 1; the offset; the span; the fraction.
+        let t = model_of(&time);
+        let bar_count = (&t / &bars[which]).floor();
+        let offset = &t - &bar_count * &bars[which];
+        let mut start = BigRational::new(0.into(), 1.into());
+        let mut expected = None;
+        for (index, length) in lengths[which].iter().enumerate() {
+            if offset < &start + length {
+                expected = Some((index, (&offset - &start) / length));
+                break;
+            }
+            start += length;
+        }
+        let (index, fraction) = expected.expect("a span holds the offset");
+        assert_eq!(located.span(), index, "case {case}");
+        assert_eq!(model_of(located.fraction()), fraction, "case {case}");
+        assert_eq!(
+            bar_count.to_integer().to_string(),
+            (u128::from(located.bar()) - 1).to_string(),
+            "case {case}"
+        );
+        // And the way back.
+        let back = layouts[which]
+            .time_of(located.bar(), located.span(), located.fraction())
+            .expect("a time");
+        assert_eq!(back, time, "case {case}");
+    }
+}
+
+#[test]
+fn exact_distance_between_two_wide_times_is_exact_and_symmetric() {
+    // Two times whose single fractions are beyond the bound: their distance is
+    // an exact small value, and it is the same from either side.
+    let q = 10_000_000_000_000_000_051_i128;
+    let start = int(239_999_760_000_000_000_000);
+    let a = ok(start.plus(&num(60_000_000_000_000, q)));
+    let b = ok(start.plus(&num(1, q)));
+    let expected = num(59_999_999_999_999, q);
+    assert_eq!(ok(a.distance(&b)), expected);
+    assert_eq!(ok(b.distance(&a)), expected);
+    assert_eq!(a.compare(&b), Ordering::Greater);
+    assert_eq!(ok(a.distance(&a)), int(0));
+    // A residual in frames: time minus tick, signed.
+    assert_eq!(ok(b.minus(&a)), ok(int(0).minus(&expected)));
 }

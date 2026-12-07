@@ -1,0 +1,15 @@
+{
+  "name": "locate-seconds-and-frames-agree",
+  "description": "TA: 1/10 second and frame 4,800 are the same time; a time between frames keeps its exact remainder.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"seconds":{"numerator":"1","denominator":"10"}},{"frame":"4800"},{"seconds":{"numerator":"1","denominator":"7"}}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"nearestFrame":"4800","divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"nearestFrame":"4800","divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"7"}},"time":{"frame":"6857","remainder":{"numerator":"1","denominator":"7"}},"elapsedSeconds":{"numerator":"1","denominator":"7"},"frames":["6857","6858"],"nearestFrame":"6857","divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

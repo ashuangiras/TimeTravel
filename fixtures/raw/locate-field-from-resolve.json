@@ -1,0 +1,7 @@
+{
+  "name": "locate-field-from-resolve",
+  "description": "A locate request carrying resolve's points.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "points", "rule": "unknown-field",
+                "message": "The request has a field the locate operation does not define: points." }
+}

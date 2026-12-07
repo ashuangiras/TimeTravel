@@ -1,0 +1,7 @@
+{
+  "name": "operation-locate-in-0-1-request",
+  "description": "A 0.1 request naming locate: operation is an unknown field in 0.1, with the 0.1 message, whatever the rest of the request holds.",
+  "input": { "text": "{\"version\":\"0.1\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"0\"}]}" },
+  "expected": { "kind": "error", "version": "0.1", "code": "invalid-field", "field": "operation", "rule": "unknown-field",
+                "message": "The request has a field this version does not define: operation." }
+}

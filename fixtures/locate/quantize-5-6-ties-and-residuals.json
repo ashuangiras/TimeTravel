@@ -1,0 +1,17 @@
+{
+  "name": "quantize-5-6-ties-and-residuals",
+  "description": "TA, divisions [5, 6]: the 1/6 and 1/5 ticks are 4,000 and 4,800; their midpoint 4,400 is a tie that goes to the later tick; the residual is the time minus the tick.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"0"},{"frame":"4800"},{"frame":"4400"},{"frame":"4399"},{"frame":"4401"}],"divisions":[5,6]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[5,6]},"nearestTick":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[5,6]},"residual":{"numerator":"0","denominator":"1"}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"divisions":[5]},"nearestTick":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"divisions":[5]},"residual":{"numerator":"0","denominator":"1"}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"11","denominator":"60"}},"time":{"frame":"4400","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"11","denominator":"120"},"frames":["4400"],"divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"divisions":[5]},"residual":{"numerator":"-400","denominator":"1"}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"4399","denominator":"24000"}},"time":{"frame":"4399","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"4399","denominator":"48000"},"frames":["4399"],"divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"6"}},"time":{"frame":"4000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"12"},"frames":["4000"],"divisions":[6]},"residual":{"numerator":"399","denominator":"1"}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1467","denominator":"8000"}},"time":{"frame":"4401","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1467","denominator":"16000"},"frames":["4401"],"divisions":[]},"nearestTick":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"divisions":[5]},"residual":{"numerator":"-399","denominator":"1"}}
+    ],
+    "unavailableSpans": []
+  }
+}

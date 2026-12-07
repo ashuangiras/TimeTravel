@@ -1,20 +1,22 @@
-//! The shared inverse fixtures (`fixtures/inverse/`), resolve side (decision
-//! D13): every coordinate of every pair resolves exactly to the pair's time and
-//! elapsed seconds, as a request of its own and as a batch, and where the grid
-//! reaches the coordinate the grid's own position is the same. The operation
-//! that locates a time, planned for 0.3, must reproduce the same pairs the
-//! other way; the engine ships none, and the reference model checks both
-//! directions when it writes the files (`reference_model.rs`).
+//! The shared inverse fixtures (`fixtures/inverse/`), in both directions
+//! (decision D13). Resolve side (0.2): every coordinate of every pair resolves
+//! exactly to the pair's time and elapsed seconds, as a request of its own and
+//! as a batch, and where the grid reaches the coordinate the grid's own position
+//! is the same. Locate side (0.3): every pair's `time` (frame and remainder) and
+//! its `elapsedSeconds` (as seconds) locate to the pair's coordinate, as a
+//! request of its own and as a batch, and resolving that coordinate gives the
+//! time back. The reference model checks both directions when it writes the
+//! files (`reference_model.rs`).
 //!
-//! Written before the behaviour: until the dispatcher answers `resolve` this
-//! file does not compile or fails, which is the red state.
+//! The locate tests were written before the behaviour: until the dispatcher
+//! answers `locate`, they fail, which is the red state.
 
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::Path;
 
 use timetravel_contract::fixtures::{InverseCase, InversePair, parse_inverse_case};
-use timetravel_contract::{Answer, ContractError, ResolveResult, limits};
+use timetravel_contract::{Answer, ContractError, LocateResult, ResolveResult, limits};
 use timetravel_engine::api::{answer_any_encoded, answer_encoded};
 
 fn cases() -> Vec<InverseCase> {
@@ -193,4 +195,132 @@ fn inverse_a_coordinate_the_grid_reaches_gives_the_grids_own_position() {
         }
     }
     assert!(compared >= 8, "the grid reached only {compared} pairs");
+}
+
+// ---------------------------------------------------------------------------
+// The locate direction (contract 0.3)
+// ---------------------------------------------------------------------------
+
+fn locate(request: &str) -> Result<LocateResult, ContractError> {
+    match answer_any_encoded(request.as_bytes())? {
+        Answer::Locate(result) => Ok(result),
+        other => panic!("a locate result was expected, got {other:?}"),
+    }
+}
+
+#[test]
+fn inverse_every_pair_locates_to_its_coordinate_from_its_time_and_from_its_seconds() {
+    let mut used = 0;
+    for case in cases() {
+        for (index, pair) in case.pairs.iter().enumerate() {
+            for from_seconds in [false, true] {
+                let request = case.locate_request_text(&[index], from_seconds);
+                let label = format!("{} pair {index} (seconds: {from_seconds})", case.name);
+                let result = locate(&request).unwrap_or_else(|error| panic!("{label}: {error:?}"));
+                let [entry] = result.located.as_slice() else {
+                    panic!("{label}: one entry for one time");
+                };
+                // The coordinate, the time and the elapsed seconds all come back
+                // exactly: for a time given as seconds the time is those seconds
+                // times the sample rate.
+                assert_eq!(entry.point.coordinate, pair.coordinate, "{label}");
+                assert_eq!(entry.point.time, pair.time, "{label}");
+                assert_eq!(entry.point.elapsed_seconds, pair.elapsed_seconds, "{label}");
+                assert!(entry.nearest_tick.is_none() && entry.residual.is_none());
+                assert!(result.unavailable_spans.is_empty());
+                used += 1;
+            }
+        }
+    }
+    assert_eq!(
+        used, 40,
+        "20 pairs, each from its time and from its seconds"
+    );
+}
+
+#[test]
+fn inverse_the_last_pair_is_bar_1010000_and_it_locates_without_error() {
+    let case = cases()
+        .into_iter()
+        .find(|case| case.name == "inverse-7-8-fractional-boundaries")
+        .expect("the third file");
+    let last = case.pairs.len() - 1;
+    let pair = &case.pairs[last];
+    assert_eq!(pair.coordinate.bar, limits::BAR_NUMBER);
+    assert_eq!(pair.time.frame, "73075005773");
+    assert_eq!(pair.time.remainder.numerator, "7");
+    assert_eq!(pair.time.remainder.denominator, "16");
+    for from_seconds in [false, true] {
+        let result = locate(&case.locate_request_text(&[last], from_seconds)).expect("located");
+        assert_eq!(result.located[0].point.coordinate, pair.coordinate);
+    }
+}
+
+#[test]
+fn inverse_each_file_locates_as_one_batch_in_the_pairs_order_and_resolves_back() {
+    let mut round_trips = 0;
+    for case in cases() {
+        let all: Vec<usize> = (0..case.pairs.len()).collect();
+        let reversed: Vec<usize> = all.iter().rev().copied().collect();
+        for (indexes, label) in [(&all, "in order"), (&reversed, "reversed")] {
+            for from_seconds in [false, true] {
+                let result = locate(&case.locate_request_text(indexes, from_seconds))
+                    .unwrap_or_else(|error| panic!("{} {label}: {error:?}", case.name));
+                assert_eq!(result.located.len(), case.pairs.len(), "{}", case.name);
+                for (entry, index) in result.located.iter().zip(indexes) {
+                    assert_eq!(
+                        entry.point.coordinate, case.pairs[*index].coordinate,
+                        "{} {label}",
+                        case.name
+                    );
+                }
+            }
+        }
+        // And back: resolving the located coordinates gives each pair's time.
+        let located = locate(&case.locate_request_text(&all, false)).expect("a batch");
+        let coordinates: Vec<String> = located
+            .located
+            .iter()
+            .map(|entry| {
+                let c = &entry.point.coordinate;
+                format!(
+                    r#"{{"bar":{},"span":{},"fraction":{{"numerator":"{}","denominator":"{}"}}}}"#,
+                    c.bar, c.span, c.fraction.numerator, c.fraction.denominator
+                )
+            })
+            .collect();
+        let resolve_text = case.resolve_request_text(&[]).replace(
+            r#""points":[]"#,
+            &format!(r#""points":[{}]"#, coordinates.join(",")),
+        );
+        let resolved = resolve(&resolve_text).expect("resolved");
+        for (point, pair) in resolved.points.iter().zip(&case.pairs) {
+            assert_eq!(point.time, pair.time, "{}", case.name);
+            assert_eq!(point.elapsed_seconds, pair.elapsed_seconds, "{}", case.name);
+            round_trips += 1;
+        }
+    }
+    assert_eq!(round_trips, 20);
+}
+
+#[test]
+fn inverse_the_boundary_pairs_belong_to_the_later_span_and_the_later_bar() {
+    // Every pair whose fraction is 0 sits on a span boundary or a bar line, and
+    // locating it must give the later one, which is the pair's own coordinate.
+    let mut boundaries = 0;
+    for case in cases() {
+        for (index, pair) in case.pairs.iter().enumerate() {
+            if pair.coordinate.fraction.numerator != "0" {
+                continue;
+            }
+            let result = locate(&case.locate_request_text(&[index], false)).expect("located");
+            assert_eq!(
+                result.located[0].point.coordinate, pair.coordinate,
+                "{} pair {index}",
+                case.name
+            );
+            boundaries += 1;
+        }
+    }
+    assert!(boundaries >= 8, "only {boundaries} boundary pairs");
 }

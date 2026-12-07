@@ -15,10 +15,13 @@
 //!
 //! [`SplitTime`] holds a time as a whole frame and a remainder for the 0.2
 //! operations, so that a time whose single reduced fraction is beyond the bound
-//! is still answered when every reduced part of the answer fits.
+//! is still answered when every reduced part of the answer fits. [`Num`] is the
+//! unbounded intermediate of the 0.3 operations, [`BarLayout`] finds the
+//! coordinate of a time with it, and only a required output is judged against
+//! the bound.
 
 use std::cmp::Ordering;
-
+use std::fmt;
 // The wide path lives in one private file, `exact_wide.rs`, declared as a child
 // of this module so it can reach the private parts of `ExactFraction`; it is the
 // only file that names the big-integer crate.
@@ -659,4 +662,447 @@ fn carry_out(sum: ExactFraction) -> Result<(bool, ExactFraction), ExactError> {
         .checked_sub(sum.denominator)
         .ok_or(ExactError::Overflow)?;
     Ok((true, ExactFraction::from_reduced(rest, sum.denominator)?))
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.3: unbounded intermediates, the coordinate of a time, distances
+// ---------------------------------------------------------------------------
+
+/// An exact rational with **no bound** on its parts, for the intermediates of
+/// `locate`, quantization and `offset` (contract 0.3, decision C1).
+///
+/// Every operation tries the checked 128-bit path first and, when a step of it
+/// overflows (or always, under the `force-wide` harness), repeats the operation
+/// on the wide path in `exact_wide.rs`, so no operation here refuses a value
+/// for its size; only a division by zero is an error. A value is kept in
+/// lowest terms with a positive denominator, and it is held in its 128-bit form
+/// whenever it has one, so the common case costs what an [`ExactFraction`] does.
+///
+/// The bound `2^127 - 1` is applied where a value becomes a **required
+/// output**: [`Num::to_fraction`] and [`Num::to_split_time`] refuse a reduced
+/// part beyond it with [`ExactError::Overflow`], and nothing else does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Num(Repr);
+
+/// A value's form: always `Small` when it has one, `Wide` only when a reduced
+/// part is beyond the bound (so equal values are equal representations).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Repr {
+    Small(ExactFraction),
+    Wide(wide::Big),
+}
+
+impl fmt::Display for Num {
+    /// `numerator/denominator`, in lowest terms (a whole number is `n/1`).
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match &self.0 {
+            Repr::Small(value) => {
+                write!(formatter, "{}/{}", value.numerator, value.denominator)
+            }
+            Repr::Wide(value) => write!(formatter, "{value}"),
+        }
+    }
+}
+
+impl Num {
+    /// The value of an [`ExactFraction`].
+    #[must_use]
+    pub const fn from_fraction(value: ExactFraction) -> Self {
+        Self(Repr::Small(value))
+    }
+
+    /// The whole number `value`, of any magnitude an `i128` holds (including
+    /// `-2^127`, which no [`ExactFraction`] can).
+    #[must_use]
+    pub fn from_integer(value: i128) -> Self {
+        ExactFraction::from_integer(value).map_or_else(
+            |_| Self(Repr::Wide(wide::Big::from_integer(value))),
+            Self::from_fraction,
+        )
+    }
+
+    /// The time of a [`SplitTime`], `whole + remainder`, as one exact value.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no time can cause.
+    pub fn from_split_time(time: &SplitTime) -> Result<Self, ExactError> {
+        Self::from_integer(time.whole()).plus(&Self::from_fraction(time.remainder()))
+    }
+
+    fn from_big(value: wide::Big) -> Self {
+        value
+            .to_small()
+            .map_or_else(|| Self(Repr::Wide(value)), Self::from_fraction)
+    }
+
+    fn widen(&self) -> wide::Big {
+        match &self.0 {
+            Repr::Small(value) => wide::Big::from_fraction(*value),
+            Repr::Wide(value) => value.clone(),
+        }
+    }
+
+    /// `self + other`, exactly.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no values can cause.
+    pub fn plus(&self, other: &Self) -> Result<Self, ExactError> {
+        if !wide::forced()
+            && let (Repr::Small(left), Repr::Small(right)) = (&self.0, &other.0)
+        {
+            match left.add_checked(*right) {
+                Ok(sum) => return Ok(Self::from_fraction(sum)),
+                Err(ExactError::Overflow) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        Ok(Self::from_big(self.widen().plus(&other.widen())?))
+    }
+
+    /// `-self`.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no value can cause.
+    pub fn negated(&self) -> Result<Self, ExactError> {
+        match &self.0 {
+            Repr::Small(value) => Ok(Self::from_fraction(value.negated()?)),
+            Repr::Wide(value) => Ok(Self::from_big(value.negated()?)),
+        }
+    }
+
+    /// `self - other`, exactly.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no values can cause.
+    pub fn minus(&self, other: &Self) -> Result<Self, ExactError> {
+        self.plus(&other.negated()?)
+    }
+
+    /// `self x other`, exactly.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no values can cause.
+    pub fn times(&self, other: &Self) -> Result<Self, ExactError> {
+        if !wide::forced()
+            && let (Repr::Small(left), Repr::Small(right)) = (&self.0, &other.0)
+        {
+            match left.mul_checked(*right) {
+                Ok(product) => return Ok(Self::from_fraction(product)),
+                Err(ExactError::Overflow) => {}
+                Err(fault) => return Err(fault),
+            }
+        }
+        Ok(Self::from_big(self.widen().times(&other.widen())?))
+    }
+
+    /// `1 / self`.
+    fn reciprocal(&self) -> Result<Self, ExactError> {
+        match &self.0 {
+            Repr::Small(value) => {
+                if value.is_zero() {
+                    return Err(ExactError::DivisionByZero);
+                }
+                // Both parts are within the bound, so negating either is exact.
+                let (numerator, denominator) = if value.numerator < 0 {
+                    (
+                        value
+                            .denominator
+                            .checked_neg()
+                            .ok_or(ExactError::Overflow)?,
+                        value.numerator.checked_neg().ok_or(ExactError::Overflow)?,
+                    )
+                } else {
+                    (value.denominator, value.numerator)
+                };
+                Ok(Self::from_fraction(ExactFraction::from_reduced(
+                    numerator,
+                    denominator,
+                )?))
+            }
+            Repr::Wide(value) => Ok(Self::from_big(value.reciprocal()?)),
+        }
+    }
+
+    /// `self / other`, exactly.
+    ///
+    /// # Errors
+    /// [`ExactError::DivisionByZero`] when `other` is zero.
+    pub fn divided_by(&self, other: &Self) -> Result<Self, ExactError> {
+        self.times(&other.reciprocal()?)
+    }
+
+    /// The largest whole number not above the value.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no value can cause.
+    pub fn floor(&self) -> Result<Self, ExactError> {
+        match &self.0 {
+            Repr::Small(value) => Ok(Self::from_integer(value.floor())),
+            Repr::Wide(value) => Ok(Self::from_big(value.floor()?)),
+        }
+    }
+
+    /// `|self - other|`, the distance between two values.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no values can cause.
+    pub fn distance(&self, other: &Self) -> Result<Self, ExactError> {
+        let difference = self.minus(other)?;
+        if difference.is_negative() {
+            difference.negated()
+        } else {
+            Ok(difference)
+        }
+    }
+
+    /// Compares exactly; nothing can overflow.
+    #[must_use]
+    pub fn compare(&self, other: &Self) -> Ordering {
+        match (&self.0, &other.0) {
+            (Repr::Small(left), Repr::Small(right)) => left.cmp(right),
+            _ => self.widen().compare(&other.widen()),
+        }
+    }
+
+    /// Whether the value is below zero.
+    #[must_use]
+    pub fn is_negative(&self) -> bool {
+        match &self.0 {
+            Repr::Small(value) => value.numerator < 0,
+            Repr::Wide(value) => value.is_negative(),
+        }
+    }
+
+    /// Whether the value is exactly zero.
+    #[must_use]
+    pub const fn is_zero(&self) -> bool {
+        matches!(&self.0, Repr::Small(value) if value.is_zero())
+    }
+
+    /// The value as an [`ExactFraction`]: a **required output**, so its reduced
+    /// numerator and denominator must be within `2^127 - 1`.
+    ///
+    /// # Errors
+    /// [`ExactError::Overflow`] when a reduced part is beyond the bound.
+    pub const fn to_fraction(&self) -> Result<ExactFraction, ExactError> {
+        match &self.0 {
+            Repr::Small(value) => Ok(*value),
+            Repr::Wide(_) => Err(ExactError::Overflow),
+        }
+    }
+
+    /// The value as a time, a whole frame and a remainder: a **required
+    /// output**, so each reduced part must be within the bound, although the
+    /// value as one fraction may not be.
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a value below zero;
+    /// [`ExactError::Overflow`] when the whole frame or the remainder is beyond
+    /// the bound.
+    pub fn to_split_time(&self) -> Result<SplitTime, ExactError> {
+        match &self.0 {
+            Repr::Small(value) => SplitTime::from_fraction(*value),
+            Repr::Wide(value) => {
+                let (whole, remainder) = value.split_time()?;
+                SplitTime::new(whole, remainder)
+            }
+        }
+    }
+
+    /// The whole number of the value as a `u64`, saturating: 0 for a value below
+    /// zero and `u64::MAX` for one above the largest `u64`. A bar number is read
+    /// this way, so one beyond any integer is still beyond every limit.
+    #[must_use]
+    pub fn floor_u64(&self) -> u64 {
+        match &self.0 {
+            Repr::Small(value) => {
+                if value.numerator < 0 {
+                    0
+                } else {
+                    u64::try_from(value.floor()).unwrap_or(u64::MAX)
+                }
+            }
+            Repr::Wide(value) => value.floor_u64(),
+        }
+    }
+}
+
+/// One beat span of a bar, worked out once: where it starts and ends within the
+/// bar and its length, with the reciprocal of the length.
+#[derive(Debug, Clone)]
+struct SpanSlot {
+    start: Num,
+    end: Num,
+    length: Num,
+    length_reciprocal: Num,
+}
+
+/// The coordinate of a time on a timeline: the inverse of `resolve`.
+///
+/// Built once from the length of a bar and of each beat span (in frames), it
+/// finds the bar, span and fraction of any time at or after the origin, and the
+/// time of any coordinate, with [`Num`] throughout, so no intermediate is
+/// refused for its size.
+#[derive(Debug, Clone)]
+pub struct BarLayout {
+    bar_length: Num,
+    bar_reciprocal: Num,
+    spans: Vec<SpanSlot>,
+}
+
+/// Where a time is: a bar counting from 1 (saturating at `u64::MAX`), a span
+/// counting from 0 and the exact fraction of the span.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Location {
+    bar: u64,
+    span: usize,
+    fraction: Num,
+}
+
+impl Location {
+    /// The bar, counting from 1; `u64::MAX` for a bar beyond any `u64`.
+    #[must_use]
+    pub const fn bar(&self) -> u64 {
+        self.bar
+    }
+
+    /// The beat span within the bar, counting from 0.
+    #[must_use]
+    pub const fn span(&self) -> usize {
+        self.span
+    }
+
+    /// The fraction of the span, at least 0 and below 1, exact.
+    #[must_use]
+    pub const fn fraction(&self) -> &Num {
+        &self.fraction
+    }
+}
+
+impl BarLayout {
+    /// A layout for a bar of `bar_length` frames made of spans of the given
+    /// lengths, in order.
+    ///
+    /// # Errors
+    /// [`ExactError::DivisionByZero`] for no spans, or a bar or a span of zero
+    /// length.
+    pub fn new(
+        bar_length: ExactFraction,
+        span_lengths: &[ExactFraction],
+    ) -> Result<Self, ExactError> {
+        if span_lengths.is_empty() {
+            return Err(ExactError::DivisionByZero);
+        }
+        let one = Num::from_integer(1);
+        let bar_length = Num::from_fraction(bar_length);
+        let bar_reciprocal = one.divided_by(&bar_length)?;
+        let mut start = Num::from_integer(0);
+        let mut spans = Vec::with_capacity(span_lengths.len());
+        for length in span_lengths {
+            let length = Num::from_fraction(*length);
+            let end = start.plus(&length)?;
+            spans.push(SpanSlot {
+                length_reciprocal: one.divided_by(&length)?,
+                start: start.clone(),
+                end: end.clone(),
+                length,
+            });
+            start = end;
+        }
+        Ok(Self {
+            bar_length,
+            bar_reciprocal,
+            spans,
+        })
+    }
+
+    /// How many beat spans a bar has.
+    #[must_use]
+    pub fn span_count(&self) -> usize {
+        self.spans.len()
+    }
+
+    /// The time, in frames, of a bar (from 1), a span (from 0) and a fraction of
+    /// it: `(bar - 1) x barLength + spanStart + fraction x spanLength`.
+    ///
+    /// # Errors
+    /// [`ExactError::DivisionByZero`] for a bar below 1 or a span the bar does
+    /// not have (a coordinate that names nothing).
+    pub fn time_of(&self, bar: u64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
+        let slot = self.spans.get(span).ok_or(ExactError::DivisionByZero)?;
+        let bars_before = bar.checked_sub(1).ok_or(ExactError::DivisionByZero)?;
+        let bar_start = Num::from_integer(i128::from(bars_before)).times(&self.bar_length)?;
+        bar_start
+            .plus(&slot.start)?
+            .plus(&fraction.times(&slot.length)?)
+    }
+
+    /// The coordinate of a time: bar = floor(time / barLength) + 1, the span
+    /// whose half-open interval holds the rest, and the fraction of it. A time
+    /// on a span boundary belongs to the later span, one on a bar line to the
+    /// later bar.
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a time before the origin.
+    pub fn locate(&self, time: &Num) -> Result<Location, ExactError> {
+        if time.is_negative() {
+            return Err(ExactError::Negative);
+        }
+        let bars = time.times(&self.bar_reciprocal)?.floor()?;
+        let offset = time.minus(&bars.times(&self.bar_length)?)?;
+        for (index, slot) in self.spans.iter().enumerate() {
+            if offset.compare(&slot.end) == Ordering::Less {
+                return Ok(Location {
+                    bar: bars.floor_u64().saturating_add(1),
+                    span: index,
+                    fraction: offset.minus(&slot.start)?.times(&slot.length_reciprocal)?,
+                });
+            }
+        }
+        // The last span ends where the bar does, so a rest below the bar is
+        // always inside one of them.
+        Err(ExactError::DivisionByZero)
+    }
+
+    /// The span count of a coordinate: `(bar - 1) x spans + span + fraction`,
+    /// counting every span as one whatever its length.
+    ///
+    /// # Errors
+    /// [`ExactError::DivisionByZero`] for a bar below 1 or a span the bar does
+    /// not have.
+    pub fn span_count_of(&self, bar: u64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
+        if span >= self.spans.len() {
+            return Err(ExactError::DivisionByZero);
+        }
+        let bars_before = bar.checked_sub(1).ok_or(ExactError::DivisionByZero)?;
+        let per_bar =
+            Num::from_integer(i128::try_from(self.spans.len()).map_err(|_| ExactError::Overflow)?);
+        Num::from_integer(i128::from(bars_before))
+            .times(&per_bar)?
+            .plus(&Num::from_integer(
+                i128::try_from(span).map_err(|_| ExactError::Overflow)?,
+            ))?
+            .plus(fraction)
+    }
+
+    /// The coordinate of a span count: the inverse of [`BarLayout::span_count_of`].
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a count below zero.
+    pub fn locate_span_count(&self, count: &Num) -> Result<Location, ExactError> {
+        if count.is_negative() {
+            return Err(ExactError::Negative);
+        }
+        let per_bar =
+            Num::from_integer(i128::try_from(self.spans.len()).map_err(|_| ExactError::Overflow)?);
+        let bars = count.divided_by(&per_bar)?.floor()?;
+        let within = count.minus(&bars.times(&per_bar)?)?;
+        let whole = within.floor()?;
+        let span = usize::try_from(whole.floor_u64()).map_err(|_| ExactError::Overflow)?;
+        Ok(Location {
+            bar: bars.floor_u64().saturating_add(1),
+            span,
+            fraction: within.minus(&whole)?,
+        })
+    }
 }

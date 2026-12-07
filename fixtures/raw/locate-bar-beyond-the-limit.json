@@ -1,0 +1,8 @@
+{
+  "name": "locate-bar-beyond-the-limit",
+  "description": "TE: the first frame of bar 1,010,001 has no coordinate.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"128\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[2,2,3],\"sampleRate\":44100,\"times\":[{\"frame\":\"73075078125\"}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "limit-exceeded", "field": "times[0]",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Times[0] is in a bar above 1010000." }
+}

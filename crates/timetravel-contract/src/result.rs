@@ -6,7 +6,8 @@
 //! order is the contract's, so every surface writes identical text.
 //!
 //! Frames count from the origin, bar 1 beat 1, which is frame 0. No component
-//! of a result is negative, and none is above `2^127 - 1`.
+//! of a result is negative, except the numerator of a `locate` residual (0.3),
+//! and none is above `2^127 - 1`.
 
 use serde::{Deserialize, Serialize};
 
@@ -263,11 +264,78 @@ pub struct ReexpressResult {
     pub points: Vec<ReexpressedPoint>,
 }
 
+/// A signed fraction in lowest terms with a positive denominator; `0/1` for
+/// zero (contract 0.3). Like [`Fraction`], both parts are canonical decimal
+/// strings, and the numerator has a leading `-` when it is negative (never for
+/// zero: there is no `-0`). It is the residual of a quantized time, in frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignedFraction {
+    /// The numerator, a canonical decimal string with an optional leading `-`.
+    pub numerator: String,
+    /// The denominator, a canonical decimal string, greater than zero.
+    pub denominator: String,
+}
+
+/// One time of a `locate` answer (contract 0.3): the point the time is at and,
+/// when the request quantizes, the nearest tick and how far the time is from it.
+///
+/// `nearest_tick` and `residual` are present together or not at all: only when
+/// the request's `divisions` is not empty **and** at least one of them is
+/// available in some span. The residual is the time minus the tick's time, in
+/// frames: positive when the time is after the tick, negative when before, and
+/// a tie between two ticks (which goes to the later one) is always negative.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocatedTime {
+    /// The time's position: the shape of a `resolve` point (the coordinate of
+    /// the time, reduced; `divisions` always present).
+    pub point: Position,
+    /// The nearest tick, in the same shape.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearest_tick: Option<Position>,
+    /// The time minus the tick's time, in frames, exact.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub residual: Option<SignedFraction>,
+}
+
+/// The answer to a `locate` request (contract 0.3): one entry for each time of
+/// the request, in the request's order, repeats kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocateResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// Entry `i` answers `times[i]` of the request.
+    pub located: Vec<LocatedTime>,
+    /// The divisions too fine for a beat group: the list a grid request with
+    /// the same timeline and divisions returns; empty when the request names no
+    /// divisions.
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
+/// The answer to an `offset` request (contract 0.3): one point for each item of
+/// the request, in the request's order, repeats kept. It has the shape of a
+/// [`ResolveResult`]: each point is a grid [`Position`], here the target.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OffsetResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// Entry `i` answers `items[i]` of the request.
+    pub points: Vec<Position>,
+    /// The divisions too fine for a beat group, as for `resolve`.
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
 /// The answer to a supported request of any operation, told apart by `kind`:
-/// `grid-result`, `resolve-result` or `reexpress-result`.
+/// `grid-result`, `resolve-result`, `reexpress-result`, and from contract 0.3
+/// `locate-result` and `offset-result`.
 ///
 /// `encode_answer` of an [`Answer::Grid`] is the text `encode_result` writes
 /// for that result, byte for byte.
+///
+/// A consumer that matches on `Answer` exhaustively must handle the 0.3
+/// variants: the Rust API carries no stability promise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
 pub enum Answer {
@@ -280,6 +348,12 @@ pub enum Answer {
     /// A reexpress result (`kind: "reexpress-result"`).
     #[serde(rename = "reexpress-result")]
     Reexpress(ReexpressResult),
+    /// A locate result (`kind: "locate-result"`, from 0.3).
+    #[serde(rename = "locate-result")]
+    Locate(LocateResult),
+    /// An offset result (`kind: "offset-result"`, from 0.3).
+    #[serde(rename = "offset-result")]
+    Offset(OffsetResult),
 }
 
 impl From<GridResult> for Answer {
@@ -300,6 +374,18 @@ impl From<ReexpressResult> for Answer {
     }
 }
 
+impl From<LocateResult> for Answer {
+    fn from(result: LocateResult) -> Self {
+        Self::Locate(result)
+    }
+}
+
+impl From<OffsetResult> for Answer {
+    fn from(result: OffsetResult) -> Self {
+        Self::Offset(result)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 enum AnswerOutcomeWire {
@@ -309,6 +395,10 @@ enum AnswerOutcomeWire {
     Resolve(ResolveResult),
     #[serde(rename = "reexpress-result")]
     Reexpress(ReexpressResult),
+    #[serde(rename = "locate-result")]
+    Locate(LocateResult),
+    #[serde(rename = "offset-result")]
+    Offset(OffsetResult),
     #[serde(rename = "error")]
     Error(ContractError),
 }
@@ -331,6 +421,8 @@ impl From<AnswerOutcomeWire> for AnswerOutcome {
             AnswerOutcomeWire::Grid(result) => Self::Answer(Answer::Grid(result)),
             AnswerOutcomeWire::Resolve(result) => Self::Answer(Answer::Resolve(result)),
             AnswerOutcomeWire::Reexpress(result) => Self::Answer(Answer::Reexpress(result)),
+            AnswerOutcomeWire::Locate(result) => Self::Answer(Answer::Locate(result)),
+            AnswerOutcomeWire::Offset(result) => Self::Answer(Answer::Offset(result)),
             AnswerOutcomeWire::Error(error) => Self::Error(error),
         }
     }

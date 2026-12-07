@@ -22,5 +22,13 @@
     "scope": "bugfix",
     "status": "complete",
     "request": "fdcda438"
+  },
+  {
+    "uuid": "01a251f6-6f16-7f6e-b6c4-4ead59d21938",
+    "slug": "contract-0-3-locate-offs",
+    "dirName": "261207-contract-0-3-locate-offs",
+    "scope": "bugfix",
+    "status": "complete",
+    "request": "86f40ccb"
   }
 ]

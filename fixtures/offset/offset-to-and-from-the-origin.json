@@ -1,0 +1,15 @@
+{
+  "name": "offset-to-and-from-the-origin",
+  "description": "TA: an offset may land exactly on the origin; the origin plus zero is the origin.",
+  "request": {"version":"0.3","operation":"offset","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-24000","denominator":"1"},"unit":"frames"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"4"}},"by":{"amount":{"numerator":"-1","denominator":"8"},"unit":"seconds"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"0","denominator":"1"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.3",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

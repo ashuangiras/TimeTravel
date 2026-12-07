@@ -1,0 +1,13 @@
+{
+  "name": "locate-last-representable-bar",
+  "description": "TE: the last whole frame before bar 1,010,001 is in bar 1,010,000.",
+  "request": {"version":"0.3","operation":"locate","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100,"times":[{"frame":"73075078124"}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.3",
+    "located": [
+      {"point":{"coordinate":{"bar":1010000,"span":3,"fraction":{"numerator":"496109","denominator":"496125"}},"time":{"frame":"73075078124","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"18268769531","denominator":"11025"},"frames":["73075078124"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

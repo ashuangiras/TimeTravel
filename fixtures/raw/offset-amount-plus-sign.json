@@ -1,0 +1,7 @@
+{
+  "name": "offset-amount-plus-sign",
+  "description": "An offset amount written with a plus sign.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"offset\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"items\":[{\"from\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"by\":{\"amount\":{\"numerator\":\"+1\",\"denominator\":\"1\"},\"unit\":\"frames\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "items[0].by.amount.numerator", "rule": "decimal-text",
+                "message": "Items[0] amount numerator must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3." }
+}

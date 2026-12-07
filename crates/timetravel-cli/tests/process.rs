@@ -20,9 +20,10 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use timetravel_contract::fixtures::parse_grid_fixture;
+use timetravel_contract::fixtures::{parse_grid_fixture, parse_operation_example};
 use timetravel_contract::{
-    ContractError, ErrorCode, Outcome, decode_outcome, encode_outcome, limits,
+    AnswerOutcome, ContractError, ErrorCode, Outcome, decode_outcome, encode_answer,
+    encode_outcome, limits,
 };
 use timetravel_engine::api::answer_encoded;
 
@@ -242,6 +243,42 @@ fn one_bar_request() -> Vec<u8> {
         .expect("a grid fixture")
         .request
         .into_bytes()
+}
+
+#[test]
+fn process_the_real_program_answers_0_3_locate_and_offset_and_a_0_1_grid_request_unchanged() {
+    // One fresh process each: a result is exit 0, the one line (and its newline)
+    // on standard output, nothing on standard error. The 0.3 requests are the
+    // recorded `locate` and `offset` examples; the 0.1 request is the one-bar
+    // grid fixture, whose text is the library's (the dispatcher's) and the
+    // grid-only entry's.
+    let recorded = |folder: &str, name: &str| -> (Vec<u8>, String) {
+        let path = format!(
+            "{}/../../fixtures/{folder}/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(path).expect("a recorded example");
+        let example = parse_operation_example(&text).expect("an operation example");
+        let AnswerOutcome::Answer(answer) = &example.expected else {
+            panic!("{name}: a recorded result");
+        };
+        (example.request.into_bytes(), encode_answer(answer))
+    };
+    let mut cases = vec![
+        recorded("locate", "quantize-5-6-ties-and-residuals"),
+        recorded("offset", "offset-dotted-eighth-over-a-beat"),
+    ];
+    let grid = one_bar_request();
+    cases.push((grid.clone(), encode_outcome(&answer_encoded(&grid))));
+
+    for (request, expected) in cases {
+        let run = support::run_program(&request).expect("the program ends");
+        assert_eq!(run.code, Some(0), "{}", run.describe());
+        assert!(run.stderr.is_empty(), "{}", run.describe());
+        let outcome = run.outcome_line().expect("one line on standard output");
+        assert!(outcome.on_stdout);
+        assert_eq!(outcome.text, expected);
+    }
 }
 
 #[test]

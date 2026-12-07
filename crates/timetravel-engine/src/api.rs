@@ -24,6 +24,12 @@
 //! D2), for the grid too; [`answer_encoded`], [`answer_typed`] and [`answer`]
 //! answer the grid as before.
 //!
+//! Contract 0.3 adds [`answer_locate`] and [`answer_offset`] (a decoded request),
+//! [`answer_locate_typed`] and [`answer_offset_typed`] with
+//! [`TypedLocateRequest`] and [`TypedOffsetRequest`], and the dispatcher answers
+//! them for a request that names version 0.3. They validate in the same order;
+//! the grid entries are unchanged and stay grid-only.
+//!
 //! It is the only place that knows both the contract's vocabulary and the
 //! engine's (ADR-002, BR6.6). Every request, whichever way it arrived, is the
 //! contract's exact-integer [`GridRequest`] by the time it is checked:
@@ -48,10 +54,11 @@
 //! error; no partial result is ever returned.
 
 use timetravel_contract::{
-    self as wire, Answer, AnyRequest, ContractError, ContractVersion, CoordinateInput, ExactText,
-    FractionInput, GridRequest, GridResult, Meter, ReexpressPoint, ReexpressRequest,
-    ReexpressResult, ResolveRequest, ResolveResult, Tempo, WholeNumber, decode_any_request,
-    decode_request, limits,
+    self as wire, Answer, AnyRequest, ContractError, ContractVersion, CoordinateInput,
+    DurationUnit, ExactText, FractionInput, GridRequest, GridResult, LocateRequest, LocateResult,
+    Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, ReexpressPoint, ReexpressRequest,
+    ReexpressResult, ResolveRequest, ResolveResult, SignedExactText, SignedFractionInput, Tempo,
+    TimeInput, WholeNumber, decode_any_request, decode_request, limits,
 };
 
 use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
@@ -60,8 +67,8 @@ use crate::generator::{
 };
 use crate::input::{Field, LimitName, Limits, Problem, Rejection, Rule, WholeInput};
 use crate::operations::{
-    Coordinate, PointError, PointInput, ReexpressedPoint, Resolved, reexpress_points,
-    resolve_points,
+    Coordinate, PointError, PointInput, ReexpressedPoint, Resolved, ResolvedPoint,
+    reexpress_points, resolve_points,
 };
 use crate::range::{
     BarRange, RangeError, check_bar_count, check_start_bar, resolve as resolve_range,
@@ -69,6 +76,9 @@ use crate::range::{
 use crate::timeline::{
     CountedNote, Timeline, TimelineError, check_beat_grouping, check_meter_denominator,
     check_meter_numerator, check_sample_rate, parse_tempo,
+};
+use crate::timing::{
+    ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
 };
 
 // ---------------------------------------------------------------------------
@@ -1084,6 +1094,8 @@ pub fn answer_any(request: &AnyRequest) -> Result<Answer, ContractError> {
         AnyRequest::Grid(grid) => answer(grid).map(Answer::Grid),
         AnyRequest::Resolve(resolve) => answer_resolve(resolve).map(Answer::Resolve),
         AnyRequest::Reexpress(reexpress) => answer_reexpress(reexpress).map(Answer::Reexpress),
+        AnyRequest::Locate(locate) => answer_locate(locate).map(Answer::Locate),
+        AnyRequest::Offset(offset) => answer_offset(offset).map(Answer::Offset),
     }
 }
 
@@ -1444,22 +1456,21 @@ fn position_text(
 fn resolve_text(version: &str, resolved: &Resolved) -> ResolveResult {
     ResolveResult {
         version: version.to_owned(),
-        points: resolved
-            .points()
-            .iter()
-            .map(|point| {
-                position_text(
-                    point.coordinate(),
-                    &point.time(),
-                    point.elapsed_seconds(),
-                    point.frames(),
-                    point.nearest_frame(),
-                    point.divisions(),
-                )
-            })
-            .collect(),
+        points: resolved.points().iter().map(resolved_position).collect(),
         unavailable_spans: unavailable_text(resolved.unavailable_spans()),
     }
+}
+
+/// A resolved position as the contract writes it.
+fn resolved_position(point: &ResolvedPoint) -> wire::Position {
+    position_text(
+        point.coordinate(),
+        &point.time(),
+        point.elapsed_seconds(),
+        point.frames(),
+        point.nearest_frame(),
+        point.divisions(),
+    )
 }
 
 fn reexpress_text(version: &str, answered: &[ReexpressedPoint]) -> ReexpressResult {
@@ -1481,5 +1492,555 @@ fn reexpress_text(version: &str, answered: &[ReexpressedPoint]) -> ReexpressResu
                     .collect(),
             })
             .collect(),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// The 0.3 operations: `locate` and `offset` (contract 0.3)
+// ---------------------------------------------------------------------------
+
+/// A signed fraction in a typed 0.3 request, in any terms (`-6/16` is `-3/8`).
+/// Its numerator is an `i128`, so `-2^127` can be written and is refused at its
+/// own field path, as on the wire (a magnitude above `2^127 - 1`), never
+/// wrapped or narrowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedSignedFraction {
+    /// The numerator, negative for a move back in time.
+    pub numerator: i128,
+    /// The denominator: 1 or more.
+    pub denominator: u128,
+}
+
+/// A duration in a typed `offset` item: a signed amount in one of the five
+/// units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedDuration {
+    /// The amount.
+    pub amount: TypedSignedFraction,
+    /// The unit the amount is in.
+    pub unit: DurationUnit,
+}
+
+/// One item of a typed `offset` request: a coordinate and a duration.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedOffsetItem {
+    /// The coordinate to start from.
+    pub from: TypedCoordinate,
+    /// The duration to move by.
+    pub by: TypedDuration,
+}
+
+/// A time in a typed `locate` request: a frame position, or an amount of
+/// seconds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedTime {
+    /// `frame + remainder` frames at the request's `sample_rate`.
+    Frame {
+        /// The whole frame (`unrepresentable-value` above `2^127 - 1`).
+        frame: u128,
+        /// The part of a frame after it, below 1; `None` is `0/1`.
+        remainder: Option<TypedFraction>,
+    },
+    /// `seconds x sample_rate` frames, exactly: any fraction of at least 0.
+    Seconds(TypedFraction),
+}
+
+/// A `locate` request in the Rust caller's form (contract 0.3): the timeline
+/// fields of [`TypedGridRequest`], the times to locate and the optional
+/// divisions and rounding. It means exactly what the wire request means and is
+/// checked by the same code. The version is text, as for the grid; the
+/// operation exists from `"0.3"` only, so `"0.2"` is refused as a 0.2 request
+/// that names it is (`allowed-value` on `operation`) and `"0.1"` with
+/// `unknown-field`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedLocateRequest {
+    /// The contract version the request names (`0.3`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The times, all of them, in order, with repeats: at most 10,000, counted
+    /// as supplied (`limit-exceeded`, `points-per-request`). An empty list is
+    /// valid.
+    pub times: Vec<TypedTime>,
+    /// The divisions to quantize to, as supplied; an empty list is valid and
+    /// means no quantization.
+    pub divisions: Vec<u64>,
+    /// Whether every position carries the nearest whole frame.
+    pub frame_rounding: FrameRounding,
+}
+
+/// An `offset` request in the Rust caller's form (contract 0.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedOffsetRequest {
+    /// The contract version the request names (`0.3`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The items, all of them, in order, with repeats: at most 10,000. An empty
+    /// list is valid.
+    pub items: Vec<TypedOffsetItem>,
+    /// The divisions that decide each target's `divisions` list; they add no
+    /// points.
+    pub divisions: Vec<u64>,
+    /// Whether every target carries the nearest whole frame.
+    pub frame_rounding: FrameRounding,
+}
+
+fn typed_signed_fraction(
+    fraction: TypedSignedFraction,
+) -> Result<SignedFractionInput, ContractError> {
+    Ok(SignedFractionInput {
+        numerator: SignedExactText::parse(&fraction.numerator.to_string())
+            .ok_or_else(ContractError::engine_failure)?,
+        denominator: typed_exact(fraction.denominator)?,
+    })
+}
+
+fn typed_time(time: TypedTime) -> Result<TimeInput, ContractError> {
+    Ok(match time {
+        TypedTime::Frame { frame, remainder } => TimeInput::Frame {
+            frame: typed_exact(frame)?,
+            remainder: remainder.map(typed_fraction).transpose()?,
+        },
+        TypedTime::Seconds(fraction) => TimeInput::Seconds(typed_fraction(fraction)?),
+    })
+}
+
+fn typed_offset_item(item: TypedOffsetItem) -> Result<OffsetItem, ContractError> {
+    Ok(OffsetItem {
+        from: typed_coordinate(item.from)?,
+        by: wire::DurationInput {
+            amount: typed_signed_fraction(item.by.amount)?,
+            unit: item.by.unit.as_str().to_owned(),
+        },
+    })
+}
+
+impl TypedLocateRequest {
+    /// The one conversion into the internal form: the version first, then each
+    /// part in its wire form.
+    fn to_request(&self) -> Result<LocateRequest, ContractError> {
+        Ok(LocateRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            times: self
+                .times
+                .iter()
+                .copied()
+                .map(typed_time)
+                .collect::<Result<_, _>>()?,
+            divisions: wire_numbers(&self.divisions),
+            frame_rounding: wire_rounding(self.frame_rounding),
+        })
+    }
+}
+
+impl TypedOffsetRequest {
+    /// The one conversion into the internal form.
+    fn to_request(&self) -> Result<OffsetRequest, ContractError> {
+        Ok(OffsetRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            items: self
+                .items
+                .iter()
+                .copied()
+                .map(typed_offset_item)
+                .collect::<Result<_, _>>()?,
+            divisions: wire_numbers(&self.divisions),
+            frame_rounding: wire_rounding(self.frame_rounding),
+        })
+    }
+}
+
+/// Answers a typed `locate` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_locate`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_locate`]; a malformed version is
+/// `version-format`, an unsupported one `unsupported-version`, and a version
+/// before `0.3` refuses the operation.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_engine::api::{
+///     TypedLocateRequest, TypedMeter, TypedTempo, TypedTime, answer_locate_typed,
+/// };
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // Frame 4,400 at 120 quarter-note BPM and 48 kHz, quantized to the 1/5 and
+/// // 1/6 ticks (4,800 and 4,000 frames): exactly between them, so the later
+/// // tick, with a residual of -400 frames (`fixtures/locate/`).
+/// let request = TypedLocateRequest {
+///     version: "0.3".to_owned(),
+///     tempo: TypedTempo {
+///         value: "120".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     times: vec![TypedTime::Frame {
+///         frame: 4_400,
+///         remainder: None,
+///     }],
+///     divisions: vec![5, 6],
+///     frame_rounding: FrameRounding::Off,
+/// };
+/// let Ok(result) = answer_locate_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// let entry = &result.located[0];
+/// let tick = entry.nearest_tick.as_ref().expect("a nearest tick");
+/// assert_eq!(tick.time.frame, "4800");
+/// let residual = entry.residual.as_ref().expect("a residual");
+/// assert_eq!((residual.numerator.as_str(), residual.denominator.as_str()), ("-400", "1"));
+/// ```
+pub fn answer_locate_typed(request: &TypedLocateRequest) -> Result<LocateResult, ContractError> {
+    answer_locate(&request.to_request()?)
+}
+
+/// Answers a typed `offset` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_offset`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_offset`].
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::DurationUnit;
+/// use timetravel_engine::api::{
+///     TypedCoordinate, TypedDuration, TypedFraction, TypedMeter, TypedOffsetItem,
+///     TypedOffsetRequest, TypedSignedFraction, TypedTempo, answer_offset_typed,
+/// };
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // A dotted eighth (3/16 of a whole note, 18,000 frames at 120 BPM and
+/// // 48 kHz) after three quarters of the first beat: span 2, halfway in
+/// // (`fixtures/offset/offset-dotted-eighth-over-a-beat.json`).
+/// let request = TypedOffsetRequest {
+///     version: "0.3".to_owned(),
+///     tempo: TypedTempo {
+///         value: "120".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     items: vec![TypedOffsetItem {
+///         from: TypedCoordinate {
+///             bar: 1,
+///             span: 1,
+///             fraction: TypedFraction {
+///                 numerator: 3,
+///                 denominator: 4,
+///             },
+///         },
+///         by: TypedDuration {
+///             amount: TypedSignedFraction {
+///                 numerator: 3,
+///                 denominator: 16,
+///             },
+///             unit: DurationUnit::WholeNotes,
+///         },
+///     }],
+///     divisions: vec![],
+///     frame_rounding: FrameRounding::Off,
+/// };
+/// let Ok(result) = answer_offset_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// let point = &result.points[0];
+/// assert_eq!(point.coordinate.span, 2);
+/// assert_eq!(point.time.frame, "36000");
+/// assert_eq!(point.coordinate.fraction.numerator, "1");
+/// assert_eq!(point.coordinate.fraction.denominator, "2");
+/// ```
+pub fn answer_offset_typed(request: &TypedOffsetRequest) -> Result<OffsetResult, ContractError> {
+    answer_offset(&request.to_request()?)
+}
+
+/// Checks the version of a `locate` or `offset` request and that it defines the
+/// operation, then runs `body`; an error it returns carries the request's
+/// version (D2). The operations belong to 0.3: a request built with version 0.2
+/// is refused as a 0.2 request that names one is (`allowed-value` on
+/// `operation`, with the 0.2 wording) and one built with 0.1 with
+/// `unknown-field`.
+fn answer_from_0_3<T>(
+    version: &ContractVersion,
+    operation: Operation,
+    body: impl FnOnce() -> Result<T, ContractError>,
+) -> Result<T, ContractError> {
+    if !version.is_supported() {
+        return Err(ContractError::unsupported_version(version.as_str()));
+    }
+    if !version.operations().contains(&operation) {
+        return Err(if version.is_0_1() {
+            ContractError::unknown_field("operation")
+        } else {
+            ContractError::operation_allowed_value_in(version).at_version(version)
+        });
+    }
+    body().map_err(|error| error.at_version(version))
+}
+
+/// Answers a `locate` request in its decoded form: the version, the timeline
+/// fields in their fixed order, then `times`, `divisions` and `frameRounding`,
+/// then the derived values, time by time in request order.
+///
+/// # Errors
+/// One [`ContractError`]: the first problem found. A time's own error names the
+/// field (`times[1].remainder`); a located time in a bar above 1,010,000, or
+/// whose nearest tick is in one, is `limit-exceeded` (`bar-number`) at
+/// `times[i]`, and a time whose reduced output needs a component above
+/// `2^127 - 1` is `unrepresentable-value` at `times[i]`. Nothing is returned for
+/// any time (decision D5).
+pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractError> {
+    answer_from_0_3(&request.version, Operation::Locate, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let times = validate_times(&request.times)?;
+        let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
+        let rounding = validate_rounding(request.frame_rounding.as_deref())?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let located = locate_times(&built, &times, &divisions, rounding, limits::BAR_NUMBER)
+            .map_err(|error| map_timing_error(error, "times"))?;
+        Ok(locate_text(request.version.as_str(), &located))
+    })
+}
+
+/// Answers an `offset` request in its decoded form: the version, the timeline
+/// fields in their fixed order, then `items`, `divisions` and `frameRounding`,
+/// then the derived values, item by item in request order.
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_locate`]. A target before the start
+/// of bar 1 is `invalid-field` (`before-origin`) and one in a bar above
+/// 1,010,000 is `limit-exceeded` (`bar-number`), both at `items[i].by`; a target
+/// whose reduced output needs a component above `2^127 - 1` is
+/// `unrepresentable-value` at `items[i]`. The source `from` is a request
+/// component, not an output: it need not be a coordinate `resolve` could answer.
+pub fn answer_offset(request: &OffsetRequest) -> Result<OffsetResult, ContractError> {
+    answer_from_0_3(&request.version, Operation::Offset, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let items = validate_offset_items(&request.items, timeline.beat_grouping.len())?;
+        let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
+        let rounding = validate_rounding(request.frame_rounding.as_deref())?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let resolved = offset_items(&built, &items, &divisions, rounding, limits::BAR_NUMBER)
+            .map_err(|error| map_timing_error(error, "items"))?;
+        Ok(offset_text(request.version.as_str(), &resolved))
+    })
+}
+
+/// Maps a failed item to the contract's error. `list` is `times` or `items`.
+/// A located bar or tick above the limit is `bar-number` at the time; an offset
+/// target before the origin or above the limit is named at the amount that moved
+/// it (`items[i].by`); an output beyond `2^127 - 1` is `unrepresentable-value`
+/// at the item; any other fault cannot be caused by a validated request and is
+/// an `internal-failure`.
+fn map_timing_error(error: TimingError, list: &str) -> ContractError {
+    match error {
+        TimingError::Timeline(exact) => map_exact_error(exact),
+        TimingError::Item { index, fault } => match fault {
+            ItemFault::LocatedBar => ContractError::located_bar_limit(&format!("{list}[{index}]")),
+            ItemFault::TickBar => ContractError::tick_bar_limit(&format!("{list}[{index}]")),
+            ItemFault::BeforeOrigin => ContractError::before_origin(&format!("{list}[{index}].by")),
+            ItemFault::OffsetBar => ContractError::offset_bar_limit(&format!("{list}[{index}].by")),
+            ItemFault::Exact(ExactError::Overflow) => {
+                ContractError::unrepresentable_at(&format!("{list}[{index}]"))
+            }
+            ItemFault::Exact(_) => ContractError::engine_failure(),
+        },
+    }
+}
+
+/// A signed exact integer of a request: a magnitude above `2^127 - 1` is
+/// `unrepresentable-value` at its own path (R1).
+fn signed_value(text: &SignedExactText, path: &str) -> Result<i128, ContractError> {
+    if text.exceeds_bound() {
+        return Err(ContractError::unrepresentable_at(path));
+    }
+    text.to_string()
+        .parse()
+        .map_err(|_| ContractError::engine_failure())
+}
+
+/// A fraction of any size at `path` that has no range, such as the `seconds` of
+/// a time: the numerator and then the denominator are judged against the bound,
+/// then a denominator of 0 (`positive-whole-number`). Lowest terms.
+fn validate_unranged_fraction(
+    path: &str,
+    fraction: &FractionInput,
+) -> Result<ExactFraction, ContractError> {
+    let numerator = exact_value(&fraction.numerator, &format!("{path}.numerator"))?;
+    let denominator_path = format!("{path}.denominator");
+    let denominator = exact_value(&fraction.denominator, &denominator_path)?;
+    if denominator == 0 {
+        return Err(ContractError::denominator_positive(&denominator_path));
+    }
+    ExactFraction::new(numerator, denominator).map_err(|_| ContractError::engine_failure())
+}
+
+/// The amount of a duration at `path` (`items[0].by.amount`): the signed
+/// numerator and then the denominator are judged against the bound, then a
+/// denominator of 0. Lowest terms.
+fn validate_amount(
+    path: &str,
+    amount: &SignedFractionInput,
+) -> Result<ExactFraction, ContractError> {
+    let numerator = signed_value(&amount.numerator, &format!("{path}.numerator"))?;
+    let denominator_path = format!("{path}.denominator");
+    let denominator = exact_value(&amount.denominator, &denominator_path)?;
+    if denominator == 0 {
+        return Err(ContractError::denominator_positive(&denominator_path));
+    }
+    ExactFraction::new(numerator, denominator).map_err(|_| ContractError::engine_failure())
+}
+
+/// The times of a `locate` request: the count as supplied, before any entry,
+/// then each time in order: a frame (judged against the bound) with its
+/// remainder, or a seconds fraction.
+fn validate_times(times: &[TimeInput]) -> Result<Vec<crate::timing::TimeInput>, ContractError> {
+    if times.len() > limits::POINTS_PER_REQUEST {
+        return Err(ContractError::entries_per_request("times"));
+    }
+    times
+        .iter()
+        .enumerate()
+        .map(|(index, time)| {
+            let path = format!("times[{index}]");
+            match time {
+                TimeInput::Frame { frame, remainder } => {
+                    let whole = exact_value(frame, &format!("{path}.frame"))?;
+                    let remainder = match remainder {
+                        Some(fraction) => {
+                            validate_fraction(&format!("{path}.remainder"), fraction)?
+                        }
+                        None => ExactFraction::from_integer(0)
+                            .map_err(|_| ContractError::engine_failure())?,
+                    };
+                    SplitTime::new(whole, remainder)
+                        .map(crate::timing::TimeInput::Frame)
+                        .map_err(|_| ContractError::engine_failure())
+                }
+                TimeInput::Seconds(fraction) => {
+                    validate_unranged_fraction(&format!("{path}.seconds"), fraction)
+                        .map(crate::timing::TimeInput::Seconds)
+                }
+            }
+        })
+        .collect()
+}
+
+const fn offset_unit(unit: DurationUnit) -> OffsetUnit {
+    match unit {
+        DurationUnit::Frames => OffsetUnit::Frames,
+        DurationUnit::Seconds => OffsetUnit::Seconds,
+        DurationUnit::WholeNotes => OffsetUnit::WholeNotes,
+        DurationUnit::Bars => OffsetUnit::Bars,
+        DurationUnit::Spans => OffsetUnit::Spans,
+    }
+}
+
+/// The items of an `offset` request: the count as supplied, before any entry,
+/// then each item in order, its parts in the contract's order: the coordinate
+/// (bar, span, fraction), the amount (numerator, denominator) and the unit.
+fn validate_offset_items(
+    items: &[OffsetItem],
+    spans: usize,
+) -> Result<Vec<OffsetInput>, ContractError> {
+    if items.len() > limits::POINTS_PER_REQUEST {
+        return Err(ContractError::entries_per_request("items"));
+    }
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let path = format!("items[{index}]");
+            let from = validate_coordinate(&format!("{path}.from"), &item.from, spans)?;
+            let amount = validate_amount(&format!("{path}.by.amount"), &item.by.amount)?;
+            let unit = DurationUnit::from_name(&item.by.unit)
+                .ok_or_else(|| ContractError::allowed_value(&format!("{path}.by.unit")))?;
+            Ok(OffsetInput {
+                from,
+                amount,
+                unit: offset_unit(unit),
+            })
+        })
+        .collect()
+}
+
+fn signed_text(value: ExactFraction) -> wire::SignedFraction {
+    wire::SignedFraction {
+        numerator: value.numerator().to_string(),
+        denominator: value.denominator().to_string(),
+    }
+}
+
+fn locate_text(version: &str, located: &Located) -> LocateResult {
+    LocateResult {
+        version: version.to_owned(),
+        located: located
+            .entries()
+            .iter()
+            .map(|entry| wire::LocatedTime {
+                point: resolved_position(entry.point()),
+                nearest_tick: entry.nearest_tick().map(resolved_position),
+                residual: entry.residual().map(signed_text),
+            })
+            .collect(),
+        unavailable_spans: unavailable_text(located.unavailable_spans()),
+    }
+}
+
+fn offset_text(version: &str, resolved: &Resolved) -> OffsetResult {
+    OffsetResult {
+        version: version.to_owned(),
+        points: resolved.points().iter().map(resolved_position).collect(),
+        unavailable_spans: unavailable_text(resolved.unavailable_spans()),
     }
 }

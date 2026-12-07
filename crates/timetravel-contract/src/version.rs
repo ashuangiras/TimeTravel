@@ -1,5 +1,7 @@
 //! The contract version: one string, `major.minor`, such as `0.1` (BR1.3).
 
+use crate::request::Operation;
+
 /// The version of an error that no supported version was identified for, and of
 /// every error built outside a decoded request (a command line argument, a read
 /// or write failure, a caught panic, the WebAssembly start failure, the
@@ -9,7 +11,7 @@ pub const CURRENT_VERSION: &str = "0.1";
 
 /// The latest version this build speaks. A request names one exact version;
 /// there is no "latest" on the wire.
-pub const LATEST_VERSION: &str = "0.2";
+pub const LATEST_VERSION: &str = "0.3";
 
 /// Every supported version. A request names one exact version; there is no
 /// "latest".
@@ -22,6 +24,10 @@ pub const LATEST_VERSION: &str = "0.2";
 /// may also break compatibility, and from 1.0 a breaking change needs a new
 /// major version.
 ///
+/// The operations are gated by version: `grid` is every version's, `resolve`
+/// and `reexpress` exist from `0.2`, `locate` and `offset` from `0.3`
+/// ([`ContractVersion::operations`]).
+///
 /// # Examples
 ///
 /// ```
@@ -29,9 +35,9 @@ pub const LATEST_VERSION: &str = "0.2";
 ///     CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,
 /// };
 ///
-/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2"]);
+/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3"]);
 /// assert_eq!(CURRENT_VERSION, "0.1");
-/// assert_eq!(LATEST_VERSION, "0.2");
+/// assert_eq!(LATEST_VERSION, "0.3");
 ///
 /// // `99` is not written major.minor (`invalid-field`, rule `version-format`);
 /// // `99.0` is, but it is not supported (`unsupported-version`).
@@ -40,8 +46,9 @@ pub const LATEST_VERSION: &str = "0.2";
 /// assert!(ContractVersion::parse("99.0").is_some_and(|version| !version.is_supported()));
 /// assert!(ContractVersion::parse("0.1").is_some_and(|version| version.is_supported()));
 /// assert!(ContractVersion::parse("0.2").is_some_and(|version| version.is_supported()));
+/// assert!(ContractVersion::parse("0.3").is_some_and(|version| version.is_supported()));
 /// ```
-pub const SUPPORTED_VERSIONS: [&str; 2] = [CURRENT_VERSION, LATEST_VERSION];
+pub const SUPPORTED_VERSIONS: [&str; 3] = [CURRENT_VERSION, "0.2", LATEST_VERSION];
 
 /// A contract version in the `major.minor` form. A value can be well formed and
 /// still unsupported (`99.0`).
@@ -68,10 +75,25 @@ impl ContractVersion {
         Self(CURRENT_VERSION.to_owned())
     }
 
-    /// The latest version this build speaks ([`LATEST_VERSION`], `0.2`).
+    /// The latest version this build speaks ([`LATEST_VERSION`], `0.3`).
     #[must_use]
     pub fn latest() -> Self {
         Self(LATEST_VERSION.to_owned())
+    }
+
+    /// The operations this version defines, in the order the contract lists
+    /// them: `grid` in every version, `resolve` and `reexpress` from `0.2`,
+    /// `locate` and `offset` from `0.3`. A version this build does not support
+    /// defines none. It is the set `operation` is checked against (step 3b), so
+    /// a `0.2` request that names `locate` is refused as it always was.
+    #[must_use]
+    pub fn operations(&self) -> &'static [Operation] {
+        match self.0.as_str() {
+            "0.1" => &[Operation::Grid],
+            "0.2" => &[Operation::Grid, Operation::Resolve, Operation::Reexpress],
+            "0.3" => &Operation::ALL,
+            _ => &[],
+        }
     }
 
     /// Whether this is version `0.1`: the version whose requests have no

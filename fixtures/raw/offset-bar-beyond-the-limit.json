@@ -1,0 +1,8 @@
+{
+  "name": "offset-bar-beyond-the-limit",
+  "description": "TA: 1,010,000 bars after bar 1 is bar 1,010,001.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"offset\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"items\":[{\"from\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"by\":{\"amount\":{\"numerator\":\"1010000\",\"denominator\":\"1\"},\"unit\":\"bars\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "limit-exceeded", "field": "items[0].by",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Items[0] offset lands in a bar above 1010000." }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "offset-target-beyond-bound",
+  "description": "TX: one frame-fraction of 1/(2^127 - 1) after the start of bar 1,000,000: the target's seconds need a denominator beyond 2^127 - 1.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"offset\",\"tempo\":{\"value\":\"0.000001\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":1000000,\"items\":[{\"from\":{\"bar\":1000000,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"by\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"170141183460469231731687303715884105727\"},\"unit\":\"frames\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "unrepresentable-value", "field": "items[0]", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "offset-missing-by",
+  "description": "An offset item with no duration.",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"offset\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"items\":[{\"from\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "items[0].by", "rule": "required",
+                "message": "Items[0] is missing by." }
+}

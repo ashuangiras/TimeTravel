@@ -1,0 +1,8 @@
+{
+  "name": "locate-output-beyond-bound",
+  "description": "TD (133.3 BPM, 48 kHz): seconds of 1/(2^127 - 1) is written within the bound and its time and seconds fit, but the coordinate's fraction has the denominator 600 x (2^127 - 1).",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"locate\",\"tempo\":{\"value\":\"133.3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"seconds\":{\"numerator\":\"1\",\"denominator\":\"170141183460469231731687303715884105727\"}}]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "unrepresentable-value", "field": "times[0]", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

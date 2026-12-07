@@ -12,7 +12,7 @@
 //! internal: public for the workspace's own tests, and it may change without
 //! notice.
 
-use crate::exact::{ExactError, ExactFraction};
+use crate::exact::{BarLayout, ExactError, ExactFraction};
 use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 
 /// The note value a tempo counts.
@@ -104,6 +104,7 @@ impl BeatGroup {
 pub struct Timeline {
     groups: Vec<BeatGroup>,
     bar_length_frames: ExactFraction,
+    whole_note_frames: ExactFraction,
     sample_rate: u64,
 }
 
@@ -180,6 +181,7 @@ impl Timeline {
         Ok(Self {
             groups,
             bar_length_frames,
+            whole_note_frames: frames_per_whole_note,
             sample_rate,
         })
     }
@@ -194,6 +196,27 @@ impl Timeline {
     #[must_use]
     pub const fn bar_length_frames(&self) -> ExactFraction {
         self.bar_length_frames
+    }
+
+    /// The length of one whole note in frames: `60 x sampleRate / (tempo x v)`
+    /// for a counted note worth `v` of a whole note (`3/2` of the plain note's
+    /// value when dotted). A beat group of `g` notes of the meter's denominator
+    /// lasts `g / denominator` of it, and a bar `numerator / denominator` of it.
+    #[must_use]
+    pub const fn whole_note_length_frames(&self) -> ExactFraction {
+        self.whole_note_frames
+    }
+
+    /// The layout the coordinate of a time is found on (contract 0.3): the
+    /// length of a bar and of each beat group, as exact values.
+    ///
+    /// # Errors
+    /// An [`ExactError`] if the layout cannot be formed, which no valid
+    /// timeline causes.
+    pub fn layout(&self) -> Result<BarLayout, ExactError> {
+        let lengths: Vec<ExactFraction> =
+            self.groups.iter().map(BeatGroup::length_frames).collect();
+        BarLayout::new(self.bar_length_frames, &lengths)
     }
 
     /// Frames a second.
