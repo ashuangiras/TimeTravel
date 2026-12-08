@@ -1,0 +1,20 @@
+{
+  "name": "grid-999999999999-1000000-is-999999-999999",
+  "description": "999999999999/1000000 is the largest decimal tempo 999999.999999 written as a ratio; division 3 is unavailable (a step under one frame).",
+  "request": {"version":"0.5","tempo":{"value":"999999999999/1000000","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[3]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.5",
+    "range": {"startBar":1,"barCount":1,"firstFrame":"0","endFrameExclusive":"12","frameCount":"12"},
+    "bars": [
+      {"bar":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"11","remainder":{"numerator":"57777777779","denominator":"111111111111"}},"beatSpans":[{"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"2","remainder":{"numerator":"97777777778","denominator":"111111111111"}}},{"span":2,"start":{"frame":"2","remainder":{"numerator":"97777777778","denominator":"111111111111"}},"end":{"frame":"5","remainder":{"numerator":"84444444445","denominator":"111111111111"}}},{"span":3,"start":{"frame":"5","remainder":{"numerator":"84444444445","denominator":"111111111111"}},"end":{"frame":"8","remainder":{"numerator":"23703703704","denominator":"37037037037"}}},{"span":4,"start":{"frame":"8","remainder":{"numerator":"23703703704","denominator":"37037037037"}},"end":{"frame":"11","remainder":{"numerator":"57777777779","denominator":"111111111111"}}}]}
+    ],
+    "positions": [],
+    "unavailableSpans": [
+      {"division":3,"span":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"320000000000","denominator":"333333333333"}},
+      {"division":3,"span":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"320000000000","denominator":"333333333333"}},
+      {"division":3,"span":3,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"320000000000","denominator":"333333333333"}},
+      {"division":3,"span":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"320000000000","denominator":"333333333333"}}
+    ]
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "locate-ratio-1",
+  "description": "Locate: 400/3: frame 86,400 (bar 2), a frame with a remainder and 9/140 s.",
+  "request": {"version":"0.5","operation":"locate","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"86400"},{"frame":"3085","remainder":{"numerator":"5","denominator":"7"}},{"seconds":{"numerator":"9","denominator":"140"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.5",
+    "located": [
+      {"point":{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"86400","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"5"},"frames":["86400"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"3085","remainder":{"numerator":"5","denominator":"7"}},"elapsedSeconds":{"numerator":"9","denominator":"140"},"frames":["3085","3086"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"3085","remainder":{"numerator":"5","denominator":"7"}},"elapsedSeconds":{"numerator":"9","denominator":"140"},"frames":["3085","3086"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

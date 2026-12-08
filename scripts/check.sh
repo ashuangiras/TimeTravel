@@ -692,7 +692,7 @@ if [ "$ENABLE_TESTS" -eq 1 ]; then
   # command. Cargo prints `ok. 0 passed ... filtered out` and exits 0 when a
   # filter matches nothing, so the count is what makes a renamed test, a wrong
   # filter or an empty run fail the step.
-  MATRIX_TEST_COUNT=17         # the tests in crates/timetravel-cli/tests/matrix.rs (7, the 3 that compare with the 0.1 baseline, the 2 that replay it under 0.3, the 2 that replay it under 0.4, and the 3 of the 0.4 operations against the model)
+  MATRIX_TEST_COUNT=21         # the tests in crates/timetravel-cli/tests/matrix.rs: the 17 of 0.4, plus the 2 that replay the 821 requests under 0.5, the seeded ratio set against the model and the LD-3 comparison
   MODEL_HALF_TEST="model_agrees_on_divisions_24000_and_24001"
   MODEL_HALF_TEST_COUNT=1      # that one test, selected with --exact
 

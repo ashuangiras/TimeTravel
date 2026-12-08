@@ -1,0 +1,17 @@
+{
+  "name": "window-ratio-3",
+  "description": "Window: 3/7 quarter notes a minute, 3/4, 44.1 kHz: the first beat span, assign time.",
+  "request": {"version":"0.5","operation":"window","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"window":{"firstFrame":"0","endFrameExclusive":"6174000"},"divisions":[2,3]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.5",
+    "window": {"firstFrame":"0","endFrameExclusive":"6174000","frameCount":"6174000"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[2,3]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"2058000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"140","denominator":"3"},"frames":["2058000"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"3087000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"70","denominator":"1"},"frames":["3087000"],"divisions":[2]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"4116000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"280","denominator":"3"},"frames":["4116000"],"divisions":[3]}
+    ],
+    "unavailableSpans": []
+  }
+}

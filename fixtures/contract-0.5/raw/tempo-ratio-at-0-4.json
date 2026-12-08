@@ -1,0 +1,7 @@
+{
+  "name": "tempo-ratio-at-0-4",
+  "description": "The ratio tempo 400/3 in a request that names 0.4: the old tempo-text error, carrying 0.4.",
+  "input": { "text": "{\"version\":\"0.4\",\"tempo\":{\"value\":\"400/3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "tempo.value", "rule": "tempo-text",
+                "message": "Tempo must be written as digits with an optional decimal point and digits, such as 120 or 133.3." }
+}

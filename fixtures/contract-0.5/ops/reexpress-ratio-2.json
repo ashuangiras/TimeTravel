@@ -1,0 +1,12 @@
+{
+  "name": "reexpress-ratio-2",
+  "description": "Reexpress: 7/2 dotted eighth notes a minute: one coordinate at its own rate.",
+  "request": {"version":"0.5","operation":"reexpress","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"points":[{"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"3"}}}],"sampleRates":[48000]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.5",
+    "points": [
+      {"elapsedSeconds":{"numerator":"2320","denominator":"21"},"atRates":[{"sampleRate":48000,"time":{"frame":"5302857","remainder":{"numerator":"1","denominator":"7"}},"frames":["5302857","5302858"]}]}
+    ]
+  }
+}

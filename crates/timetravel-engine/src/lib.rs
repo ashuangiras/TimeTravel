@@ -139,12 +139,14 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1, 0.2, 0.3 and 0.4 and follow the
+//! The messages are contract versions 0.1, 0.2, 0.3, 0.4 and 0.5 and follow the
 //! contract's versioning rules: a request names one exact version, and a later
 //! minor version may add fields to results and errors, which a caller ignores. A
 //! 0.1 request is answered exactly as before; 0.2 adds the `operation` field and
 //! the operations `resolve` and `reexpress`, 0.3 adds `locate` and `offset`, 0.4
-//! adds `window`, `count`, `phase`, `unphase` and `coincidence`, and
+//! adds `window`, `count`, `phase`, `unphase` and `coincidence`, 0.5 adds no
+//! operation but reads a tempo written as a ratio such as `400/3` (the same text
+//! at 0.4 or earlier is the old `tempo-text` error), and
 //! a request with an identified supported version gets its errors in that
 //! version. A 0.2 request that names `locate` or `offset` keeps its 0.2 error,
 //! and a 0.3 request that names one of the 0.4 operations keeps its 0.3 error.

@@ -80,6 +80,17 @@ The two U1 limit regressions (`fixtures/raw/limit-regression-tempo-0000000120.js
 and `limit-regression-65-divisions.json`) and the three nesting-depth fixtures
 stay as raw-input cases outside the viewer's recorded-response lookup.
 
+## Later records
+
+The frozen records of the later builds sit beside these files and are never rewritten: `outcomes-0-1.tsv`,
+`outcomes-0-2.tsv` with `generated-0-2.jsonl`, `outcomes-0-3.tsv` with `generated-0-3.jsonl`, and
+`outcomes-0-4.tsv` (521 cases: 73 operation fixtures, 39 raw cases, 400 generated requests) with
+`generated-0-4.jsonl`, captured once from the unchanged 0.4 source tree (commit `448c679`) for contract
+0.5. Each line is a label, a result kind, the byte length and the SHA-256 of the answer, and for an error
+the whole text. The digests of the 0.4 pair are pinned in `crates/timetravel-engine/tests/compat_0_5.rs`;
+`replay_0_5.rs` replays the record naming 0.5. Six lines whose answer lists the supported versions are
+compared with their expected updated text and not rewritten.
+
 ## Later use
 
 U2's compatibility test regenerates the variants and compares U2's answer for

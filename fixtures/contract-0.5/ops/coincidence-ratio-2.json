@@ -1,0 +1,17 @@
+{
+  "name": "coincidence-ratio-2",
+  "description": "Coincidence: 7/2 dotted eighth notes a minute, cycles of 2 and 3 whole notes (count omitted, the default 3).",
+  "request": {"version":"0.5","operation":"coincidence","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"2","denominator":"1"},"unit":"whole-notes"},{"amount":{"numerator":"3","denominator":"1"},"unit":"whole-notes"}]},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.5",
+    "periodFrames": {"numerator":"184320000","denominator":"7"},
+    "periodSeconds": {"numerator":"3840","denominator":"7"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":7,"span":3,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"26331428","remainder":{"numerator":"4","denominator":"7"}},"elapsedSeconds":{"numerator":"3840","denominator":"7"},"frames":["26331428","26331429"],"divisions":[]},
+      {"coordinate":{"bar":14,"span":3,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"52662857","remainder":{"numerator":"1","denominator":"7"}},"elapsedSeconds":{"numerator":"7680","denominator":"7"},"frames":["52662857","52662858"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

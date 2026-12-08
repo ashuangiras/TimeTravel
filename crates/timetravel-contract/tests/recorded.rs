@@ -661,3 +661,40 @@ fn recorded_timing_build_and_lookup_of_every_committed_example() {
         names.len()
     );
 }
+
+#[test]
+fn recorded_contract_0_5_the_ratio_tempo_text_is_part_of_the_key_as_written() {
+    // 400/3, its unreduced and zero-padded spellings and the nearest decimal are
+    // four spellings, so four records; each is found by its own text only.
+    let names = [
+        "grid-400-3-one-bar-no-divisions",
+        "grid-800-6-is-400-3",
+        "grid-0400-3-is-400-3",
+        "grid-133-333333-is-not-400-3",
+    ];
+    let texts: Vec<String> = names
+        .iter()
+        .map(|name| read("contract-0.5/grid", name))
+        .collect();
+    let set = set_of(&texts).expect("four spellings are four keys");
+    assert_eq!(set.len(), 4);
+    for (text, name) in texts.iter().zip(names) {
+        let request = parse_grid_fixture(text).expect("a grid fixture").request;
+        assert_eq!(found(&set, &request).as_deref(), Some(name));
+    }
+    let reduced = request_text_at("contract-0.5/grid", names[0]);
+    for spelling in ["400/03", "4000/30", "400/3 "] {
+        let request = changed(
+            &reduced,
+            r#""value":"400/3""#,
+            &format!(r#""value":"{spelling}""#),
+        );
+        assert_eq!(found(&set, &request), None, "tempo {spelling}");
+    }
+}
+
+fn request_text_at(folder: &str, name: &str) -> String {
+    parse_grid_fixture(&read(folder, name))
+        .expect("a grid fixture")
+        .request
+}

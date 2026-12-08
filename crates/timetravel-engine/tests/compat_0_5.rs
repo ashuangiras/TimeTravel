@@ -838,15 +838,59 @@ fn the_0_4_record_keeps_its_hashes() {
 
 // ---- the replay and the coverage of the record ------------------------------------------
 
+/// The one line of this record whose answer changes in contract 0.5: the
+/// unsupported-version error lists the supported versions, and the list gains
+/// `0.5`. It is compared exactly (below), never skipped.
+const VERSION_99_0_LABEL: &str = "raw/version-99-0";
+
+/// What the 0.5 build answers for that request, written out in full: the 0.1
+/// envelope (the version is unsupported, so no version is identified), `99.0`
+/// as named, and the five supported versions.
+const VERSION_99_0_IN_0_5: &str = concat!(
+    r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","#,
+    r#""code":"unsupported-version","message":"Contract version 99.0 is not supported. "#,
+    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+);
+
 #[test]
 fn the_unchanged_0_4_build_answers_every_case_as_the_record_does() {
+    // Every case but the one inventoried exception answers as the record does (an
+    // error by exact text, a result by byte length and SHA-256). The exception is
+    // checked apart, exactly: the recorded 0.4 text with its two version-list
+    // substrings replaced, each replaced exactly once, equals both the literal
+    // expected answer and the live answer.
     let record = record();
     let cases = all_cases();
     assert_eq!(record.len(), cases.len());
+    let mut compared = 0;
     for (line, case) in record.iter().zip(&cases) {
         assert_eq!(line.label, case.label);
+        if line.label == VERSION_99_0_LABEL {
+            let old = line.text.clone().expect("an error line holds its text");
+            let (message_old, list_old) = (
+                "Supported versions: 0.1, 0.2, 0.3, 0.4.",
+                r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#,
+            );
+            assert_eq!(old.matches(message_old).count(), 1);
+            assert_eq!(old.matches(list_old).count(), 1);
+            let edited = old
+                .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.")
+                .replace(
+                    list_old,
+                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+                );
+            assert_ne!(edited, old);
+            assert_eq!(
+                edited, VERSION_99_0_IN_0_5,
+                "the record with only the two edits"
+            );
+            assert_eq!(dispatcher_text(&case.input), VERSION_99_0_IN_0_5);
+            continue;
+        }
         assert_is_baseline(line, &dispatcher_text(&case.input));
+        compared += 1;
     }
+    assert_eq!(compared, cases.len() - 1);
 }
 
 #[test]

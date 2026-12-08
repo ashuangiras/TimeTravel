@@ -1,0 +1,14 @@
+{
+  "name": "resolve-ratio-3",
+  "description": "Resolve: 3/7 quarter notes a minute: two coordinates, division 3.",
+  "request": {"version":"0.5","operation":"resolve","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"points":[{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"3"}},{"bar":5,"span":2,"fraction":{"numerator":"1","denominator":"3"}}],"divisions":[3]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"4116000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"280","denominator":"3"},"frames":["4116000"],"divisions":[3]},
+      {"coordinate":{"bar":5,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"82320000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"5600","denominator":"3"},"frames":["82320000"],"divisions":[3]}
+    ],
+    "unavailableSpans": []
+  }
+}

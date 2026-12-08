@@ -1,0 +1,15 @@
+{
+  "name": "grid-133-333333-is-not-400-3",
+  "description": "The nearest decimal to 400/3, 133.333333: a quarter note is 21,600.000054 frames, so the bar ends at frame 86,400 with a remainder. The exact ratio has none.",
+  "request": {"version":"0.5","tempo":{"value":"133.333333","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.5",
+    "range": {"startBar":1,"barCount":1,"firstFrame":"0","endFrameExclusive":"86401","frameCount":"86401"},
+    "bars": [
+      {"bar":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"86400","remainder":{"numerator":"28800","denominator":"133333333"}},"beatSpans":[{"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"21600","remainder":{"numerator":"7200","denominator":"133333333"}}},{"span":2,"start":{"frame":"21600","remainder":{"numerator":"7200","denominator":"133333333"}},"end":{"frame":"43200","remainder":{"numerator":"14400","denominator":"133333333"}}},{"span":3,"start":{"frame":"43200","remainder":{"numerator":"14400","denominator":"133333333"}},"end":{"frame":"64800","remainder":{"numerator":"21600","denominator":"133333333"}}},{"span":4,"start":{"frame":"64800","remainder":{"numerator":"21600","denominator":"133333333"}},"end":{"frame":"86400","remainder":{"numerator":"28800","denominator":"133333333"}}}]}
+    ],
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "locate-ratio-2",
+  "description": "Locate: 7/2 dotted eighth notes a minute: the origin and a third of a second.",
+  "request": {"version":"0.5","operation":"locate","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"times":[{"frame":"0"},{"seconds":{"numerator":"1","denominator":"3"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.5",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"7","denominator":"480"}},"time":{"frame":"16000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"3"},"frames":["16000"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

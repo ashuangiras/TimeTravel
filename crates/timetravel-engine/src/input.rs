@@ -100,6 +100,11 @@ pub enum Field {
 pub enum Rule {
     /// The tempo is not digits with an optional decimal point and digits.
     TempoText,
+    /// A tempo that contains a slash (contract 0.5) is not two digit strings
+    /// separated by one slash.
+    TempoRatioText,
+    /// The denominator of a ratio tempo is zero (contract 0.5).
+    TempoRatioDenominator,
     /// The tempo is zero.
     GreaterThanZero,
     /// The value is not one of the allowed values.
@@ -119,6 +124,10 @@ pub enum LimitName {
     TempoWholeDigits,
     /// Digits after the decimal point in the tempo text.
     TempoDecimalDigits,
+    /// Digits before the slash of a ratio tempo (contract 0.5).
+    TempoNumeratorDigits,
+    /// Digits after the slash of a ratio tempo (contract 0.5).
+    TempoDenominatorDigits,
     /// The sample rate.
     SampleRate,
     /// The start bar.
@@ -178,6 +187,10 @@ pub struct Limits {
     pub tempo_whole_digits: usize,
     /// Digits after the decimal point in the tempo text, as supplied.
     pub tempo_decimal_digits: usize,
+    /// Digits before the slash of a ratio tempo, as supplied (contract 0.5).
+    pub tempo_numerator_digits: usize,
+    /// Digits after the slash of a ratio tempo, as supplied (contract 0.5).
+    pub tempo_denominator_digits: usize,
     /// The largest sample rate.
     pub sample_rate: u64,
     /// The largest start bar.

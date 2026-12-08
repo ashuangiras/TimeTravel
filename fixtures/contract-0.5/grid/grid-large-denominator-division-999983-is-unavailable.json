@@ -1,0 +1,17 @@
+{
+  "name": "grid-large-denominator-division-999983-is-unavailable",
+  "description": "LD-2: the same timeline, division 999,983: the step is under one frame, so no tick is emitted and the unavailable span reports framesPerStep 1240000000000000/999982999989000187.",
+  "request": {"version":"0.5","tempo":{"value":"999999999989/1000000","note":"thirty-second","dotted":true},"meter":{"numerator":31,"denominator":32},"beatGrouping":[31],"sampleRate":1000000,"startBar":1,"barCount":1,"divisions":[999983]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.5",
+    "range": {"startBar":1,"barCount":1,"firstFrame":"0","endFrameExclusive":"1241","frameCount":"1241"},
+    "bars": [
+      {"bar":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"1240","remainder":{"numerator":"13640","denominator":"999999999989"}},"beatSpans":[{"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"1240","remainder":{"numerator":"13640","denominator":"999999999989"}}}]}
+    ],
+    "positions": [],
+    "unavailableSpans": [
+      {"division":999983,"span":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"1240000000000000","denominator":"999982999989000187"}}
+    ]
+  }
+}

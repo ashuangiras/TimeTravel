@@ -1,0 +1,7 @@
+{
+  "name": "tempo-decimal-zero-at-0-5",
+  "description": "The decimal text \"0\" at 0.5: the 0.4 rule, limit and message, with the version 0.5.",
+  "input": { "text": "{\"version\":\"0.5\",\"tempo\":{\"value\":\"0\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
+  "expected": { "kind": "error", "version": "0.5", "code": "invalid-field", "field": "tempo.value", "rule": "greater-than-zero",
+                "message": "Tempo must be greater than zero." }
+}

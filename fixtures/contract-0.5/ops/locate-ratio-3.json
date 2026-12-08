@@ -1,0 +1,14 @@
+{
+  "name": "locate-ratio-3",
+  "description": "Locate: 3/7 quarter notes a minute: a frame and 22/7 seconds.",
+  "request": {"version":"0.5","operation":"locate","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"times":[{"frame":"123456"},{"seconds":{"numerator":"22","denominator":"7"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.5",
+    "located": [
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2572","denominator":"128625"}},"time":{"frame":"123456","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"10288","denominator":"3675"},"frames":["123456"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"11","denominator":"490"}},"time":{"frame":"138600","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"22","denominator":"7"},"frames":["138600"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

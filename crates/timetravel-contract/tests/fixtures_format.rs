@@ -563,7 +563,8 @@ fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_four_versio
             "0.1".to_owned(),
             "0.2".to_owned(),
             "0.3".to_owned(),
-            "0.4".to_owned()
+            "0.4".to_owned(),
+            "0.5".to_owned()
         ])
     );
 }

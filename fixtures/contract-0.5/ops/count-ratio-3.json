@@ -1,0 +1,12 @@
+{
+  "name": "count-ratio-3",
+  "description": "Count: 3/7 quarter notes a minute, 3/4, 44.1 kHz: the first beat span, assign time.",
+  "request": {"version":"0.5","operation":"count","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"window":{"firstFrame":"0","endFrameExclusive":"6174000"},"divisions":[7]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.5",
+    "window": {"firstFrame":"0","endFrameExclusive":"6174000","frameCount":"6174000"},
+    "count": "7",
+    "unavailableSpans": []
+  }
+}

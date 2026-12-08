@@ -1,0 +1,13 @@
+{
+  "name": "bound-coincidence-largest-success",
+  "description": "Bound pair for coincidence at tempo 999999999989/1000003: cycles of 1000000007 and d whole notes, d prime, count 0 (the period alone). d = 14769155542314673, the largest prime that still fits.",
+  "request": {"version":"0.5","operation":"coincidence","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"1000000007","denominator":"1"},"unit":"whole-notes"},{"amount":{"numerator":"14769155542314673","denominator":"1"},"unit":"whole-notes"}],"count":0},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.5",
+    "periodFrames": {"numerator":"170141183460468851241462907485692160000","denominator":"999999999989"},
+    "periodSeconds": {"numerator":"3544607988759767734197143905951920","denominator":"999999999989"},
+    "points": [],
+    "unavailableSpans": []
+  }
+}

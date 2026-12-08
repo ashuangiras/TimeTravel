@@ -1,0 +1,14 @@
+{
+  "name": "bound-phase-smallest-refused",
+  "description": "Bound pair for phase at tempo 999999999989/1000003 (a ratio no decimal can write): a cycle of 1/d whole notes, d prime: the cycle index of the start of bar 2 grows with d (the cycle summary is the first value to leave the bound, so the refusal names cycleLength). d = 170141183462340784749773059, the smallest prime that is refused (its neighbour is 170141183462340784749772943).",
+  "request": {"version":"0.5","operation":"phase","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"170141183462340784749773059"},"unit":"whole-notes"},"points":[{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}]},
+  "expected": {
+    "kind": "error",
+    "version": "0.5",
+    "code": "unrepresentable-value",
+    "field": "cycleLength",
+    "rule": "exact-value-bound",
+    "limit": {"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},
+    "message": "A required exact value is too large to represent."
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "bound-coincidence-smallest-refused",
+  "description": "Bound pair for coincidence at tempo 999999999989/1000003: cycles of 1000000007 and d whole notes, d prime, count 0 (the period alone). d = 14769155542314737, the smallest prime that is refused.",
+  "request": {"version":"0.5","operation":"coincidence","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"1000000007","denominator":"1"},"unit":"whole-notes"},{"amount":{"numerator":"14769155542314737","denominator":"1"},"unit":"whole-notes"}],"count":0},
+  "expected": {
+    "kind": "error",
+    "version": "0.5",
+    "code": "unrepresentable-value",
+    "field": "cycleLengths",
+    "rule": "exact-value-bound",
+    "limit": {"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},
+    "message": "A required exact value is too large to represent."
+  }
+}

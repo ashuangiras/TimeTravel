@@ -154,8 +154,16 @@ mod model {
 
     // -- the timeline -------------------------------------------------------
 
-    /// The exact tempo: the digits over ten to the number of decimal digits.
+    /// The exact tempo: the digits over ten to the number of decimal digits, or,
+    /// for the contract 0.5 spelling `p/q`, the numerator over the denominator.
     fn tempo_value(text: &str) -> BigRational {
+        if let Some((numerator, denominator)) = text.split_once('/') {
+            let numerator: i128 = numerator.parse().expect("a numerator of at most 12 digits");
+            let denominator: i128 = denominator
+                .parse()
+                .expect("a denominator of at most 7 digits");
+            return BigRational::new(numerator.into(), denominator.into());
+        }
         let (whole, decimals) = text.split_once('.').unwrap_or((text, ""));
         let digits: i128 = format!("{whole}{decimals}")
             .parse()
@@ -1697,6 +1705,156 @@ fn model_the_size_guard_counts_distinct_positions_from_the_formula() {
 fn reference_worked_examples_match_the_engine_on_both_paths() {
     for (name, request) in cases::worked_examples() {
         compare(&format!("worked example {name}"), &request);
+    }
+}
+
+/// The request under contract 0.5: the 0.1 request text and the typed request
+/// with the version changed, the tempo spelled as given.
+fn at_0_5(request: &RefRequest, tempo_text: &str) -> (String, TypedGridRequest) {
+    let mut spelled = request.clone();
+    spelled.tempo_text = tempo_text.to_owned();
+    let json = spelled
+        .to_json()
+        .replace(r#""version":"0.1""#, r#""version":"0.5""#);
+    let mut typed_request = typed(&spelled);
+    typed_request.version = "0.5".to_owned();
+    (json, typed_request)
+}
+
+#[test]
+fn reference_a_ratio_tempo_gives_the_grid_of_the_equal_decimal_tempo() {
+    // The planned deterministic generated set, built at run time (no committed
+    // bytes): the worked examples, the 400-request NFR2 matrix and the 400
+    // seeded requests, every one meant to succeed, and the 3 requests meant to
+    // be refused for size. Each success is answered under 0.5 with its tempo
+    // spelled as the decimal, as the reduced ratio, as the digits over a power
+    // of ten when that is a different text, and as the reduced ratio scaled
+    // by a factor that still fits 12 and 7 written digits (unreduced). All
+    // spellings give one grid on the decoded and the typed path, and it is the
+    // model's. A model refusal of a success case fails the test and names it.
+    let sections: Vec<(&str, Vec<RefRequest>)> = vec![
+        (
+            "worked example",
+            cases::worked_examples()
+                .into_iter()
+                .map(|(_, request)| request)
+                .collect(),
+        ),
+        ("matrix", cases::matrix()),
+        ("seeded", cases::seeded(SEED, SEEDED_COUNT)),
+    ];
+    let mut compared = 0;
+    let mut with_unreduced = 0;
+    let mut with_raw = 0;
+    for (section, requests) in sections {
+        for (index, request) in requests.iter().enumerate() {
+            let label = format!("{section} #{index} (tempo {})", request.tempo_text);
+            let spellings = equivalent_spellings(&request.tempo_text);
+            with_unreduced += usize::from(spellings.unreduced.is_some());
+            with_raw += usize::from(spellings.raw.is_some());
+            let mut texts = vec![request.tempo_text.clone(), spellings.reduced.clone()];
+            texts.extend(spellings.raw);
+            texts.extend(spellings.unreduced);
+
+            let (decimal_json, _) = at_0_5(request, &texts[0]);
+            let decimal = answer_encoded(decimal_json.as_bytes());
+            let engine = decimal.as_ref().unwrap_or_else(|error| {
+                panic!("{label}: the engine refused the decimal: {error:?}")
+            });
+            for text in &texts[1..] {
+                let (json, typed_request) = at_0_5(request, text);
+                let from_text = answer_encoded(json.as_bytes());
+                assert!(
+                    from_text == answer_typed(&typed_request),
+                    "{label}: {text}: the decoded and the typed path differ"
+                );
+                assert!(
+                    from_text == decimal,
+                    "{label}: {text} differs from the decimal"
+                );
+            }
+            let mut modelled = request.clone();
+            modelled.tempo_text = spellings.reduced;
+            match solve(&modelled) {
+                Ok(mut expected) => {
+                    expected.version = "0.5".to_owned();
+                    if let Some(difference) = first_difference(engine, &expected) {
+                        panic!("{label}: the engine and the model differ at {difference}");
+                    }
+                }
+                Err(Refusal::TooManyPositions { total }) => panic!(
+                    "{label}: the model refused a case meant to succeed ({total} positions) but the engine answered"
+                ),
+            }
+            compared += 1;
+        }
+    }
+    assert!(compared >= 800, "only {compared} cases compared");
+    println!(
+        "ratio equivalence: {compared} success cases ({with_raw} with a distinct raw spelling, {with_unreduced} with an unreduced spelling) and {} refused cases",
+        cases::refused().len()
+    );
+    assert!(
+        with_raw >= 100,
+        "only {with_raw} cases have a distinct raw spelling"
+    );
+    assert!(
+        with_unreduced >= 600,
+        "only {with_unreduced} cases have an unreduced spelling"
+    );
+
+    // The refused set is refused the same way in every spelling.
+    for (index, request) in cases::refused().iter().enumerate() {
+        let label = format!("refused #{index} (tempo {})", request.tempo_text);
+        let spellings = equivalent_spellings(&request.tempo_text);
+        let mut texts = vec![request.tempo_text.clone(), spellings.reduced];
+        texts.extend(spellings.unreduced);
+        for text in texts {
+            let (json, _) = at_0_5(request, &text);
+            let error = answer_encoded(json.as_bytes())
+                .expect_err(&format!("{label}: {text} was answered"));
+            assert_eq!(error.code, ErrorCode::LimitExceeded, "{label}: {text}");
+            assert_eq!(limit_name(&error), Some("positions"), "{label}: {text}");
+        }
+    }
+}
+
+/// The ratio spellings of a decimal tempo text that the written limits of 0.5
+/// (12 digits before the slash, 7 after) allow.
+struct Spellings {
+    /// The ratio in lowest terms.
+    reduced: String,
+    /// The digits over ten to the number of decimal places, when that text is
+    /// not the reduced one.
+    raw: Option<String>,
+    /// The reduced ratio with both terms multiplied by the largest of a few
+    /// factors that still fit the limits, when one does.
+    unreduced: Option<String>,
+}
+
+fn equivalent_spellings(decimal: &str) -> Spellings {
+    fn gcd(a: u128, b: u128) -> u128 {
+        if b == 0 { a } else { gcd(b, a % b) }
+    }
+    let (whole, places) = decimal.split_once('.').unwrap_or((decimal, ""));
+    let digits: u128 = format!("{whole}{places}").parse().expect("tempo digits");
+    let scale = 10_u128.pow(u32::try_from(places.len()).expect("a few places"));
+    let divisor = gcd(digits, scale);
+    let (numerator, denominator) = (digits / divisor, scale / divisor);
+    let fits = |n: u128, d: u128| n.to_string().len() <= 12 && d.to_string().len() <= 7;
+    assert!(
+        fits(numerator, denominator),
+        "{decimal}: the reduced ratio fits"
+    );
+    let reduced = format!("{numerator}/{denominator}");
+    let raw = format!("{digits}/{scale}");
+    Spellings {
+        raw: (raw != reduced && fits(digits, scale)).then_some(raw),
+        unreduced: [1000, 9, 7, 3, 2]
+            .into_iter()
+            .find(|k| fits(numerator * k, denominator * k))
+            .map(|k| format!("{}/{}", numerator * k, denominator * k)),
+        reduced,
     }
 }
 

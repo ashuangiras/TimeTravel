@@ -1,0 +1,13 @@
+{
+  "name": "bound-offset-largest-success",
+  "description": "Bound pair for offset at tempo 999999999989/1000003 (a ratio no decimal can write): an offset of 1/d frames from the origin, d prime: the target's seconds denominator grows with d. d = 59076622582795179299075681, the largest prime that still fits (its neighbour is 59076622582795179299075759).",
+  "request": {"version":"0.5","operation":"offset","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"1","denominator":"59076622582795179299075681"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"999999999989","denominator":"170141183460469231731687105293883840000"}},"time":{"frame":"0","remainder":{"numerator":"1","denominator":"59076622582795179299075681"}},"elapsedSeconds":{"numerator":"1","denominator":"2835677883974168606355632688000"},"frames":["0","1"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "tempo-ratio-error-order-before-meter",
+  "description": "A zero ratio denominator and a bad meter numerator: the tempo is judged first.",
+  "input": { "text": "{\"version\":\"0.5\",\"tempo\":{\"value\":\"400/0\",\"note\":\"quarter\"},\"meter\":{\"numerator\":99,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
+  "expected": { "kind": "error", "version": "0.5", "code": "invalid-field", "field": "tempo.value", "rule": "tempo-ratio-denominator",
+                "message": "Tempo ratio denominator must be greater than zero." }
+}

@@ -97,9 +97,12 @@ fn fraction_input(numerator: &str, denominator: &str) -> FractionInput {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn versions_the_supported_set_is_0_1_to_0_4_and_0_1_stays_the_error_version() {
-    assert_eq!(SUPPORTED_VERSIONS.as_slice(), ["0.1", "0.2", "0.3", "0.4"]);
-    assert_eq!(LATEST_VERSION, "0.4");
+fn versions_the_supported_set_is_0_1_to_0_5_and_0_1_stays_the_error_version() {
+    assert_eq!(
+        SUPPORTED_VERSIONS.as_slice(),
+        ["0.1", "0.2", "0.3", "0.4", "0.5"]
+    );
+    assert_eq!(LATEST_VERSION, "0.5");
     assert_eq!(timetravel_contract::CURRENT_VERSION, "0.1");
     let zero_one = ContractVersion::parse("0.1").expect("0.1");
     let zero_two = ContractVersion::parse("0.2").expect("0.2");
@@ -898,8 +901,8 @@ fn an_error_found_before_the_version_is_identified_carries_0_1() {
             br#"{"version":"99.0","operation":"resolve"}"#.to_vec(),
         ),
         (
-            "unsupported, 0.5",
-            br#"{"version":"0.5","operation":"resolve"}"#.to_vec(),
+            "unsupported, 0.6",
+            br#"{"version":"0.6","operation":"resolve"}"#.to_vec(),
         ),
     ];
     for (name, input) in before {
@@ -910,11 +913,11 @@ fn an_error_found_before_the_version_is_identified_carries_0_1() {
     assert_eq!(ContractError::engine_failure().version, "0.1");
     assert_eq!(ContractError::unexpected_argument().version, "0.1");
     assert_eq!(ContractError::wasm_start_failure().version, "0.1");
-    // The error lists all four supported versions, comma and space joined.
+    // The error lists all five supported versions, comma and space joined.
     let error = decode_any_request(br#"{"version":"99.0"}"#).unwrap_err();
     assert_eq!(
         encode_error(&error),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
     );
 }
 

@@ -1317,15 +1317,16 @@ fn compat_0_4_the_0_3_record_repeats_the_0_2_record_but_for_the_unsupported_vers
 
 // ---- the unsupported-version answers, apart ------------------------------------------------
 
-/// The unsupported-version error of 0.4 for a requested version, written out: the
+/// The unsupported-version error of 0.5 for a requested version, written out: the
 /// 0.1 envelope (an unsupported version is found before one is identified), the
-/// version as named, and the four supported versions.
+/// version as named, and the five supported versions. The two sentences that list
+/// the versions are literal text here, not built from `SUPPORTED_VERSIONS`.
 fn unsupported_text(requested: &str) -> String {
     format!(
         concat!(
             r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","#,
             r#""code":"unsupported-version","message":"Contract version {requested} is not supported. "#,
-            r#"Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
+            r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}}"#
         ),
         requested = requested
     )
@@ -1399,8 +1400,11 @@ fn compat_0_4_the_unsupported_version_lines_are_the_only_lines_that_change_and_e
         assert_eq!(old.matches(message_old).count(), 1, "{record_name}");
         assert_eq!(old.matches(list_old).count(), 1, "{record_name}");
         let edited = old
-            .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4.")
-            .replace(list_old, r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#);
+            .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.")
+            .replace(
+                list_old,
+                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+            );
         assert_ne!(edited, old, "{record_name}");
         assert_eq!(
             edited, committed,
@@ -1417,7 +1421,7 @@ fn compat_0_4_the_unsupported_version_lines_are_the_only_lines_that_change_and_e
         assert_eq!(error.version, "0.1", "{fixture}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1", "0.2", "0.3", "0.4"].map(str::to_owned)[..]),
+            Some(&["0.1", "0.2", "0.3", "0.4", "0.5"].map(str::to_owned)[..]),
             "{fixture}"
         );
     }
@@ -1441,11 +1445,11 @@ fn grid_request_with_version(version: &str) -> String {
 }
 
 #[test]
-fn compat_0_4_every_other_unsupported_version_lists_the_four_supported_ones() {
+fn compat_0_4_every_other_unsupported_version_lists_the_five_supported_ones() {
     // The rule is general: any well-formed version this build does not support,
-    // `"0.5"` first of them, is `unsupported-version` in the 0.1 envelope, naming
-    // what was requested and the four supported versions.
-    for version in ["99.0", "0.5", "0.9", "1.0", "0.0", "0.10", "2.0"] {
+    // `"0.6"` first of them, is `unsupported-version` in the 0.1 envelope, naming
+    // what was requested and the five supported versions.
+    for version in ["99.0", "0.6", "0.9", "1.0", "0.0", "0.10", "2.0"] {
         let request = grid_request_with_version(version);
         assert_eq!(
             dispatcher_text(request.as_bytes()),
@@ -1453,13 +1457,15 @@ fn compat_0_4_every_other_unsupported_version_lists_the_four_supported_ones() {
             "{version}"
         );
     }
-    // 0.4 itself is supported: the same request at 0.4 is a result.
-    let supported = dispatcher_text(grid_request_with_version("0.4").as_bytes());
-    assert!(
-        supported.starts_with(r#"{"kind":"grid-result","version":"0.4","#),
-        "{}",
-        &supported[..supported.len().min(80)]
-    );
+    // 0.4 and 0.5 themselves are supported: the same request at each is a result.
+    for version in ["0.4", "0.5"] {
+        let supported = dispatcher_text(grid_request_with_version(version).as_bytes());
+        assert!(
+            supported.starts_with(&format!(r#"{{"kind":"grid-result","version":"{version}","#)),
+            "{}",
+            &supported[..supported.len().min(80)]
+        );
+    }
 }
 
 // ---- the replays under 0.4 -----------------------------------------------------------------

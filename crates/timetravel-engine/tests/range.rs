@@ -15,6 +15,8 @@ fn documented() -> Limits {
     Limits {
         tempo_whole_digits: limits::TEMPO_WHOLE_DIGITS,
         tempo_decimal_digits: limits::TEMPO_DECIMAL_DIGITS,
+        tempo_numerator_digits: limits::TEMPO_NUMERATOR_DIGITS,
+        tempo_denominator_digits: limits::TEMPO_DENOMINATOR_DIGITS,
         sample_rate: limits::SAMPLE_RATE,
         start_bar: limits::START_BAR,
         bar_count: limits::BAR_COUNT,

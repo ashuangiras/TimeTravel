@@ -56,7 +56,7 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1, 0.2, 0.3 and 0.4, and a request
+//! The messages are contract versions 0.1, 0.2, 0.3, 0.4 and 0.5, and a request
 //! names one exact version. Request fields are strict: a field the version does
 //! not define is refused. A 0.1 request is a grid request and is answered
 //! exactly as in 0.1, and `operation` is an unknown field in it. A 0.2 request
@@ -68,7 +68,10 @@
 //! `"0.3"`. A 0.4 request may also name `phase`, `unphase`, `coincidence`,
 //! `window` or `count`, which exist from 0.4 only: a 0.3 request that names one
 //! keeps the 0.3 error, and a 0.4 request of an older operation is the 0.3
-//! request with the version `"0.4"`. An error carries the request's version
+//! request with the version `"0.4"`. A 0.5 request is a 0.4 request with the
+//! version `"0.5"`, except that its tempo text may also be a ratio such as
+//! `400/3` ([`ContractVersion::tempo_forms`]); the same text at 0.4 or earlier is
+//! refused as it always was. An error carries the request's version
 //! once the decoder has identified a supported one, and `0.1` before that
 //! ([`CURRENT_VERSION`]). Result and error documents are open: a later minor
 //! version may add fields, and a caller ignores the ones it does not know, as
@@ -152,5 +155,6 @@ pub use result::{
     ResolveResult, SignedFraction, UnavailableSpan, UnphaseResult, WindowBounds, WindowResult,
 };
 pub use version::{
-    CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,
+    CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, TempoForms,
+    is_major_minor,
 };

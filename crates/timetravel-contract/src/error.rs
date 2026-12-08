@@ -32,7 +32,10 @@ pub enum ErrorCode {
     /// 0.2 also `decimal-text` and `item-form`, and from 0.3 also
     /// `before-origin` (an `offset` target before the start of bar 1), and
     /// from 0.4 also `unit-mix` (a `coincidence` request that mixes `spans`
-    /// with another unit in an unequal grouping; the engine raises it).
+    /// with another unit in an unequal grouping; the engine raises it), and
+    /// from 0.5 also `tempo-ratio-text` and `tempo-ratio-denominator` (a ratio
+    /// tempo such as `400/3` that is badly written, or whose denominator is
+    /// zero).
     InvalidField,
     /// The version is well formed but not supported.
     ///
@@ -90,6 +93,7 @@ impl ErrorCode {
 ///
 /// The names are those of [`crate::limits`]: `request-bytes`,
 /// `json-nesting-depth`, `tempo-whole-digits`, `tempo-decimal-digits`,
+/// (from 0.5 also `tempo-numerator-digits` and `tempo-denominator-digits`),
 /// `sample-rate`, `start-bar`, `bar-count`, `division`,
 /// `divisions-per-request` and `positions` (all `limit-exceeded`), from
 /// contract 0.2 also `points-per-request`, `bar-number` and

@@ -1597,12 +1597,12 @@ fn timing_an_error_carries_the_identified_version_and_one_found_before_it_carrie
         "not json".to_owned(),
         r#"{"operation":"locate"}"#.to_owned(),
         r#"{"version":"3","operation":"locate"}"#.to_owned(),
-        r#"{"version":"0.5","operation":"locate"}"#.to_owned(),
+        r#"{"version":"0.6","operation":"locate"}"#.to_owned(),
         r#"{"version":"99.0","operation":"offset"}"#.to_owned(),
     ] {
         assert_eq!(refused(&doc).version, "0.1", "{doc}");
     }
-    let error = refused(r#"{"version":"0.5","operation":"locate"}"#);
+    let error = refused(r#"{"version":"0.6","operation":"locate"}"#);
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
     assert_eq!(
         error.supported_versions.as_deref(),
@@ -1611,7 +1611,8 @@ fn timing_an_error_carries_the_identified_version_and_one_found_before_it_carrie
                 "0.1".to_owned(),
                 "0.2".to_owned(),
                 "0.3".to_owned(),
-                "0.4".to_owned()
+                "0.4".to_owned(),
+                "0.5".to_owned()
             ][..]
         )
     );

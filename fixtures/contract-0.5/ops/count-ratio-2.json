@@ -1,0 +1,12 @@
+{
+  "name": "count-ratio-2",
+  "description": "Count: 7/2 dotted eighth notes a minute, 7/8 grouped 2+2+3: 1,000 frames across the bar line, division 3, assign nearest-frame.",
+  "request": {"version":"0.5","operation":"count","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"window":{"firstFrame":"3839500","endFrameExclusive":"3840500"},"divisions":[3],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.5",
+    "window": {"firstFrame":"3839500","endFrameExclusive":"3840500","frameCount":"1000"},
+    "count": "1",
+    "unavailableSpans": []
+  }
+}

@@ -70,8 +70,8 @@ Keyed by (operation, field, rule or limit). `code` is `invalid-field` unless sta
 
 ### The version error (the two changed fixtures)
 
-`Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.`
-with `"supportedVersions":["0.1","0.2","0.3","0.4"]`. Envelope `version` stays `"0.1"` and
+`Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.`
+with `"supportedVersions":["0.1","0.2","0.3","0.4","0.5"]`. Envelope `version` stays `"0.1"` and
 `requestedVersion` is unchanged. (`fixtures/raw/version-99-0.json` and
 `fixtures/raw/unsupported-version-0-9.json`.)
 
@@ -101,3 +101,15 @@ with `"supportedVersions":["0.1","0.2","0.3","0.4"]`. Envelope `version` stays `
   window", the grid one keeps its 0.1 wording (WI5c is a grid request).
 - The description of `unsupported-version-0-9.json` changes from "now including 0.3" to "now
   including 0.4" (a description, not part of the expected answer).
+
+## Contract 0.5: the ratio tempo messages (field `tempo.value`)
+
+| Rule or limit | Message |
+|---|---|
+| `tempo-ratio-text` | A ratio tempo must be written as two whole numbers separated by one slash, such as 400/3: digits only, with no sign, space or decimal point. |
+| `tempo-numerator-digits` (12) | Tempo ratio has more than 12 digits before the slash. |
+| `tempo-denominator-digits` (7) | Tempo ratio has more than 7 digits after the slash. |
+| `tempo-ratio-denominator` | Tempo ratio denominator must be greater than zero. |
+| `greater-than-zero` (numerator) | the existing tempo message |
+
+A slash at 0.1 to 0.4 keeps the existing `tempo-text` message, carrying the request's version.

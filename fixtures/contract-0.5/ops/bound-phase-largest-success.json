@@ -1,0 +1,15 @@
+{
+  "name": "bound-phase-largest-success",
+  "description": "Bound pair for phase at tempo 999999999989/1000003 (a ratio no decimal can write): a cycle of 1/d whole notes, d prime: the cycle index of the start of bar 2 grows with d (the cycle summary is the first value to leave the bound, so the refusal names cycleLength). d = 170141183462340784749772943, the largest prime that still fits (its neighbour is 170141183462340784749773059).",
+  "request": {"version":"0.5","operation":"phase","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"170141183462340784749772943"},"unit":"whole-notes"},"points":[{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.5",
+    "cycleFrames": {"numerator":"11520034560000","denominator":"170141183460469231731687194367752497627"},
+    "loopCycles": "170141183460469231731687194367752497627",
+    "loopFrames": "11520034560000",
+    "points": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"170141183462340784749772943","phase":{"numerator":"0","denominator":"1"}}
+    ]
+  }
+}

@@ -144,8 +144,10 @@ pub struct Tl {
     pub name: &'static str,
     /// The `tempo`, `meter`, `beatGrouping` and `sampleRate` members.
     pub json: &'static str,
-    /// Quarter notes a minute (a whole number in every timeline here).
+    /// Quarter notes a minute: `tempo / tempo_den` (a whole number in the 0.4
+    /// timelines, where `tempo_den` is 1; a ratio in the 0.5 ones).
     tempo: i128,
+    tempo_den: i128,
     meter: (i128, i128),
     grouping: &'static [i128],
     pub rate: i128,
@@ -156,6 +158,7 @@ pub const TA: Tl = Tl {
     name: "TA",
     json: r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#,
     tempo: 120,
+    tempo_den: 1,
     meter: (4, 4),
     grouping: &[1, 1, 1, 1],
     rate: 48_000,
@@ -166,6 +169,7 @@ pub const TB: Tl = Tl {
     name: "TB",
     json: r#""tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100"#,
     tempo: 128,
+    tempo_den: 1,
     meter: (4, 4),
     grouping: &[1, 1, 1, 1],
     rate: 44_100,
@@ -176,6 +180,7 @@ pub const TC: Tl = Tl {
     name: "TC",
     json: r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000"#,
     tempo: 120,
+    tempo_den: 1,
     meter: (7, 8),
     grouping: &[2, 2, 3],
     rate: 48_000,
@@ -186,6 +191,7 @@ pub const TE: Tl = Tl {
     name: "TE",
     json: r#""tempo":{"value":"128","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100"#,
     tempo: 128,
+    tempo_den: 1,
     meter: (7, 8),
     grouping: &[2, 2, 3],
     rate: 44_100,
@@ -197,6 +203,7 @@ pub const TF: Tl = Tl {
     name: "TF",
     json: r#""tempo":{"value":"130","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#,
     tempo: 130,
+    tempo_den: 1,
     meter: (4, 4),
     grouping: &[1, 1, 1, 1],
     rate: 48_000,
@@ -207,6 +214,7 @@ pub const TG: Tl = Tl {
     name: "TG",
     json: r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":10,"denominator":8},"beatGrouping":[2,3,2,3],"sampleRate":48000"#,
     tempo: 120,
+    tempo_den: 1,
     meter: (10, 8),
     grouping: &[2, 3, 2, 3],
     rate: 48_000,
@@ -215,10 +223,70 @@ pub const TG: Tl = Tl {
 /// Every timeline the seeded matrix draws from.
 pub const TIMELINES: [&Tl; 6] = [&TA, &TB, &TC, &TE, &TF, &TG];
 
+/// 400/3 quarter notes a minute, 4/4 as 1+1+1+1, 48 kHz: a bar is 86,400 frames.
+pub const TR1: Tl = Tl {
+    name: "TR1",
+    json: r#""tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#,
+    tempo: 400,
+    tempo_den: 3,
+    meter: (4, 4),
+    grouping: &[1, 1, 1, 1],
+    rate: 48_000,
+};
+
+/// 800/6 (the same tempo as TR1, written unreduced), 7/8 as 2+2+3, 44.1 kHz.
+pub const TR2: Tl = Tl {
+    name: "TR2",
+    json: r#""tempo":{"value":"800/6","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100"#,
+    tempo: 800,
+    tempo_den: 6,
+    meter: (7, 8),
+    grouping: &[2, 2, 3],
+    rate: 44_100,
+};
+
+/// 3/7 quarter notes a minute (a bar is longer than 26 million frames), 4/4, 48 kHz.
+pub const TR3: Tl = Tl {
+    name: "TR3",
+    json: r#""tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#,
+    tempo: 3,
+    tempo_den: 7,
+    meter: (4, 4),
+    grouping: &[1, 1, 1, 1],
+    rate: 48_000,
+};
+
+/// 1000003/1000 (a ratio no 6-digit decimal writes), 10/8 as 2+3+2+3, 48 kHz.
+pub const TR4: Tl = Tl {
+    name: "TR4",
+    json: r#""tempo":{"value":"1000003/1000","note":"quarter"},"meter":{"numerator":10,"denominator":8},"beatGrouping":[2,3,2,3],"sampleRate":48000"#,
+    tempo: 1_000_003,
+    tempo_den: 1000,
+    meter: (10, 8),
+    grouping: &[2, 3, 2, 3],
+    rate: 48_000,
+};
+
+/// The ratio timelines of the seeded 0.5 matrix.
+pub const RATIO_TIMELINES: [&Tl; 4] = [&TR1, &TR2, &TR3, &TR4];
+
+/// LD-3: 6199999999/1000000 dotted thirty-second notes a minute, 31/32 as one span of
+/// 31, 1 MHz: a bar of about 200,000.00003 frames. The model counts quarter notes, so
+/// the tempo is the same speed in quarter notes: 6199999999 * (3/64) / (1/4).
+pub const TLD: Tl = Tl {
+    name: "LD-3",
+    json: r#""tempo":{"value":"6199999999/1000000","note":"thirty-second","dotted":true},"meter":{"numerator":31,"denominator":32},"beatGrouping":[31],"sampleRate":1000000"#,
+    tempo: 18_599_999_997,
+    tempo_den: 16_000_000,
+    meter: (31, 32),
+    grouping: &[31],
+    rate: 1_000_000,
+};
+
 impl Tl {
     /// One whole note, in frames.
     pub fn whole_note(&self) -> Q {
-        q(240 * self.rate, self.tempo)
+        q(240 * self.rate * self.tempo_den, self.tempo)
     }
 
     fn unit(&self) -> Q {
@@ -1112,11 +1180,33 @@ fn seeded_cycle(generator: &mut Generator, spans_allowed: bool) -> Cycle {
 /// `phase`, 40 `unphase` and 30 `coincidence` requests, each with the response the
 /// model expects. The same seed always gives the same set.
 pub fn seeded_cases(seed: u64) -> Vec<SeededCase> {
+    seeded_cases_over(seed, &TIMELINES, [&TA, &TB, &TF, &TC])
+}
+
+/// The seeded 0.5 matrix: the same generator over the four ratio timelines, each
+/// request and response naming version 0.5 (the model writes `"version":"0.4"`;
+/// that member is the only text that differs between the two contracts here).
+pub fn seeded_ratio_cases(seed: u64) -> Vec<SeededCase> {
+    let at_0_5 = |text: String| {
+        assert!(text.contains(r#""version":"0.4""#));
+        text.replace(r#""version":"0.4""#, r#""version":"0.5""#)
+    };
+    seeded_cases_over(seed, &RATIO_TIMELINES, [&TR1, &TR2, &TR3, &TR4])
+        .into_iter()
+        .map(|case| SeededCase {
+            label: format!("ratio-{}", case.label),
+            request: at_0_5(case.request),
+            expected: at_0_5(case.expected),
+        })
+        .collect()
+}
+
+fn seeded_cases_over(seed: u64, timelines: &[&Tl], terminal: [&Tl; 4]) -> Vec<SeededCase> {
     let mut generator = Generator(seed);
     let mut cases = Vec::new();
 
     for number in 1..=60 {
-        let tl = *generator.pick(&TIMELINES);
+        let tl = *generator.pick(timelines);
         let (divisions, fine) = seeded_divisions(&mut generator, true);
         let mut query = seeded_window(&mut generator, tl, fine);
         query.divisions = divisions;
@@ -1133,7 +1223,7 @@ pub fn seeded_cases(seed: u64) -> Vec<SeededCase> {
     // The terminal edge: the last windows of the timeline, valid up to the endpoint
     // and refused one frame beyond it, under both assignments, on a timeline whose
     // end is a whole number of frames and on ones whose end is not.
-    for tl in [&TA, &TB, &TF, &TC] {
+    for tl in terminal {
         for assign in ["time", "nearest-frame"] {
             let nearest = assign == "nearest-frame";
             let last = endpoint(tl, nearest);
@@ -1164,7 +1254,7 @@ pub fn seeded_cases(seed: u64) -> Vec<SeededCase> {
     // few small divisions. `count` answers them all; the `window` of one that holds
     // more than 200,000 positions is the refusal for size, decided from the count.
     for number in 1..=12 {
-        let tl = *generator.pick(&TIMELINES);
+        let tl = *generator.pick(timelines);
         let divisions: Vec<u64> = (0..generator.between(1, 3))
             .map(|_| *generator.pick(&SMALL_DIVISIONS))
             .collect();
@@ -1194,7 +1284,7 @@ pub fn seeded_cases(seed: u64) -> Vec<SeededCase> {
     }
 
     for number in 1..=40 {
-        let tl = *generator.pick(&TIMELINES);
+        let tl = *generator.pick(timelines);
         let cycle = seeded_cycle(&mut generator, true);
         let anchor = seeded_instant(&mut generator, tl, 6);
         let with_anchor = generator.chance(3);
@@ -1219,7 +1309,7 @@ pub fn seeded_cases(seed: u64) -> Vec<SeededCase> {
     }
 
     for number in 1..=40 {
-        let tl = *generator.pick(&TIMELINES);
+        let tl = *generator.pick(timelines);
         let cycle = seeded_cycle(&mut generator, true);
         // An anchor deep enough that a few cycles back stay on the timeline, and items
         // that do (a cycle that is a long stretch is kept to a few bars).
@@ -1265,7 +1355,7 @@ pub fn seeded_cases(seed: u64) -> Vec<SeededCase> {
     }
 
     for number in 1..=30 {
-        let tl = *generator.pick(&TIMELINES);
+        let tl = *generator.pick(timelines);
         let lengths = generator.between(1, 4);
         let mut cycles: Vec<Cycle> = Vec::new();
         for _ in 0..lengths {

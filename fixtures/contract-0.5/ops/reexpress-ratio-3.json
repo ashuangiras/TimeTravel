@@ -1,0 +1,13 @@
+{
+  "name": "reexpress-ratio-3",
+  "description": "Reexpress: 3/7 quarter notes a minute: frame 1 and a coordinate at 8 and 192 kHz.",
+  "request": {"version":"0.5","operation":"reexpress","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"points":[{"frame":"1"},{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"2"}}}],"sampleRates":[8000,192000]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.5",
+    "points": [
+      {"elapsedSeconds":{"numerator":"1","denominator":"44100"},"atRates":[{"sampleRate":8000,"time":{"frame":"0","remainder":{"numerator":"80","denominator":"441"}},"frames":["0","1"]},{"sampleRate":192000,"time":{"frame":"4","remainder":{"numerator":"52","denominator":"147"}},"frames":["4","5"]}]},
+      {"elapsedSeconds":{"numerator":"210","denominator":"1"},"atRates":[{"sampleRate":8000,"time":{"frame":"1680000","remainder":{"numerator":"0","denominator":"1"}},"frames":["1680000"]},{"sampleRate":192000,"time":{"frame":"40320000","remainder":{"numerator":"0","denominator":"1"}},"frames":["40320000"]}]}
+    ]
+  }
+}

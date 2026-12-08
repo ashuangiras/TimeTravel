@@ -1,0 +1,18 @@
+{
+  "name": "unphase-ratio-1",
+  "description": "Unphase: 400/3, a cycle of 1 bar anchored at (2,1,0): cycle -1 phase 1/2 is bar 1 span 3.",
+  "request": {"version":"0.5","operation":"unphase","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"anchor":{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},"items":[{"cycle":"-1","phase":{"numerator":"1","denominator":"2"}},{"cycle":"0","phase":{"numerator":"1","denominator":"3"}},{"cycle":"2","phase":{"numerator":"0","denominator":"1"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.5",
+    "cycleFrames": {"numerator":"86400","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "86400",
+    "points": [
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"43200","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"10"},"frames":["43200"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"115200","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"12","denominator":"5"},"frames":["115200"],"divisions":[]},
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"259200","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"27","denominator":"5"},"frames":["259200"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

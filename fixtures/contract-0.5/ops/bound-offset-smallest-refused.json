@@ -1,0 +1,14 @@
+{
+  "name": "bound-offset-smallest-refused",
+  "description": "Bound pair for offset at tempo 999999999989/1000003 (a ratio no decimal can write): an offset of 1/d frames from the origin, d prime: the target's seconds denominator grows with d. d = 59076622582795179299075759, the smallest prime that is refused (its neighbour is 59076622582795179299075681).",
+  "request": {"version":"0.5","operation":"offset","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"1","denominator":"59076622582795179299075759"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "error",
+    "version": "0.5",
+    "code": "unrepresentable-value",
+    "field": "items[0]",
+    "rule": "exact-value-bound",
+    "limit": {"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},
+    "message": "A required exact value is too large to represent."
+  }
+}

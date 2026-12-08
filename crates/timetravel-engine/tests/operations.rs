@@ -856,7 +856,7 @@ fn ops_an_error_carries_the_version_the_decoder_identified_and_otherwise_0_1() {
         "a limit found by EngineApi"
     );
     // Found before it: 0.1, whatever the request named.
-    assert_eq!(refused(&one_bar("0.5", "1")).version, "0.1");
+    assert_eq!(refused(&one_bar("0.6", "1")).version, "0.1");
     assert_eq!(refused(&one_bar("99", "1")).version, "0.1");
     assert_eq!(refused("{not json").version, "0.1");
     assert_eq!(
@@ -1005,7 +1005,7 @@ fn ops_the_typed_entries_refuse_what_the_encoded_ones_refuse() {
             .as_deref(),
         Some("version-format")
     );
-    request.version = "0.5".to_owned();
+    request.version = "0.6".to_owned();
     assert_eq!(
         answer_resolve_typed(&request).expect_err("refused").code,
         ErrorCode::UnsupportedVersion

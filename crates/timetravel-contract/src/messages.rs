@@ -541,6 +541,52 @@ impl ContractError {
         )
     }
 
+    /// A tempo text that contains a slash (contract 0.5) is not exactly two
+    /// non-empty strings of ASCII digits separated by one slash: a sign, a
+    /// space, a decimal point, an exponent, a second slash or a missing part.
+    #[must_use]
+    pub fn tempo_ratio_text() -> Self {
+        Self::field_rule(
+            "tempo.value",
+            "tempo-ratio-text",
+            "A ratio tempo must be written as two whole numbers separated by one slash, such as 400/3: digits only, with no sign, space or decimal point.",
+        )
+    }
+
+    /// The ratio tempo has more than 12 digits before the slash, counted as
+    /// supplied (contract 0.5).
+    #[must_use]
+    pub fn tempo_numerator_digits() -> Self {
+        Self::limit_exceeded(
+            Some("tempo.value"),
+            "tempo-numerator-digits",
+            &limits::TEMPO_NUMERATOR_DIGITS.to_string(),
+            "Tempo ratio has more than 12 digits before the slash.",
+        )
+    }
+
+    /// The ratio tempo has more than 7 digits after the slash, counted as
+    /// supplied (contract 0.5).
+    #[must_use]
+    pub fn tempo_denominator_digits() -> Self {
+        Self::limit_exceeded(
+            Some("tempo.value"),
+            "tempo-denominator-digits",
+            &limits::TEMPO_DENOMINATOR_DIGITS.to_string(),
+            "Tempo ratio has more than 7 digits after the slash.",
+        )
+    }
+
+    /// The ratio tempo's denominator reads as zero (contract 0.5).
+    #[must_use]
+    pub fn tempo_ratio_denominator() -> Self {
+        Self::field_rule(
+            "tempo.value",
+            "tempo-ratio-denominator",
+            "Tempo ratio denominator must be greater than zero.",
+        )
+    }
+
     /// The request lists more than 64 divisions, counted as supplied (BR1.6).
     #[must_use]
     pub fn divisions_per_request() -> Self {

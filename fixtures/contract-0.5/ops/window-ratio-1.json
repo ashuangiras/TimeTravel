@@ -1,0 +1,25 @@
+{
+  "name": "window-ratio-1",
+  "description": "Window: 400/3, 4/4: the whole of bar 1 (frames 0 to 86,399), division 3, assign time.",
+  "request": {"version":"0.5","operation":"window","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"86400"},"divisions":[3]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.5",
+    "window": {"firstFrame":"0","endFrameExclusive":"86400","frameCount":"86400"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"7200","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"20"},"frames":["7200"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"14400","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"10"},"frames":["14400"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"21600","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"20"},"frames":["21600"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"28800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"5"},"frames":["28800"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"36000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"4"},"frames":["36000"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"43200","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"10"},"frames":["43200"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"50400","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"21","denominator":"20"},"frames":["50400"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"57600","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"6","denominator":"5"},"frames":["57600"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"64800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"27","denominator":"20"},"frames":["64800"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"72000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"2"},"frames":["72000"],"divisions":[3]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"79200","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"33","denominator":"20"},"frames":["79200"],"divisions":[3]}
+    ],
+    "unavailableSpans": []
+  }
+}

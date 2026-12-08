@@ -1,0 +1,12 @@
+{
+  "name": "bound-reexpress-largest-success",
+  "description": "Bound pair for reexpress at tempo 999999999989/1000003 (a ratio no decimal can write): the coordinate fraction 1/d, d prime, reexpressed at 44,100 Hz. d = 170141183462340784749772943, the largest prime that still fits (its neighbour is 170141183462340784749773059).",
+  "request": {"version":"0.5","operation":"reexpress","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"170141183462340784749772943"}}}],"sampleRates":[44100]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.5",
+    "points": [
+      {"elapsedSeconds":{"numerator":"60000180","denominator":"170141183460469231731687194367752497627"},"atRates":[{"sampleRate":44100,"time":{"frame":"0","remainder":{"numerator":"2646007938000","denominator":"170141183460469231731687194367752497627"}},"frames":["0","1"]}]}
+    ]
+  }
+}

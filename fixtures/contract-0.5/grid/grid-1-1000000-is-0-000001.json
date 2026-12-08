@@ -1,0 +1,15 @@
+{
+  "name": "grid-1-1000000-is-0-000001",
+  "description": "1/1000000 is the smallest decimal tempo 0.000001 written as a ratio.",
+  "request": {"version":"0.5","tempo":{"value":"1/1000000","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.5",
+    "range": {"startBar":1,"barCount":1,"firstFrame":"0","endFrameExclusive":"11520000000000","frameCount":"11520000000000"},
+    "bars": [
+      {"bar":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"11520000000000","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"2880000000000","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"2880000000000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"5760000000000","remainder":{"numerator":"0","denominator":"1"}}},{"span":3,"start":{"frame":"5760000000000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"8640000000000","remainder":{"numerator":"0","denominator":"1"}}},{"span":4,"start":{"frame":"8640000000000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"11520000000000","remainder":{"numerator":"0","denominator":"1"}}}]}
+    ],
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

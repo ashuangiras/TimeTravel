@@ -15,14 +15,18 @@ use timetravel_contract::fixtures::{
 };
 use timetravel_contract::{
     Answer, AnswerOutcome, AnyRequest, Assign, ContractError, CoordinateInput, CycleLengthInput,
-    DurationUnit, ErrorCode, FractionInput, InstantInput, Meter, Outcome, Tempo, WholeNumber,
-    decode_any_request, decode_request, encode_answer, encode_answer_outcome, encode_error, limits,
+    DurationUnit, ErrorCode, FractionInput, InstantInput, Meter, Outcome, ReexpressPoint, Tempo,
+    TimeInput, WholeNumber, decode_any_request, decode_request, encode_answer,
+    encode_answer_outcome, encode_error, limits,
 };
 use timetravel_engine::api::{
-    TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedFraction,
-    TypedInstant, TypedMeter, TypedPhaseRequest, TypedTempo, TypedUnphaseItem, TypedUnphaseRequest,
-    TypedWindow, TypedWindowRequest, answer, answer_any_encoded, answer_coincidence_typed,
-    answer_count_typed, answer_encoded, answer_phase_typed, answer_unphase_typed,
+    TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedDuration,
+    TypedFraction, TypedGridRequest, TypedInstant, TypedLocateRequest, TypedMeter, TypedOffsetItem,
+    TypedOffsetRequest, TypedPhaseRequest, TypedPoint, TypedReexpressRequest, TypedResolveRequest,
+    TypedSignedFraction, TypedTempo, TypedTime, TypedUnphaseItem, TypedUnphaseRequest, TypedWindow,
+    TypedWindowRequest, answer, answer_any_encoded, answer_coincidence_typed, answer_count_typed,
+    answer_encoded, answer_locate_typed, answer_offset_typed, answer_phase_typed,
+    answer_reexpress_typed, answer_resolve_typed, answer_typed, answer_unphase_typed,
     answer_window_typed,
 };
 use timetravel_engine::generator::FrameRounding;
@@ -681,7 +685,117 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
             })
             .map(Answer::Coincidence)
         }
-        other => panic!("not a 0.4 operation: {other:?}"),
+        AnyRequest::Grid(grid) => answer_typed(&TypedGridRequest {
+            version: grid.version.as_str().to_owned(),
+            tempo: typed_tempo(&grid.tempo),
+            meter: typed_meter(&grid.meter),
+            beat_grouping: numbers(&grid.beat_grouping),
+            sample_rate: grid.sample_rate.to_u64().expect("a rate"),
+            start_bar: grid.start_bar.to_u64().expect("a bar"),
+            bar_count: grid.bar_count.to_u64().expect("a count"),
+            divisions: numbers(&grid.divisions),
+            frame_rounding: typed_rounding(grid.frame_rounding.as_deref()),
+        })
+        .map(Answer::Grid),
+        AnyRequest::Resolve(resolve) => answer_resolve_typed(&TypedResolveRequest {
+            version: resolve.version.as_str().to_owned(),
+            tempo: typed_tempo(&resolve.tempo),
+            meter: typed_meter(&resolve.meter),
+            beat_grouping: numbers(&resolve.beat_grouping),
+            sample_rate: resolve.sample_rate.to_u64().expect("a rate"),
+            points: resolve.points.iter().map(typed_coordinate).collect(),
+            divisions: numbers(&resolve.divisions),
+            frame_rounding: typed_rounding(resolve.frame_rounding.as_deref()),
+        })
+        .map(Answer::Resolve),
+        AnyRequest::Reexpress(reexpress) => answer_reexpress_typed(&TypedReexpressRequest {
+            version: reexpress.version.as_str().to_owned(),
+            tempo: typed_tempo(&reexpress.tempo),
+            meter: typed_meter(&reexpress.meter),
+            beat_grouping: numbers(&reexpress.beat_grouping),
+            sample_rate: reexpress.sample_rate.to_u64().expect("a rate"),
+            points: reexpress
+                .points
+                .iter()
+                .map(|point| match point {
+                    ReexpressPoint::Coordinate(coordinate) => {
+                        TypedPoint::Coordinate(typed_coordinate(coordinate))
+                    }
+                    ReexpressPoint::Frame { frame, remainder } => TypedPoint::Frame {
+                        frame: frame.as_str().parse().expect("a frame"),
+                        remainder: remainder.as_ref().map(typed_fraction),
+                    },
+                })
+                .collect(),
+            sample_rates: numbers(&reexpress.sample_rates),
+            frame_rounding: typed_rounding(reexpress.frame_rounding.as_deref()),
+        })
+        .map(Answer::Reexpress),
+        AnyRequest::Locate(locate) => answer_locate_typed(&TypedLocateRequest {
+            version: locate.version.as_str().to_owned(),
+            tempo: typed_tempo(&locate.tempo),
+            meter: typed_meter(&locate.meter),
+            beat_grouping: numbers(&locate.beat_grouping),
+            sample_rate: locate.sample_rate.to_u64().expect("a rate"),
+            times: locate
+                .times
+                .iter()
+                .map(|time| match time {
+                    TimeInput::Frame { frame, remainder } => TypedTime::Frame {
+                        frame: frame.as_str().parse().expect("a frame"),
+                        remainder: remainder.as_ref().map(typed_fraction),
+                    },
+                    TimeInput::Seconds(seconds) => TypedTime::Seconds(typed_fraction(seconds)),
+                })
+                .collect(),
+            divisions: numbers(&locate.divisions),
+            frame_rounding: typed_rounding(locate.frame_rounding.as_deref()),
+        })
+        .map(Answer::Locate),
+        AnyRequest::Offset(offset) => answer_offset_typed(&TypedOffsetRequest {
+            version: offset.version.as_str().to_owned(),
+            tempo: typed_tempo(&offset.tempo),
+            meter: typed_meter(&offset.meter),
+            beat_grouping: numbers(&offset.beat_grouping),
+            sample_rate: offset.sample_rate.to_u64().expect("a rate"),
+            items: offset
+                .items
+                .iter()
+                .map(|item| TypedOffsetItem {
+                    from: typed_coordinate(&item.from),
+                    by: TypedDuration {
+                        amount: TypedSignedFraction {
+                            numerator: {
+                                let magnitude: i128 = item
+                                    .by
+                                    .amount
+                                    .numerator
+                                    .magnitude()
+                                    .as_str()
+                                    .parse()
+                                    .expect("a numerator");
+                                if item.by.amount.numerator.is_negative() {
+                                    -magnitude
+                                } else {
+                                    magnitude
+                                }
+                            },
+                            denominator: item
+                                .by
+                                .amount
+                                .denominator
+                                .as_str()
+                                .parse()
+                                .expect("a denominator"),
+                        },
+                        unit: DurationUnit::from_name(&item.by.unit).expect("a unit"),
+                    },
+                })
+                .collect(),
+            divisions: numbers(&offset.divisions),
+            frame_rounding: typed_rounding(offset.frame_rounding.as_deref()),
+        })
+        .map(Answer::Offset),
     }
 }
 
@@ -1032,7 +1146,7 @@ fn fixtures_raw_the_38_cases_of_contract_0_4_have_the_errors_the_contract_table_
 }
 
 #[test]
-fn fixtures_raw_the_two_changed_cases_list_the_four_supported_versions() {
+fn fixtures_raw_the_two_changed_cases_list_the_five_supported_versions() {
     for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
         let (_, case) = raw_cases()
             .into_iter()
@@ -1048,17 +1162,156 @@ fn fixtures_raw_the_two_changed_cases_list_the_four_supported_versions() {
                     "0.1".to_owned(),
                     "0.2".to_owned(),
                     "0.3".to_owned(),
-                    "0.4".to_owned()
+                    "0.4".to_owned(),
+                    "0.5".to_owned()
                 ][..]
             )
         );
         assert_eq!(
             case.expected.message,
             format!(
-                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4."
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5."
             )
         );
         let error = answer_any_encoded(&case.input.to_bytes()).expect_err("unsupported");
         assert_eq!(&error, &case.expected);
     }
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.5: the exact rational tempo fixtures under `fixtures/contract-0.5/`
+//
+// Derived by the Python model in `fixtures/derivation/` before the engine
+// accepted `p/q`. Each file is answered by the decoded entry and by the typed
+// entry of its operation; an error example expects the exact error document.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn contract_0_5_every_grid_fixture_gives_its_recorded_result() {
+    let paths = files("contract-0.5/grid");
+    assert_eq!(paths.len(), 13);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable fixture");
+        let fixture = parse_grid_fixture(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), fixture.name);
+        let Outcome::GridResult(expected) = &fixture.expected else {
+            panic!("{}: a success fixture expects a result", path.display());
+        };
+        let decoded = answer_encoded(fixture.request.as_bytes());
+        assert_eq!(decoded.as_ref(), Ok(expected), "{}", fixture.name);
+        let typed = answer_through_the_typed_entry(&fixture.request)
+            .unwrap_or_else(|error| panic!("{} (typed): {error:?}", fixture.name));
+        assert_eq!(
+            typed,
+            Answer::Grid(expected.clone()),
+            "{} (typed)",
+            fixture.name
+        );
+    }
+}
+
+#[test]
+fn contract_0_5_every_operation_fixture_gives_its_recorded_outcome() {
+    let examples = {
+        let mut all = Vec::new();
+        for path in files("contract-0.5/ops") {
+            let text = fs::read_to_string(&path).expect("a readable example");
+            let example = parse_operation_example(&text)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+            all.push((path, example));
+        }
+        all
+    };
+    // 27 ratio examples (9 operations, 3 timelines) and 14 bound pairs.
+    assert_eq!(examples.len(), 27 + 14);
+    for (path, example) in examples {
+        assert_eq!(stem(&path), example.name);
+        let decoded = answer_any_encoded(example.request.as_bytes());
+        let typed = answer_through_the_typed_entry(&example.request);
+        match &example.expected {
+            AnswerOutcome::Answer(expected) => {
+                assert_eq!(decoded.as_ref(), Ok(expected), "{}", example.name);
+                assert_eq!(typed.as_ref(), Ok(expected), "{} (typed)", example.name);
+                assert_eq!(
+                    encode_answer(expected),
+                    committed_expected_text(&path),
+                    "{}",
+                    example.name
+                );
+            }
+            AnswerOutcome::Error(expected) => {
+                assert_eq!(decoded.as_ref().err(), Some(expected), "{}", example.name);
+                assert_eq!(
+                    typed.as_ref().err(),
+                    Some(expected),
+                    "{} (typed)",
+                    example.name
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn contract_0_5_every_raw_case_gives_its_recorded_error() {
+    let paths = files("contract-0.5/raw");
+    assert_eq!(paths.len(), 39);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let case = parse_raw_input_case(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), case.name);
+        let outcome = answer_any_encoded(&case.input.to_bytes());
+        assert_eq!(
+            outcome.as_ref().err(),
+            Some(&case.expected),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            encode_answer_outcome(&outcome),
+            encode_error(&case.expected),
+            "{}",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn contract_0_5_a_ratio_tempo_is_refused_at_0_4_by_the_decoded_and_the_typed_entry_of_every_operation()
+ {
+    let mut refused = 0;
+    for path in files("contract-0.5/ops") {
+        let text = fs::read_to_string(&path).expect("a readable example");
+        let example = parse_operation_example(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        if !example.name.ends_with("-ratio-1") {
+            continue;
+        }
+        let request = example
+            .request
+            .replace(r#""version":"0.5""#, r#""version":"0.4""#);
+        assert_ne!(request, example.request, "{}", example.name);
+        let decoded = answer_any_encoded(request.as_bytes()).expect_err(&example.name);
+        let typed = answer_through_the_typed_entry(&request).expect_err(&example.name);
+        assert_eq!(decoded, typed, "{}", example.name);
+        assert_eq!(decoded.version, "0.4", "{}", example.name);
+        assert_eq!(decoded.code, ErrorCode::InvalidField, "{}", example.name);
+        assert_eq!(
+            decoded.field.as_deref(),
+            Some("tempo.value"),
+            "{}",
+            example.name
+        );
+        assert_eq!(
+            decoded.rule.as_deref(),
+            Some("tempo-text"),
+            "{}",
+            example.name
+        );
+        refused += 1;
+    }
+    // resolve, reexpress, locate, offset, window, count, phase, unphase, coincidence.
+    assert_eq!(refused, 9);
 }

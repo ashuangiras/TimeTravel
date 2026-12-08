@@ -22,6 +22,12 @@ the random checks of that model, the wording of the new error messages and a man
 | `check_model.py` | random brute-force checks of the model, the contract's own numbers, the raw cases against contract tables 2.8 and 6.4, and the files on disk against what the generator renders |
 | `MESSAGES.md` | every error message and suggestion chosen for 0.4, keyed by (operation, field, rule or limit) |
 | `MANIFEST.sha256` | SHA-256 of the three scripts and of every fixture file written (`sha256sum -c` format, sorted by path) |
+| `model_0_5.py`, `generate_fixtures_0_5.py` | the contract 0.5 model (a ratio tempo as exact `p/q`, with the grid, resolve, reexpress and locate documents) and the generator of `fixtures/contract-0.5/` (13 grid, 41 operation and 39 raw files; the other operations come from `model.py`); `python3 fixtures/derivation/generate_fixtures_0_5.py` writes them and `MANIFEST-0.5.sha256` (`shasum -a 256 -c`), deterministically |
+
+Where the model and the engine first differed (found when the engine ran the files): in the `phase` bound
+pair the cycle summary leaves the 2^127 − 1 bound at the same size as the point, and the summary is checked
+first, so the refusal names `cycleLength` (contract 0.4's order), not `points[0]`. The generator now
+decides that field from the model's own summary check.
 
 ## How to rerun
 
@@ -48,9 +54,9 @@ fixture. If the binary is missing, those checks are skipped with a message.
 111 new files and 2 changed ones. Counts: window 31, count 13, phase 12, unphase 6, coincidence 11,
 raw 38. Not stored (contract 6): CT1 (a test derives it), WI5b and WS1 (checked at run time).
 The two changed files are `fixtures/raw/version-99-0.json` and
-`fixtures/raw/unsupported-version-0-9.json` (the supported list gains `"0.4"` and the message
-sentence ends "Supported versions: 0.1, 0.2, 0.3, 0.4."; the envelope version stays `"0.1"`; the
-description of the second now says "including 0.4").
+`fixtures/raw/unsupported-version-0-9.json` (the supported list now ends `"0.5"` and the message
+sentence ends "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5."; it ended `"0.4"` when 0.4 added these
+files; the envelope version stays `"0.1"`; the description of the second now says "including 0.5").
 
 ### File names (multi-file rows of contract section 6)
 

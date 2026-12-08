@@ -635,6 +635,11 @@ enum Variant {
     /// The leading version rewritten to 0.4 and `"operation":"grid"` inserted
     /// right after the version member.
     GridAt0_4,
+    /// The leading version rewritten to 0.5, `operation` omitted.
+    OmittedAt0_5,
+    /// The leading version rewritten to 0.5 and `"operation":"grid"` inserted
+    /// right after the version member.
+    GridAt0_5,
 }
 
 const HEAD_0_1: &str = r#"{"version":"0.1","#;
@@ -647,6 +652,7 @@ impl Variant {
             Self::OmittedAt0_2 | Self::GridAt0_2 => Some("0.2"),
             Self::OmittedAt0_3 | Self::GridAt0_3 => Some("0.3"),
             Self::OmittedAt0_4 | Self::GridAt0_4 => Some("0.4"),
+            Self::OmittedAt0_5 | Self::GridAt0_5 => Some("0.5"),
         }
     }
 
@@ -665,6 +671,8 @@ impl Variant {
             Self::GridAt0_3 => format!(r#"{{"version":"0.3","operation":"grid",{tail}"#),
             Self::OmittedAt0_4 => format!(r#"{{"version":"0.4",{tail}"#),
             Self::GridAt0_4 => format!(r#"{{"version":"0.4","operation":"grid",{tail}"#),
+            Self::OmittedAt0_5 => format!(r#"{{"version":"0.5",{tail}"#),
+            Self::GridAt0_5 => format!(r#"{{"version":"0.5","operation":"grid",{tail}"#),
         }
         .into_bytes()
     }
@@ -823,6 +831,8 @@ fn matrix_against_baseline(folder: &str, variant: Variant) {
             Variant::GridAt0_3 => "version 0.3, operation grid",
             Variant::OmittedAt0_4 => "version 0.4, operation omitted",
             Variant::GridAt0_4 => "version 0.4, operation grid",
+            Variant::OmittedAt0_5 => "version 0.5, operation omitted",
+            Variant::GridAt0_5 => "version 0.5, operation grid",
         },
         seconds(started.elapsed()),
         seconds(node_time),
@@ -877,6 +887,19 @@ fn matrix_every_line_replayed_under_0_4_with_operation_omitted_equals_the_baseli
 #[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
 fn matrix_every_line_replayed_under_0_4_with_operation_grid_equals_the_baseline_but_the_version() {
     matrix_against_baseline("matrix/replay-0-4-grid", Variant::GridAt0_4);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_5_with_operation_omitted_equals_the_baseline_but_the_version()
+{
+    matrix_against_baseline("matrix/replay-0-5-omitted", Variant::OmittedAt0_5);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_5_with_operation_grid_equals_the_baseline_but_the_version() {
+    matrix_against_baseline("matrix/replay-0-5-grid", Variant::GridAt0_5);
 }
 
 // ---- contract 0.4: the new operations against an independent model --------------------------------------
@@ -1127,6 +1150,75 @@ fn matrix_the_seeded_0_4_requests_equal_the_model_on_the_library_the_program_and
     }
 }
 
+/// The seed of the seeded 0.5 requests over ratio tempos (SplitMix64).
+const SEED_0_5: u64 = 0x0005_2026_1208_0010;
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_seeded_0_5_ratio_requests_equal_the_model_on_the_library_the_program_and_the_bridge()
+{
+    let started = Instant::now();
+    let cases = model_cases(model_0_4::seeded_ratio_cases(SEED_0_5));
+
+    let again = model_0_4::seeded_ratio_cases(SEED_0_5);
+    assert_eq!(
+        cases.iter().map(|case| &case.request).collect::<Vec<_>>(),
+        again.iter().map(|case| &case.request).collect::<Vec<_>>(),
+        "the same seed gives the same requests"
+    );
+    let count = |prefix: &str| {
+        cases
+            .iter()
+            .filter(|case| case.label.starts_with(prefix))
+            .count()
+    };
+    assert_eq!(count("ratio-seeded/window/"), 60);
+    assert_eq!(count("ratio-seeded/count/"), 60);
+    assert_eq!(count("ratio-seeded/phase/"), 40);
+    assert_eq!(count("ratio-seeded/unphase/"), 40);
+    // Every request writes a ratio tempo at 0.5 and every answer names 0.5.
+    for case in &cases {
+        assert!(
+            case.request.starts_with(r#"{"version":"0.5","#),
+            "{}",
+            case.label
+        );
+        assert!(case.request.contains('/'), "{}", case.label);
+        assert!(
+            !case.expected.contains(r#""version":"0.4""#),
+            "{}",
+            case.label
+        );
+    }
+    for kind in [
+        "window-result",
+        "count-result",
+        "phase-result",
+        "unphase-result",
+        "coincidence-result",
+    ] {
+        assert!(
+            cases
+                .iter()
+                .any(|case| case.expected.starts_with(&format!(r#"{{"kind":"{kind}""#))),
+            "the set holds a {kind}"
+        );
+    }
+    let distinct: std::collections::BTreeSet<&String> =
+        cases.iter().map(|case| &case.request).collect();
+    assert_eq!(distinct.len(), cases.len(), "distinct requests");
+
+    let problems = against_the_model("matrix/seeded-0-5", &cases, false);
+    println!(
+        "seeded 0.5 matrix: {} ratio-tempo requests against the model on three surfaces in {}",
+        cases.len(),
+        seconds(started.elapsed()),
+    );
+    if !problems.is_empty() {
+        fail_with(&problems, "the seeded 0.5 matrix against the model");
+    }
+}
+
 /// The `window` request of TA, division 6, over `[0, end)`.
 fn division_6_window(end: i128) -> model_0_4::WindowQuery {
     model_0_4::WindowQuery {
@@ -1305,6 +1397,70 @@ fn matrix_the_8_and_32_bar_windows_equal_the_model_and_their_counts_on_every_sur
     let whole = library_positions("WS1 window 32 bars");
     assert_eq!(whole.len(), 1280);
     assert_eq!(joined, whole, "four 8-bar windows are the 32-bar window");
+}
+
+// ---- LD-3: the largest division that is available and emitted at a ratio tempo ------------------------
+
+/// The request of LD-3: tempo 6199999999/1000000 dotted thirty-second, 31/32 as [31],
+/// 1,000,000 Hz, bar 1, division 199,999.
+const REQUEST_LD3: &str = r#"{"version":"0.5","tempo":{"value":"6199999999/1000000","note":"thirty-second","dotted":true},"meter":{"numerator":31,"denominator":32},"beatGrouping":[31],"sampleRate":1000000,"startBar":1,"barCount":1,"divisions":[199999]}"#;
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_ld3_all_199999_positions_equal_the_model_on_the_library_and_the_program() {
+    // The response is about 64.7 MB. It is compared on the library and the real
+    // program; the compiled bridge is not asked (about 250 MiB of linear memory).
+    let started = Instant::now();
+    let label = "LD-3";
+    assert!(REQUEST_LD3.contains(model_0_4::TLD.json));
+    let library = library_text(REQUEST_LD3.as_bytes());
+    let program = run_program(REQUEST_LD3.as_bytes())
+        .and_then(|run| run.outcome_line())
+        .unwrap_or_else(|message| panic!("{label}: timetravel program: {message}"));
+    assert!(
+        program.on_stdout,
+        "{label}: a result arrives on standard output"
+    );
+    assert!(
+        library == program.text,
+        "{label}: the library and the program differ"
+    );
+    drop(program);
+
+    // The model's positions: every tick of bar 1 at division 199,999, none unavailable
+    // (the step is 1.000005 frames).
+    let tl = &model_0_4::TLD;
+    let ticks = model_0_4::ticks_in(tl, &[199_999], model_0_4::Q::zero(), tl.bar());
+    assert_eq!(
+        ticks.len(),
+        199_999,
+        "{label}: the positions the model emits"
+    );
+    let expected: Vec<String> = ticks
+        .iter()
+        .map(|tick| {
+            model_0_4::position_json(
+                tl,
+                tl.time(tick.bar, tick.span, tick.fraction),
+                &[199_999],
+                false,
+            )
+        })
+        .collect();
+    let opening = r#""positions":["#;
+    let closing = r#"],"unavailableSpans":[]}"#;
+    let start = library.find(opening).expect("a positions member") + opening.len();
+    assert!(library.ends_with(closing), "{label}: no unavailable span");
+    let body = &library[start..library.len() - closing.len()];
+    assert!(
+        body == expected.join(","),
+        "{label}: the positions differ from the model"
+    );
+    println!(
+        "LD-3: {} bytes, 199,999 positions equal the model on two surfaces in {}",
+        library.len(),
+        seconds(started.elapsed())
+    );
 }
 
 // ---- divisions 24,000 and 24,001 (the CLI half of the split check) ----------------------------------

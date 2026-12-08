@@ -1,0 +1,14 @@
+{
+  "name": "window-ratio-2",
+  "description": "Window: 7/2 dotted eighth notes a minute, 7/8 grouped 2+2+3: 1,000 frames across the bar line, division 3, assign nearest-frame.",
+  "request": {"version":"0.5","operation":"window","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"window":{"firstFrame":"3839500","endFrameExclusive":"3840500"},"divisions":[3],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.5",
+    "window": {"firstFrame":"3839500","endFrameExclusive":"3840500","frameCount":"1000"},
+    "positions": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"3840000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"80","denominator":"1"},"frames":["3840000"],"nearestFrame":"3840000","divisions":[3]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -759,11 +759,11 @@ fn compat_version_99_0_is_the_one_baseline_line_that_changes() {
         .expect("an error line holds its text");
     let (message_old, message_new) = (
         "Supported versions: 0.1.",
-        "Supported versions: 0.1, 0.2, 0.3, 0.4.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
@@ -773,11 +773,21 @@ fn compat_version_99_0_is_the_one_baseline_line_that_changes() {
     assert_ne!(edited, old);
 
     // The committed expected response of the fixture is that text, and the
-    // dispatcher answers it.
+    // dispatcher answers it. The literal expected answer is written out too, so
+    // it does not depend on the supported-version constant.
     let case = parse_raw_input_case(&read_text("fixtures/raw/version-99-0.json"))
         .expect("a raw-input case");
     let committed = encode_error(&case.expected);
     assert_eq!(committed, edited, "the committed expected response");
+    assert_eq!(
+        committed,
+        concat!(
+            r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","#,
+            r#""code":"unsupported-version","message":"Contract version 99.0 is not supported. "#,
+            r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+        ),
+        "the literal expected response"
+    );
     assert_eq!(dispatcher_text(&case.input.to_bytes()), committed);
     let error = answer_any_encoded(&case.input.to_bytes()).expect_err("an unsupported version");
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);

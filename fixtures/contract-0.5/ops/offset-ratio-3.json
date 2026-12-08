@@ -1,0 +1,14 @@
+{
+  "name": "offset-ratio-3",
+  "description": "Offset: 3/7 quarter notes a minute: one bar from the origin, and 100 frames from (1,3,1/2).",
+  "request": {"version":"0.5","operation":"offset","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"}},{"from":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"by":{"amount":{"numerator":"100","denominator":"1"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"18522000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"420","denominator":"1"},"frames":["18522000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"30871","denominator":"61740"}},"time":{"frame":"15435100","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"154351","denominator":"441"},"frames":["15435100"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

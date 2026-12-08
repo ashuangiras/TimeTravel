@@ -1,0 +1,17 @@
+{
+  "name": "unphase-ratio-2",
+  "description": "Unphase: 7/2 dotted eighth notes a minute, a cycle of half a whole note from the origin.",
+  "request": {"version":"0.5","operation":"unphase","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"2"},"unit":"whole-notes"},"items":[{"cycle":"0","phase":{"numerator":"1","denominator":"7"}},{"cycle":"3","phase":{"numerator":"2","denominator":"5"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.5",
+    "cycleFrames": {"numerator":"15360000","denominator":"7"},
+    "loopCycles": "7",
+    "loopFrames": "15360000",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"2","denominator":"7"}},"time":{"frame":"313469","remainder":{"numerator":"19","denominator":"49"}},"elapsedSeconds":{"numerator":"320","denominator":"49"},"frames":["313469","313470"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":3,"fraction":{"numerator":"13","denominator":"15"}},"time":{"frame":"7460571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"1088","denominator":"7"},"frames":["7460571","7460572"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

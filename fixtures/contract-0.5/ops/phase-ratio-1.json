@@ -1,0 +1,17 @@
+{
+  "name": "phase-ratio-1",
+  "description": "Phase: 400/3, a cycle of 3 beat spans from the origin: instants (1,1,0), (1,4,0) and (2,2,1/2).",
+  "request": {"version":"0.5","operation":"phase","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"3","denominator":"1"},"unit":"spans"},"points":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.5",
+    "cycleFrames": {"numerator":"64800","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "64800",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"0","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"cycle":"1","phase":{"numerator":"5","denominator":"6"}}
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "name": "offset-ratio-1",
+  "description": "Offset: 400/3: a third of a bar from the origin, and 7/4 whole notes from (2,2,1/2).",
+  "request": {"version":"0.5","operation":"offset","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"1","denominator":"3"},"unit":"bars"}},{"from":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"by":{"amount":{"numerator":"7","denominator":"4"},"unit":"whole-notes"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"28800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"5"},"frames":["28800"],"divisions":[]},
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"270000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"45","denominator":"8"},"frames":["270000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

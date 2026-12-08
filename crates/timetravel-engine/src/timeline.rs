@@ -14,6 +14,7 @@
 
 use crate::exact::{BarLayout, ExactError, ExactFraction};
 use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
+use timetravel_contract::TempoForms;
 
 /// The note value a tempo counts.
 ///
@@ -300,6 +301,84 @@ pub fn parse_tempo(text: &str, limits: &Limits) -> Result<ExactFraction, Timelin
     let places = u32::try_from(decimals.len()).map_err(|_| ExactError::Overflow)?;
     let denominator = 10_i128.checked_pow(places).ok_or(ExactError::Overflow)?;
     Ok(ExactFraction::new(numerator, denominator)?)
+}
+
+/// Splits a ratio tempo text, digits then one slash then digits, into its two
+/// digit strings as supplied. A sign, a space, a decimal point, an exponent, a
+/// second slash and a missing part give `None`; only ASCII digits count.
+fn split_ratio(text: &str) -> Option<(&str, &str)> {
+    let (numerator, denominator) = text.split_once('/')?;
+    (digits_only(numerator) && digits_only(denominator)).then_some((numerator, denominator))
+}
+
+/// Reads a ratio tempo text (contract 0.5) as an exact fraction, in lowest
+/// terms: `800/6` is exactly `400/3`.
+///
+/// The digits are counted as supplied, before any normalizing, as for the
+/// decimal tempo: `0000000000001/7` has 13 numerator digits. The checks run in
+/// this order, and the first problem ends the request: the shape, the numerator
+/// digits, the denominator digits, a zero denominator, then a zero numerator.
+///
+/// # Errors
+/// A [`TimelineError::Rejected`] on `tempo.value` with the rule
+/// `TempoRatioText`, `TempoRatioDenominator` or `GreaterThanZero`, or the limit
+/// `TempoNumeratorDigits` or `TempoDenominatorDigits`; [`TimelineError::Exact`]
+/// if the digits cannot be held exactly (only possible with digit limits far
+/// above the documented ones).
+pub fn parse_ratio_tempo(text: &str, limits: &Limits) -> Result<ExactFraction, TimelineError> {
+    let Some((numerator, denominator)) = split_ratio(text) else {
+        return Err(tempo_rejection(Rejection::rule(
+            Field::TempoValue,
+            Rule::TempoRatioText,
+        )));
+    };
+    if numerator.len() > limits.tempo_numerator_digits {
+        return Err(tempo_rejection(Rejection::limit(
+            Field::TempoValue,
+            LimitName::TempoNumeratorDigits,
+        )));
+    }
+    if denominator.len() > limits.tempo_denominator_digits {
+        return Err(tempo_rejection(Rejection::limit(
+            Field::TempoValue,
+            LimitName::TempoDenominatorDigits,
+        )));
+    }
+    let numerator: i128 = numerator.parse().map_err(|_| ExactError::Overflow)?;
+    let denominator: i128 = denominator.parse().map_err(|_| ExactError::Overflow)?;
+    if denominator == 0 {
+        return Err(tempo_rejection(Rejection::rule(
+            Field::TempoValue,
+            Rule::TempoRatioDenominator,
+        )));
+    }
+    if numerator == 0 {
+        return Err(tempo_rejection(Rejection::rule(
+            Field::TempoValue,
+            Rule::GreaterThanZero,
+        )));
+    }
+    Ok(ExactFraction::new(numerator, denominator)?)
+}
+
+/// Reads the tempo text of a request of a given version: the forms the version
+/// allows (`forms`, from `ContractVersion::tempo_forms`). A text with no slash
+/// is always read by [`parse_tempo`], unchanged; a text with a slash is a ratio
+/// only when `forms` allows one, and otherwise is a decimal text that fails
+/// (`tempo-text`, the old message).
+///
+/// # Errors
+/// As [`parse_tempo`] and [`parse_ratio_tempo`].
+pub fn parse_tempo_forms(
+    text: &str,
+    limits: &Limits,
+    forms: TempoForms,
+) -> Result<ExactFraction, TimelineError> {
+    if forms == TempoForms::DecimalOrRatio && text.contains('/') {
+        parse_ratio_tempo(text, limits)
+    } else {
+        parse_tempo(text, limits)
+    }
 }
 
 /// Checks the meter numerator: a whole number from 1 to 32.

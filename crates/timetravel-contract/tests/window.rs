@@ -181,13 +181,17 @@ fn cycle_length(numerator: &str, denominator: &str, unit: &str) -> CycleLengthIn
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_supported_set_ends_at_0_4_and_0_1_stays_the_error_version() {
-    assert_eq!(SUPPORTED_VERSIONS.as_slice(), ["0.1", "0.2", "0.3", "0.4"]);
-    assert_eq!(LATEST_VERSION, "0.4");
-    assert_eq!(ContractVersion::latest().as_str(), "0.4");
+fn the_supported_set_ends_at_0_5_and_0_1_stays_the_error_version() {
+    assert_eq!(
+        SUPPORTED_VERSIONS.as_slice(),
+        ["0.1", "0.2", "0.3", "0.4", "0.5"]
+    );
+    assert_eq!(LATEST_VERSION, "0.5");
+    assert_eq!(ContractVersion::latest().as_str(), "0.5");
     assert_eq!(timetravel_contract::CURRENT_VERSION, "0.1");
     assert!(ContractVersion::parse("0.4").is_some_and(|version| version.is_supported()));
-    assert!(ContractVersion::parse("0.5").is_some_and(|version| !version.is_supported()));
+    assert!(ContractVersion::parse("0.5").is_some_and(|version| version.is_supported()));
+    assert!(ContractVersion::parse("0.6").is_some_and(|version| !version.is_supported()));
 }
 
 #[test]
@@ -391,13 +395,13 @@ fn a_0_4_request_of_an_older_operation_is_the_0_3_request_with_the_new_version()
 }
 
 #[test]
-fn every_unsupported_version_lists_the_four_versions_and_0_4_is_no_longer_one() {
-    for requested in ["99.0", "0.5", "0.9", "1.0", "0.10", "0.30", "0.03"] {
+fn every_unsupported_version_lists_the_five_versions_and_0_5_is_no_longer_one() {
+    for requested in ["99.0", "0.6", "0.9", "1.0", "0.10", "0.30", "0.03"] {
         let text = format!(r#"{{"version":"{requested}"}}"#);
         assert_eq!(
             error_text(&text),
             format!(
-                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}}"#
             ),
             "{requested}"
         );
@@ -416,7 +420,7 @@ fn every_unsupported_version_lists_the_four_versions_and_0_4_is_no_longer_one() 
         error_of(&window_doc("window", WINDOW, r#","bogus":1"#)).version,
         "0.4"
     );
-    assert_eq!(error_of(r#"{"version":"0.5"}"#).version, "0.1");
+    assert_eq!(error_of(r#"{"version":"0.6"}"#).version, "0.1");
     assert_eq!(
         error_of(r#"{"version":"0.4","operation":"window","window":"#).version,
         "0.1",
@@ -2189,7 +2193,7 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case
     let case = raw_case("operation-count-in-0-1-request");
     assert_eq!(case.expected.version, "0.1");
     assert_eq!(case.expected.rule.as_deref(), Some("unknown-field"));
-    // The two changed existing cases list the four versions.
+    // The two changed existing cases list the five versions.
     for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
         let case = raw_case(name);
         assert_eq!(case.expected.version, "0.1", "{name}");
@@ -2201,7 +2205,8 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case
                     "0.1".to_owned(),
                     "0.2".to_owned(),
                     "0.3".to_owned(),
-                    "0.4".to_owned()
+                    "0.4".to_owned(),
+                    "0.5".to_owned()
                 ][..]
             ),
             "{name}"
@@ -2209,7 +2214,7 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case
         assert_eq!(
             case.expected.message,
             format!(
-                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4."
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5."
             ),
             "{name}"
         );

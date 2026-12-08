@@ -1,0 +1,13 @@
+{
+  "name": "reexpress-ratio-1",
+  "description": "Reexpress: 400/3: a coordinate and a frame with a remainder at three rates.",
+  "request": {"version":"0.5","operation":"reexpress","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}}},{"frame":"3085","remainder":{"numerator":"5","denominator":"7"}}],"sampleRates":[44100,96000,22050]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.5",
+    "points": [
+      {"elapsedSeconds":{"numerator":"9","denominator":"140"},"atRates":[{"sampleRate":44100,"time":{"frame":"2835","remainder":{"numerator":"0","denominator":"1"}},"frames":["2835"]},{"sampleRate":96000,"time":{"frame":"6171","remainder":{"numerator":"3","denominator":"7"}},"frames":["6171","6172"]},{"sampleRate":22050,"time":{"frame":"1417","remainder":{"numerator":"1","denominator":"2"}},"frames":["1417","1418"]}]},
+      {"elapsedSeconds":{"numerator":"9","denominator":"140"},"atRates":[{"sampleRate":44100,"time":{"frame":"2835","remainder":{"numerator":"0","denominator":"1"}},"frames":["2835"]},{"sampleRate":96000,"time":{"frame":"6171","remainder":{"numerator":"3","denominator":"7"}},"frames":["6171","6172"]},{"sampleRate":22050,"time":{"frame":"1417","remainder":{"numerator":"1","denominator":"2"}},"frames":["1417","1418"]}]}
+    ]
+  }
+}

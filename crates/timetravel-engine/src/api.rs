@@ -92,7 +92,7 @@ use crate::range::{
 };
 use crate::timeline::{
     CountedNote, Timeline, TimelineError, check_beat_grouping, check_meter_denominator,
-    check_meter_numerator, check_sample_rate, parse_tempo,
+    check_meter_numerator, check_sample_rate, parse_tempo_forms,
 };
 use crate::timing::{
     ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
@@ -112,15 +112,27 @@ use crate::window::{Assignment, Counted, Window, WindowError, count_ticks, windo
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedTempo {
     /// The tempo text exactly as a caller would write it on the wire (`120`,
-    /// `133.3`). It is read exactly and its digits are counted as supplied.
+    /// `133.3`, and from contract version `0.5` a ratio such as `400/3`). It is
+    /// read exactly and its digits are counted as supplied.
     ///
-    /// Allowed: ASCII digits with an optional decimal point followed by digits;
-    /// a sign, an exponent, a space, `.5` or `5.` is `invalid-field` with the
-    /// rule `tempo-text`. At most 6 digits before the point and 6 after it,
-    /// leading and trailing zeros included, or `limit-exceeded`
-    /// (`tempo-whole-digits`, `tempo-decimal-digits`). A tempo that reads as
-    /// zero is `invalid-field` with the rule `greater-than-zero`. `133.3` is
-    /// exactly 1333/10; no floating point is involved.
+    /// Allowed in every version: ASCII digits with an optional decimal point
+    /// followed by digits; a sign, an exponent, a space, `.5` or `5.` is
+    /// `invalid-field` with the rule `tempo-text`. At most 6 digits before the
+    /// point and 6 after it, leading and trailing zeros included, or
+    /// `limit-exceeded` (`tempo-whole-digits`, `tempo-decimal-digits`). A tempo
+    /// that reads as zero is `invalid-field` with the rule `greater-than-zero`.
+    /// `133.3` is exactly 1333/10; no floating point is involved.
+    ///
+    /// Allowed only when the request's `version` is `"0.5"` or later: a ratio,
+    /// exactly two non-empty strings of ASCII digits separated by one slash
+    /// (`400/3` is exactly 400/3 counted notes a minute; `800/6` is the same
+    /// tempo). No sign, space, decimal point or exponent: `invalid-field`, rule
+    /// `tempo-ratio-text`. At most 12 digits before the slash and 7 after it,
+    /// leading zeros included, or `limit-exceeded` (`tempo-numerator-digits`,
+    /// `tempo-denominator-digits`). A zero denominator is `invalid-field`, rule
+    /// `tempo-ratio-denominator`; a zero numerator is `greater-than-zero`. In a
+    /// request that names `"0.1"` to `"0.4"` a text with a slash is
+    /// `tempo-text`, as it always was.
     pub value: String,
     /// The note the tempo counts.
     pub note: CountedNote,
@@ -555,6 +567,8 @@ const fn documented_limits() -> Limits {
     Limits {
         tempo_whole_digits: limits::TEMPO_WHOLE_DIGITS,
         tempo_decimal_digits: limits::TEMPO_DECIMAL_DIGITS,
+        tempo_numerator_digits: limits::TEMPO_NUMERATOR_DIGITS,
+        tempo_denominator_digits: limits::TEMPO_DENOMINATOR_DIGITS,
         sample_rate: limits::SAMPLE_RATE,
         start_bar: limits::START_BAR,
         bar_count: limits::BAR_COUNT,
@@ -579,6 +593,12 @@ fn whole_input(number: &WholeNumber) -> WholeInput {
 fn reject(rejection: Rejection, numerator: u32) -> ContractError {
     match (rejection.field, rejection.problem) {
         (Field::TempoValue, Problem::Rule(Rule::TempoText)) => ContractError::tempo_text(),
+        (Field::TempoValue, Problem::Rule(Rule::TempoRatioText)) => {
+            ContractError::tempo_ratio_text()
+        }
+        (Field::TempoValue, Problem::Rule(Rule::TempoRatioDenominator)) => {
+            ContractError::tempo_ratio_denominator()
+        }
         (Field::TempoValue, Problem::Rule(Rule::GreaterThanZero)) => {
             ContractError::greater_than_zero()
         }
@@ -587,6 +607,12 @@ fn reject(rejection: Rejection, numerator: u32) -> ContractError {
         }
         (Field::TempoValue, Problem::Limit(LimitName::TempoDecimalDigits)) => {
             ContractError::tempo_decimal_digits()
+        }
+        (Field::TempoValue, Problem::Limit(LimitName::TempoNumeratorDigits)) => {
+            ContractError::tempo_numerator_digits()
+        }
+        (Field::TempoValue, Problem::Limit(LimitName::TempoDenominatorDigits)) => {
+            ContractError::tempo_denominator_digits()
         }
         (Field::MeterNumerator, Problem::Rule(Rule::AllowedRange)) => {
             ContractError::allowed_range("meter.numerator")
@@ -665,8 +691,12 @@ impl ValidTimeline {
 
 /// Checks the timeline fields, in the contract's fixed order (BR1.1): the tempo
 /// text, the counted note, the meter, the beat grouping and the sample rate.
-/// They keep their 0.1 meaning, rules and errors in every operation.
+/// They keep their 0.1 meaning, rules and errors in every operation. The
+/// request's version decides which tempo forms are read (contract 0.5): this is
+/// the one place the tempo grammar is gated by version, for decoded and typed
+/// requests alike.
 fn validate_timeline(
+    version: &ContractVersion,
     tempo: &Tempo,
     meter: &Meter,
     beat_grouping: &[WholeNumber],
@@ -674,7 +704,8 @@ fn validate_timeline(
 ) -> Result<ValidTimeline, ContractError> {
     let limits = documented_limits();
     // tempo.value (BR1.2)
-    let tempo_value = parse_tempo(&tempo.value, &limits).map_err(|e| reject_timeline(e, 0))?;
+    let tempo_value = parse_tempo_forms(&tempo.value, &limits, version.tempo_forms())
+        .map_err(|e| reject_timeline(e, 0))?;
     // tempo.note: the one vocabulary word the engine turns into its own type,
     // here, between the tempo and the meter (BR1.1).
     let note =
@@ -731,6 +762,7 @@ fn validate_rounding(word: Option<&str>) -> Result<FrameRounding, ContractError>
 fn validate(request: &GridRequest) -> Result<ValidatedRequest, ContractError> {
     let limits = documented_limits();
     let timeline = validate_timeline(
+        &request.version,
         &request.tempo,
         &request.meter,
         &request.beat_grouping,
@@ -1259,6 +1291,7 @@ fn answer_operation<T>(
 pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, ContractError> {
     answer_operation(&request.version, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -1287,6 +1320,7 @@ pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, Contrac
 pub fn answer_reexpress(request: &ReexpressRequest) -> Result<ReexpressResult, ContractError> {
     answer_operation(&request.version, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -1854,6 +1888,7 @@ fn answer_gated<T>(
 pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractError> {
     answer_gated(&request.version, Operation::Locate, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -1885,6 +1920,7 @@ pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractEr
 pub fn answer_offset(request: &OffsetRequest) -> Result<OffsetResult, ContractError> {
     answer_gated(&request.version, Operation::Offset, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -2971,6 +3007,7 @@ fn check_entries(count: usize, field: &str) -> Result<(), ContractError> {
 pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractError> {
     answer_gated(&request.version, Operation::Window, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -3012,6 +3049,7 @@ pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractEr
 pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError> {
     answer_gated(&request.version, Operation::Count, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -3044,6 +3082,7 @@ pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError
 pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError> {
     answer_gated(&request.version, Operation::Phase, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -3077,6 +3116,7 @@ pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError
 pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, ContractError> {
     answer_gated(&request.version, Operation::Unphase, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,
@@ -3131,6 +3171,7 @@ pub fn answer_coincidence(
 ) -> Result<CoincidenceResult, ContractError> {
     answer_gated(&request.version, Operation::Coincidence, || {
         let timeline = validate_timeline(
+            &request.version,
             &request.tempo,
             &request.meter,
             &request.beat_grouping,

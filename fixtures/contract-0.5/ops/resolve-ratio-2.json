@@ -1,0 +1,14 @@
+{
+  "name": "resolve-ratio-2",
+  "description": "Resolve: 7/2 dotted eighth notes a minute: two coordinates, no divisions.",
+  "request": {"version":"0.5","operation":"resolve","tempo":{"value":"7/2","note":"eighth","dotted":true},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"points":[{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"2"}},{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}],"divisions":[]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"3017142","remainder":{"numerator":"6","denominator":"7"}},"elapsedSeconds":{"numerator":"440","denominator":"7"},"frames":["3017142","3017143"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"3840000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"80","denominator":"1"},"frames":["3840000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

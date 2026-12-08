@@ -1,0 +1,7 @@
+{
+  "name": "tempo-ratio-shape-sign-plus",
+  "description": "The tempo text \"+400/3\" is not two digit strings separated by one slash.",
+  "input": { "text": "{\"version\":\"0.5\",\"tempo\":{\"value\":\"+400/3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
+  "expected": { "kind": "error", "version": "0.5", "code": "invalid-field", "field": "tempo.value", "rule": "tempo-ratio-text",
+                "message": "A ratio tempo must be written as two whole numbers separated by one slash, such as 400/3: digits only, with no sign, space or decimal point." }
+}

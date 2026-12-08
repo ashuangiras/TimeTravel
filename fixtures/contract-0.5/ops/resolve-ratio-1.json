@@ -1,0 +1,15 @@
+{
+  "name": "resolve-ratio-1",
+  "description": "Resolve: 400/3: three coordinates (the last in bar 1,000,000), divisions 5 and 7, nearest frame.",
+  "request": {"version":"0.5","operation":"resolve","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}},{"bar":2,"span":3,"fraction":{"numerator":"2","denominator":"5"}},{"bar":1000000,"span":4,"fraction":{"numerator":"3","denominator":"4"}}],"divisions":[5,7],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"3085","remainder":{"numerator":"5","denominator":"7"}},"elapsedSeconds":{"numerator":"9","denominator":"140"},"frames":["3085","3086"],"nearestFrame":"3086","divisions":[7]},
+      {"coordinate":{"bar":2,"span":3,"fraction":{"numerator":"2","denominator":"5"}},"time":{"frame":"138240","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"72","denominator":"25"},"frames":["138240"],"nearestFrame":"138240","divisions":[5]},
+      {"coordinate":{"bar":1000000,"span":4,"fraction":{"numerator":"3","denominator":"4"}},"time":{"frame":"86399994600","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"143999991","denominator":"80"},"frames":["86399994600"],"nearestFrame":"86399994600","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

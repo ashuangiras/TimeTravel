@@ -1,0 +1,14 @@
+{
+  "name": "bound-locate-smallest-refused",
+  "description": "Bound pair for locate at tempo 999999999989/1000003 (a ratio no decimal can write): the time 1/d seconds, d prime: the coordinate's fraction denominator grows with d. d = 2835677883974168606355635995109, the smallest prime that is refused (its neighbour is 2835677883974168606355635994953).",
+  "request": {"version":"0.5","operation":"locate","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"seconds":{"numerator":"1","denominator":"2835677883974168606355635995109"}}]},
+  "expected": {
+    "kind": "error",
+    "version": "0.5",
+    "code": "unrepresentable-value",
+    "field": "times[0]",
+    "rule": "exact-value-bound",
+    "limit": {"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},
+    "message": "A required exact value is too large to represent."
+  }
+}

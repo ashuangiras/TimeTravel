@@ -1,0 +1,14 @@
+{
+  "name": "bound-reexpress-smallest-refused",
+  "description": "Bound pair for reexpress at tempo 999999999989/1000003 (a ratio no decimal can write): the coordinate fraction 1/d, d prime, reexpressed at 44,100 Hz. d = 170141183462340784749773059, the smallest prime that is refused (its neighbour is 170141183462340784749772943).",
+  "request": {"version":"0.5","operation":"reexpress","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"170141183462340784749773059"}}}],"sampleRates":[44100]},
+  "expected": {
+    "kind": "error",
+    "version": "0.5",
+    "code": "unrepresentable-value",
+    "field": "points[0]",
+    "rule": "exact-value-bound",
+    "limit": {"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},
+    "message": "A required exact value is too large to represent."
+  }
+}

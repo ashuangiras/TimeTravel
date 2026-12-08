@@ -1,0 +1,16 @@
+{
+  "name": "coincidence-ratio-3",
+  "description": "Coincidence: 3/7 quarter notes a minute, equal spans: a cycle of one span and one of 3/2 second from (1,2,0), count 2.",
+  "request": {"version":"0.5","operation":"coincidence","tempo":{"value":"3/7","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1],"sampleRate":44100,"cycleLengths":[{"amount":{"numerator":"1","denominator":"1"},"unit":"spans"},{"amount":{"numerator":"3","denominator":"2"},"unit":"seconds"}],"count":2,"anchor":{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}}}},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.5",
+    "periodFrames": {"numerator":"18522000","denominator":"1"},
+    "periodSeconds": {"numerator":"420","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"6174000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"140","denominator":"1"},"frames":["6174000"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24696000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"560","denominator":"1"},"frames":["24696000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

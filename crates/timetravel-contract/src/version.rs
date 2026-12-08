@@ -11,7 +11,7 @@ pub const CURRENT_VERSION: &str = "0.1";
 
 /// The latest version this build speaks. A request names one exact version;
 /// there is no "latest" on the wire.
-pub const LATEST_VERSION: &str = "0.4";
+pub const LATEST_VERSION: &str = "0.5";
 
 /// Every supported version. A request names one exact version; there is no
 /// "latest".
@@ -27,7 +27,8 @@ pub const LATEST_VERSION: &str = "0.4";
 /// The operations are gated by version: `grid` is every version's, `resolve`
 /// and `reexpress` exist from `0.2`, `locate` and `offset` from `0.3`, and
 /// `phase`, `unphase`, `coincidence`, `window` and `count` from `0.4`
-/// ([`ContractVersion::operations`]).
+/// ([`ContractVersion::operations`]). A tempo written as a ratio, such as
+/// `400/3`, is read from `0.5` only ([`ContractVersion::tempo_forms`]).
 ///
 /// # Examples
 ///
@@ -36,9 +37,9 @@ pub const LATEST_VERSION: &str = "0.4";
 ///     CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,
 /// };
 ///
-/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3", "0.4"]);
+/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3", "0.4", "0.5"]);
 /// assert_eq!(CURRENT_VERSION, "0.1");
-/// assert_eq!(LATEST_VERSION, "0.4");
+/// assert_eq!(LATEST_VERSION, "0.5");
 ///
 /// // `99` is not written major.minor (`invalid-field`, rule `version-format`);
 /// // `99.0` is, but it is not supported (`unsupported-version`).
@@ -49,9 +50,23 @@ pub const LATEST_VERSION: &str = "0.4";
 /// assert!(ContractVersion::parse("0.2").is_some_and(|version| version.is_supported()));
 /// assert!(ContractVersion::parse("0.3").is_some_and(|version| version.is_supported()));
 /// assert!(ContractVersion::parse("0.4").is_some_and(|version| version.is_supported()));
-/// assert!(ContractVersion::parse("0.5").is_some_and(|version| !version.is_supported()));
+/// assert!(ContractVersion::parse("0.5").is_some_and(|version| version.is_supported()));
+/// assert!(ContractVersion::parse("0.6").is_some_and(|version| !version.is_supported()));
 /// ```
-pub const SUPPORTED_VERSIONS: [&str; 4] = [CURRENT_VERSION, "0.2", "0.3", LATEST_VERSION];
+pub const SUPPORTED_VERSIONS: [&str; 5] = [CURRENT_VERSION, "0.2", "0.3", "0.4", LATEST_VERSION];
+
+/// The forms a tempo text may take in a request of a given version
+/// ([`ContractVersion::tempo_forms`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TempoForms {
+    /// Decimal text only (`120`, `133.3`): versions `0.1` to `0.4`. A text with
+    /// a slash is `invalid-field` with the rule `tempo-text`.
+    DecimalOnly,
+    /// Decimal text, or a ratio written `numerator/denominator` (`400/3`):
+    /// from version `0.5`. A text with no slash is read by the decimal grammar
+    /// exactly as in every earlier version.
+    DecimalOrRatio,
+}
 
 /// A contract version in the `major.minor` form. A value can be well formed and
 /// still unsupported (`99.0`).
@@ -78,7 +93,7 @@ impl ContractVersion {
         Self(CURRENT_VERSION.to_owned())
     }
 
-    /// The latest version this build speaks ([`LATEST_VERSION`], `0.4`).
+    /// The latest version this build speaks ([`LATEST_VERSION`], `0.5`).
     #[must_use]
     pub fn latest() -> Self {
         Self(LATEST_VERSION.to_owned())
@@ -104,8 +119,24 @@ impl ContractVersion {
                 Operation::Locate,
                 Operation::Offset,
             ],
-            "0.4" => &Operation::ALL,
+            "0.4" | "0.5" => &Operation::ALL,
             _ => &[],
+        }
+    }
+
+    /// The forms a tempo text may take in a request of this version: decimal
+    /// text only for `0.1` to `0.4`, decimal text or a ratio (`400/3`) for
+    /// `0.5`. A version this build does not support reads no ratio; it never
+    /// reaches the tempo, because the version is checked first.
+    ///
+    /// This is the one place the tempo grammar is gated by version. Decoded and
+    /// typed requests both reach it through `validate_timeline`, so the two
+    /// agree by construction.
+    #[must_use]
+    pub fn tempo_forms(&self) -> TempoForms {
+        match self.0.as_str() {
+            "0.5" => TempoForms::DecimalOrRatio,
+            _ => TempoForms::DecimalOnly,
         }
     }
 

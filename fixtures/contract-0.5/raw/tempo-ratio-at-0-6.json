@@ -1,0 +1,7 @@
+{
+  "name": "tempo-ratio-at-0-6",
+  "description": "A ratio tempo in a request that names 0.6: unsupported-version, found before any field.",
+  "input": { "text": "{\"version\":\"0.6\",\"tempo\":{\"value\":\"400/3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
+  "expected": { "kind": "error", "version": "0.1", "requestedVersion": "0.6", "code": "unsupported-version",
+                "message": "Contract version 0.6 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5"] }
+}

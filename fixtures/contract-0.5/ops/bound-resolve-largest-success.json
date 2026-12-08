@@ -1,0 +1,13 @@
+{
+  "name": "bound-resolve-largest-success",
+  "description": "Bound pair for resolve at tempo 999999999989/1000003 (a ratio no decimal can write): the coordinate fraction 1/d, d prime: the point's remainder and seconds denominators grow with d. d = 170141183462340784749772943, the largest prime that still fits (its neighbour is 170141183462340784749773059).",
+  "request": {"version":"0.5","operation":"resolve","tempo":{"value":"999999999989/1000003","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"170141183462340784749772943"}}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.5",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"170141183462340784749772943"}},"time":{"frame":"0","remainder":{"numerator":"2880008640000","denominator":"170141183460469231731687194367752497627"}},"elapsedSeconds":{"numerator":"60000180","denominator":"170141183460469231731687194367752497627"},"frames":["0","1"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

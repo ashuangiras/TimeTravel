@@ -1,0 +1,8 @@
+{
+  "name": "count-frame-bound-above-the-limit-at-a-ratio-tempo",
+  "description": "A count whose first frame is written as 2^127 at the ratio tempo 400/3: the written bound, unrepresentable-value at the component.",
+  "input": { "text": "{\"version\":\"0.5\",\"operation\":\"count\",\"tempo\":{\"value\":\"400/3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"170141183460469231731687303715884105728\",\"endFrameExclusive\":\"170141183460469231731687303715884105729\"},\"divisions\":[3]}" },
+  "expected": { "kind": "error", "version": "0.5", "code": "unrepresentable-value", "field": "window.firstFrame", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

@@ -1,4 +1,4 @@
-//! The documented input limits of contract versions 0.1 to 0.4, in one place
+//! The documented input limits of contract versions 0.1 to 0.5, in one place
 //! (`contract-summary.md`, "Limits, in one place").
 //!
 //! A value at a limit is accepted and the first value beyond it is refused.
@@ -6,7 +6,8 @@
 //! below), except for [`EXACT_INTEGER_MAGNITUDE`], which is
 //! `unrepresentable-value`. [`POINTS_PER_REQUEST`], [`BAR_NUMBER`] and
 //! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2, [`CYCLES_PER_REQUEST`]
-//! and [`COINCIDENCE_COUNT`] from 0.4; the others are 0.1's. From 0.4
+//! and [`COINCIDENCE_COUNT`] from 0.4, [`TEMPO_NUMERATOR_DIGITS`] and
+//! [`TEMPO_DENOMINATOR_DIGITS`] from 0.5; the others are 0.1's. From 0.4
 //! [`POSITIONS`] also bounds the positions of a `window`, and
 //! [`POINTS_PER_REQUEST`] also counts the `points` of `phase` and the `items`
 //! of `unphase`.
@@ -41,6 +42,14 @@ pub const TEMPO_WHOLE_DIGITS: usize = 6;
 /// Digits after the decimal point in the tempo text, counted as supplied
 /// (`tempo-decimal-digits`).
 pub const TEMPO_DECIMAL_DIGITS: usize = 6;
+/// From contract 0.5: digits before the slash of a ratio tempo (`400/3`),
+/// counted as supplied, leading zeros included (`tempo-numerator-digits`). The
+/// largest decimal tempo, `999999.999999`, is `999999999999/1000000`.
+pub const TEMPO_NUMERATOR_DIGITS: usize = 12;
+/// From contract 0.5: digits after the slash of a ratio tempo, counted as
+/// supplied, leading zeros included (`tempo-denominator-digits`). The smallest
+/// decimal tempo, `0.000001`, is `1/1000000`.
+pub const TEMPO_DENOMINATOR_DIGITS: usize = 7;
 /// The sample rate in Hz (`sample-rate`).
 pub const SAMPLE_RATE: u64 = 1_000_000;
 /// The start bar (`start-bar`).
