@@ -633,7 +633,7 @@ run_step 3b "dependency confinement" confinement
 # ---------------------------------------------------------------------------
 
 TEST_DATA_LIMIT_BYTES=2000000
-TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl"
+TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl fixtures/compat/outcomes-0-4.tsv fixtures/compat/generated-0-4.jsonl"
 
 test_data_bytes() {
   { find fixtures -type f; find crates -path '*/tests/*' -type f ! -name '*.rs'; } |

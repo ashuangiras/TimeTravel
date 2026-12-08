@@ -1,0 +1,7 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["B1-U0"],
+  "coverage": [
+    { "id": "B1-U0", "status": "OK", "target": "crates/timetravel-engine/tests/compat_0_5.rs" }
+  ]
+}

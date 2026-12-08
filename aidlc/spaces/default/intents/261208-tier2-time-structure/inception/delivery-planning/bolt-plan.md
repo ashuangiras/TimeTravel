@@ -42,6 +42,9 @@ Units: **U0** freeze the shipped 0.4 baseline; **U1** exact rational tempo as co
 - **Confidence hypothesis:** an exact tempo can be added as a new spelling of one existing field without changing a struct, the decoder, the lookup key or any existing answer, and the output-bound guarantee holds with the wider range.
 - **Expected demo:** the worked example of the contract (§9): the same request at `0.5` and at `0.4`, the exact frames and the old error, shown through the real CLI; the compatibility, agreement and correctness results across Rust, CLI and compiled WebAssembly; the native and Node/WebAssembly measurements as two separate reports.
 - **Stop points:** Build and Test approval, squash-merge approval, push approval, each separate, as in Tier 1.
+- **Carried from the B1 review (owner decision 2026-12-08):**
+  - **New 0.5 fixtures go in a version-specific directory**, so the 0.4 fixture folders (`fixtures/window`, `count`, `phase`, `unphase`, `coincidence`, `raw`) keep their current file counts (31, 13, 12, 6, 11) and the B1 record's label and count checks stay valid. The directory name is settled in B2's plan.
+  - **What `compat_0_5.rs` may change in B2:** the replay assertions, and only for the inventoried compatibility exceptions (implementation plan §7). Each exception is compared **exactly** with its expected updated response (for example the recorded 0.4 text with `, 0.5` added to the supported list), never skipped. **What it may not change:** the capture, the generators, the seed, the case constants, the header, the frozen data files and their hashes.
 
 ## What is not in either Bolt
 
