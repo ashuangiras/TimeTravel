@@ -1,8 +1,71 @@
 # TimeTravel as a time substrate: review and proposals
 
-**Status:** a proposal from a read-only review. No code, dependency, fixture or commit was changed; this file and the 0.2 contract draft beside it are the only additions.
+**Status:** two layers. **(1) The original roadmap proposal (2026-12-04)**, everything below the decision record, is a proposal from a read-only review: no code, dependency, fixture or commit was changed by it; this file and the 0.2 contract draft beside it were the only additions. **(2) The accepted Tier 1 closeout (2026-12-08)** is the decision record immediately below: Tier 1 is complete, with explicitly accepted limitations. The proposal text is left as written; where a later decision superseded an entry, the record and a note in section 7 say so, and the record governs.
 
 **Decisions taken (2026-12-04):** the owner approved drafting the 0.2 contract with D1, D2 (b), D4 (a, approximate bounds deferred), D5, D10, D11 and D13 as recommended here. The draft and its remaining decisions are in [contract-0.2.md](contract-0.2.md).
+
+## Decision record: Tier 1 is complete, with accepted limitations (2026-12-08)
+
+**Decision (owner, 2026-12-08, after a read-only review of the roadmap against 0.1 to 0.4):** Tier 1, the coordinate family of section 3, is **complete**, with the limitations listed below accepted explicitly. The test used: each of the six Tier 1 features of the original brief (section 4, "Planned features") shipped, is verified on the library, the command line tool and the compiled WebAssembly bridge, and every 0.1 to 0.3 answer in the frozen records and the specified replays is preserved. The review itself defines no completion criterion for a tier, so this is the criterion applied.
+
+**What shipped, by release** (each squash commit is on `origin/main`):
+
+| Release | Operations | Squash commit | Tested commit and local checks |
+|---|---|---|---|
+| 0.2 | the operation envelope, `resolve`, `reexpress`, the shared inverse fixtures (D13) | `048b583` | `1311a65`: `check.sh` PASS (2,323 results, 97.58% lines), `check-recorded.sh` PASS |
+| 0.3 | `locate` with optional quantization, `offset` | `dc25b11` | `6830163`: `check.sh` PASS (2,736 results, 97.56% lines), `check-recorded.sh` PASS |
+| 0.4 | `window`, `count`, `phase`, `unphase`, `coincidence` | `448c679` | `86903b3`: `check.sh` PASS (3,351 results, 97.75% lines), `check-recorded.sh` PASS; `verify-clean-checkout.sh` on `448c679`: Full run: yes |
+
+The 80% line-coverage floor was never lowered. "Results" are the per-binary `test result` lines of `check.sh` summed; they are not a count of distinct tests. Evidence per release: `docs/checkpoints/0-2-operations.md`, `0-3-locate-offset.md` and `0-4-window-phase.md`, and the Build and Test records under `aidlc/spaces/default/intents/261204-contract-0-2-operations/`, `261207-contract-0-3-locate-offs/` and `261208-contract-0-4-window-phas/` (`construction/build-and-test/`).
+
+**Tier 1 rows and status** (the brief's six features, with the review's two companions split out):
+
+| Requirement | Shipped as | Status |
+|---|---|---|
+| Resolve | `resolve`, 0.2 | Met |
+| Locate | `locate`, 0.3 | Met |
+| Quantize, exact residual, tie to the later tick | `divisions` and `frameRounding` on `locate`, 0.3 | Met |
+| Offset | `offset`, 0.3; "beats" is the `spans` unit (D6; contract-0.3 D-3) | Met |
+| Phase | `phase` and its inverse `unphase`, 0.4; an instant may be a coordinate, a frame or seconds (a superset of the brief's "coordinate") | Met |
+| Coincidence of several cycles, with their period | `coincidence`, 0.4, for cycles that share one anchor (D8) | Met, as scoped by D8 |
+| Window | `window` with `count` as its sizing tool, 0.4 | Met |
+| Re-express | `reexpress`, 0.2 | Met |
+
+**Governing scope decisions**, which take precedence over this document's original roadmap wherever they differ:
+
+- **Approximate bounds** deferred: D4 (a) above, restated by the owner when the 0.2 contract was approved. Results are exact, or `unrepresentable-value` when a required reduced output exceeds 2^127 − 1.
+- **MIDI ticks** deferred, no release assigned: [contract-0.3.md](contract-0.3.md) D-3 ("Approved: the five units; MIDI ticks deferred, with no release assigned"); repeated in [contract-0.4.md](contract-0.4.md) section 9.
+- **A caller-chosen minimum step (A5)**, per-cycle anchors (D8, D-6), pulse trains (A2), window paging by a cursor and `count` per division: out of the 0.4 increment (contract-0.4.md sections 7 and 9; the owner's decision 5 of 2026-12-08).
+- **Loop length (A6)** reported only in the supported cases, and `loopFrames` is a sample-aligned timing length, not a statement about audible seams: contract-0.4.md D-10 (revision 3).
+- **Viewer migration, tempo and meter maps, rational tempo, pre-roll and negative positions, the exact crate, audio playback, GPU work and GitHub Actions** kept outside the 0.3 and 0.4 scopes by the owner. Tempo and meter changes, audio playback and phase alignment were already out of scope in the first release ([`requirements.md`](../../aidlc/spaces/default/intents/261130-time-grid-engine/inception/requirements-analysis/requirements.md#L176), lines 176 to 177; D9).
+
+**Original roadmap entries superseded** (the entry, then what governs):
+
+| Original entry | Superseded by |
+|---|---|
+| Section 7 step 3: "MIDI ticks as a unit of both (A4)" in 0.3 | contract-0.3.md D-3: deferred, no release |
+| Section 7 step 4: "the minimum step (A5)" in 0.4 | contract-0.4.md section 9 and decision 5: outside 0.4, needs its own decision |
+| Section 7 step 4: "the loop length (A6)" reported in phase and coincidence results | contract-0.4.md D-10: reported only in the supported cases |
+| Section 7 step 5: "move the viewer onto count, locate and resolve", and the exact crate | excluded from the 0.3 and 0.4 scopes; the viewer is unchanged since commit `1e5d6a6` |
+| The brief's "coordinate" as the input of `phase` | contract-0.4.md D-9 (R-2): an instant is a coordinate, a frame or seconds |
+
+The release order (D3: 0.2 envelope, resolve and reexpress; 0.3 locate and offset; 0.4 phase, coincidence, window and count) and the other items of section 7 stand. The section 7 statements that the Seed Designer or Ratio Space "milestone" is "reached" are the reviewer's inferred readings of capability; no such tool exists in the repository.
+
+**Deferred features** (not built, by explicit decision; none is a Tier 1 requirement or blocks Tier 1): MIDI ticks; differently anchored coincidence; approximate bounds; a caller-chosen minimum step; pulse trains; tempo and meter maps; rational tempo; pre-roll and negative positions; the exact crate; the viewer's migration to the new operations.
+
+**Browser and playback evidence** (what exists is listed first and the unverified items are marked; separate from the deferred list):
+
+- **Browser evidence that exists (headless Chrome, one platform, Apple-silicon macOS):** (a) the 13 recorded-mode checks of `check-recorded.sh`, run for each release (at `1311a65`, `6830163` and `86903b3`); and (b) the clean-delivery browser smoke, step 9 (`browser-smoke`) of `scripts/verify-clean-checkout.sh`, which ran on the exact 0.4 squash commit `448c679` as part of its Full run: yes (report `target/verify-clean-checkout/448c679fcade-20261208T100439Z.txt`; it drives `measure/delivery-smoke.mjs` against `trunk serve`'s debug build of a fresh clone: a real click on Update grid renders the default grid through the worker and the WebAssembly module, with an empty console and local requests only; it shows the viewer works on the existing grid path, not that it uses the new operations). Neither is the full viewer suite.
+- **Browser behaviour that is unverified:** the full Chrome viewer suite (`node measure/browser-checks.mjs`) and browser latency were not run for 0.2, 0.3 or 0.4. Safari, Firefox after Bolt 2, screen readers and VoiceOver, normal non-headless windows, a real trap outside headless Chrome and Node, and the 164-frame manual walkthrough also stay unverified ([`browser-support.md`](../browser-support.md)). The viewer does not call the new operations, so this affects no Tier 1 operation.
+- **Real-time playback:** no end-to-end playback evidence exists. The repository has no scheduler, no audio callback and no consumer, and none is claimed. The Tier 1 wording asks only for offline block rendering ("Renderer"); audio playback is out of scope. The benchmarks below are measurements, not playback evidence.
+
+**Benchmarks, kept separate from playback:** the Node/Wasm bulk runs of 0.2, 0.3 and 0.4 (for example 10,000 × 8 `reexpress`, 10,000 `locate` times, and the 200,000-position `window`, 51,381,004 bytes of response text) and the 0.4 native scheduling-preparation report (first-window preparation about 50 µs at p50, with 0 of 1,000 misses at the informational 1, 2 and 5 ms thresholds; dense divisions miss 1 ms). They are informational, not gates, and are attributed to the commits named in `construction/build-and-test/test-results.md` of the 0.4 record.
+
+**Recorded process gaps** (not correctness failures): tests and implementation were committed together in the 0.4 Code Generation work, so the history shows no red-first commit; `check.sh` took 15 min 03 s at `86903b3` against a five-minute aim (a measured miss, not a gate).
+
+The review header below is unchanged from 2026-12-04.
+
+---
 
 **Reviewed:** commit `1e5d6a6` (2026-12-04). Every line reference points at that commit.
 
@@ -932,6 +995,8 @@ RE1 in full, the request and then the result:
 ## 7. Suggested build order
 
 The release plan follows D3 as revised, in the brief's own priority order:
+
+> **Superseded entries (decision record of 2026-12-08, at the top of this document):** MIDI ticks (A4) in step 3, the minimum step (A5) and the loop length (A6) as written in step 4, and the viewer and exact-crate move of step 5 were changed or deferred by later owner decisions. The record names the governing decision for each.
 
 1. **Decide and approve.** Settle D1, D2, D4, D5, D9, D11 and D13, and approve the 0.2 contract text, including the inverse-fixture format and the coordinate rule. The tests read the approved text (R1).
 2. **Version 0.2: the envelope, resolve and reexpress.**
