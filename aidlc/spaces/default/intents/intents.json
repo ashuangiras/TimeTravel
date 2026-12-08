@@ -30,5 +30,13 @@
     "scope": "bugfix",
     "status": "complete",
     "request": "86f40ccb"
+  },
+  {
+    "uuid": "01a25317-3ff8-7ff1-b21e-ef33edb5fdd1",
+    "slug": "contract-0-4-window-phas",
+    "dirName": "261208-contract-0-4-window-phas",
+    "scope": "bugfix",
+    "status": "complete",
+    "request": "4b0d07a0"
   }
 ]

@@ -504,7 +504,7 @@ fn api_the_typed_path_checks_the_version_against_the_supported_set() {
     request.version = ContractVersion::parse("99.0").unwrap();
     assert_eq!(
         encode_error(&error_of(&request)),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}"#
     );
     // The version is judged before the limits.
     request.tempo.value = "0000000120".to_owned();
@@ -1361,7 +1361,7 @@ fn api_typed_values_are_checked_against_the_same_limits_and_never_narrowed() {
 
 #[test]
 fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupported() {
-    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}"#;
+    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}"#;
     let malformed = r#"{"kind":"error","version":"0.1","requestedVersion":"99","code":"invalid-field","field":"version","rule":"version-format","message":"The version must be written as major.minor, such as 0.1."}"#;
 
     // The typed path (the version is text on a typed request).
@@ -1399,16 +1399,23 @@ fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupp
         assert_eq!(error.version, "0.1");
         assert_eq!(error.requested_version.as_deref(), Some(version));
     }
-    // Only 0.1, 0.2 and 0.3 are supported; 0.4, 1.0 and the near misses are well
-    // formed and refused.
-    for version in ["0.4", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20", "0.30"] {
+    // Only 0.1, 0.2, 0.3 and 0.4 are supported; 0.5, 1.0 and the near misses are
+    // well formed and refused.
+    for version in ["0.5", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20", "0.30"] {
         let mut request = typed_request(1, &[5, 6]);
         request.version = version.to_owned();
         let error = typed_error(&request);
         assert_eq!(error.code, ErrorCode::UnsupportedVersion, "{version}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..])
+            Some(
+                &[
+                    "0.1".to_owned(),
+                    "0.2".to_owned(),
+                    "0.3".to_owned(),
+                    "0.4".to_owned()
+                ][..]
+            )
         );
     }
 }
@@ -1897,6 +1904,29 @@ fn api_every_limit_name_in_the_contracts_limits_table_is_returned_by_a_request()
     note(answer_encoded(&oversized).unwrap_err());
     let deep = format!("{}{}", "[".repeat(65), "]".repeat(65));
     note(answer_encoded(deep.as_bytes()).unwrap_err());
+    // The two 0.4 limits, through the dispatcher: seventeen cycle lengths and a
+    // `count` of 1,001.
+    let cycle = r#"{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"}"#;
+    note(
+        answer_any_encoded(
+            format!(
+                r#"{{"version":"0.4","operation":"coincidence",{timeline},"cycleLengths":[{}]}}"#,
+                vec![cycle; limits::CYCLES_PER_REQUEST + 1].join(",")
+            )
+            .as_bytes(),
+        )
+        .unwrap_err(),
+    );
+    note(
+        answer_any_encoded(
+            format!(
+                r#"{{"version":"0.4","operation":"coincidence",{timeline},"cycleLengths":[{cycle}],"count":{}}}"#,
+                limits::COINCIDENCE_COUNT + 1
+            )
+            .as_bytes(),
+        )
+        .unwrap_err(),
+    );
     // The exact bound, through the supplied boundary error.
     note(map_exact_error(ExactError::Overflow));
 

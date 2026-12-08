@@ -1,0 +1,16 @@
+{
+  "name": "phase-dotted-quarter-over-7-8",
+  "description": "TC (7/8 as 2+2+3), a cycle of 3/8 whole notes (36,000 frames) from the origin.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"3","denominator":"8"},"unit":"whole-notes"},"points":[{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"36000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "36000",
+    "points": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"2","phase":{"numerator":"1","denominator":"3"}},
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"7","phase":{"numerator":"0","denominator":"1"}}
+    ]
+  }
+}

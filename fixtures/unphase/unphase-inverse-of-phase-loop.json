@@ -1,0 +1,18 @@
+{
+  "name": "unphase-inverse-of-phase-loop",
+  "description": "TB, a cycle of 1 bar: the inverse of the loop phase fixture, at instants between frames.",
+  "request": {"version":"0.4","operation":"unphase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"items":[{"cycle":"1","phase":{"numerator":"1","denominator":"165375"}},{"cycle":"2","phase":{"numerator":"0","denominator":"1"}},{"cycle":"1","phase":{"numerator":"0","denominator":"1"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"165375","denominator":"2"},
+    "loopCycles": "2",
+    "loopFrames": "165375",
+    "points": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"4","denominator":"165375"}},"time":{"frame":"82688","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"20672","denominator":"11025"},"frames":["82688"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"165375","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"15","denominator":"4"},"frames":["165375"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

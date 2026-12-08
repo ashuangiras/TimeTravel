@@ -520,7 +520,7 @@ fn fixtures_a_locate_or_offset_example_is_strict_and_refuses_malformed_results()
 }
 
 #[test]
-fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_three_versions() {
+fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_four_versions() {
     let names = [
         "grid-0-3-error-carries-0-3",
         "locate-bar-beyond-the-limit",
@@ -559,7 +559,12 @@ fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_three_versi
     assert_eq!(case.expected.version, "0.1");
     assert_eq!(
         case.expected.supported_versions,
-        Some(vec!["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()])
+        Some(vec![
+            "0.1".to_owned(),
+            "0.2".to_owned(),
+            "0.3".to_owned(),
+            "0.4".to_owned()
+        ])
     );
 }
 

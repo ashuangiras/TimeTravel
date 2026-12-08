@@ -26,6 +26,16 @@
 //! for size) are found after the version is identified, so each replayed answer
 //! carries 0.3 and is the baseline line with that version written back to `0.1`.
 //!
+//! Contract 0.4 (plan Steps 9 and 10) adds two more replays the same way (the
+//! leading version rewritten to `0.4`, `operation` omitted and `"operation":"grid"`),
+//! and three tests of the new operations whose expected texts come from an
+//! independent exact model written for them (`support/model_0_4.rs`; the engine's
+//! `reference_model.rs` is the other, `BigRational` one): a seeded set of `window`,
+//! `count`, `phase`, `unphase` and `coincidence` requests, the 200,000-position
+//! window (WI5b) with the request one position beyond it, and the 8- and 32-bar
+//! windows (WS1). The library, the real program and the compiled bridge must each
+//! give the model's text, byte for byte.
+//!
 //! Every test is `#[ignore]`d: `cargo test --workspace` and the coverage run do
 //! not run them. `scripts/check.sh` runs them as step 4c with
 //!
@@ -41,13 +51,21 @@ use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use timetravel_contract::{ErrorCode, GridRequest, Outcome, decode_outcome, decode_request};
+use timetravel_contract::{
+    Answer, AnswerOutcome, ErrorCode, GridRequest, Outcome, decode_answer, decode_outcome,
+    decode_request,
+};
 
 mod support;
 use support::{
     describe_difference, library_text, line_label, remove_node_scratch, run_node, run_program,
     sha256_hex, workspace_root,
 };
+
+// The independent exact model of the five 0.4 operations, for the seeded matrix and the
+// run-time window checks.
+#[path = "support/model_0_4.rs"]
+mod model_0_4;
 
 // ---- the matrix files ------------------------------------------------------------
 
@@ -612,6 +630,11 @@ enum Variant {
     /// The leading version rewritten to 0.3 and `"operation":"grid"` inserted
     /// right after the version member.
     GridAt0_3,
+    /// The leading version rewritten to 0.4, `operation` omitted.
+    OmittedAt0_4,
+    /// The leading version rewritten to 0.4 and `"operation":"grid"` inserted
+    /// right after the version member.
+    GridAt0_4,
 }
 
 const HEAD_0_1: &str = r#"{"version":"0.1","#;
@@ -623,6 +646,7 @@ impl Variant {
             Self::AsWritten => None,
             Self::OmittedAt0_2 | Self::GridAt0_2 => Some("0.2"),
             Self::OmittedAt0_3 | Self::GridAt0_3 => Some("0.3"),
+            Self::OmittedAt0_4 | Self::GridAt0_4 => Some("0.4"),
         }
     }
 
@@ -639,15 +663,17 @@ impl Variant {
             Self::GridAt0_2 => format!(r#"{{"version":"0.2","operation":"grid",{tail}"#),
             Self::OmittedAt0_3 => format!(r#"{{"version":"0.3",{tail}"#),
             Self::GridAt0_3 => format!(r#"{{"version":"0.3","operation":"grid",{tail}"#),
+            Self::OmittedAt0_4 => format!(r#"{{"version":"0.4",{tail}"#),
+            Self::GridAt0_4 => format!(r#"{{"version":"0.4","operation":"grid",{tail}"#),
         }
         .into_bytes()
     }
 }
 
 /// Requires `text` to be the baseline's answer to `line`: the exact text for an
-/// error, the byte length and the SHA-256 for a result. For a replay under 0.2 or
-/// 0.3 the leading `"version"` of the answer is first written back to `0.1` in
-/// place (the same length, no second copy of a large answer), and the answer
+/// error, the byte length and the SHA-256 for a result. For a replay under 0.2,
+/// 0.3 or 0.4 the leading `"version"` of the answer is first written back to `0.1`
+/// in place (the same length, no second copy of a large answer), and the answer
 /// must carry the replayed version to begin with: every matrix request is
 /// version 0.1 and each error the matrix has is found after the version was
 /// identified.
@@ -713,7 +739,7 @@ fn matrix_against_baseline(folder: &str, variant: Variant) {
     // duplicate key, a non-object, the version's own faults): all 821 requests
     // start with the version 0.1, and the only errors in the baseline are the
     // three refusals for size, found after it. So every replayed answer carries
-    // the replayed version (0.2 or 0.3).
+    // the replayed version (0.2, 0.3 or 0.4).
     for (line, base) in lines.iter().zip(&baseline) {
         assert!(line.text.starts_with(HEAD_0_1), "{}", line.label());
         let refused = base.text.as_deref().is_some_and(|text| {
@@ -795,6 +821,8 @@ fn matrix_against_baseline(folder: &str, variant: Variant) {
             Variant::GridAt0_2 => "version 0.2, operation grid",
             Variant::OmittedAt0_3 => "version 0.3, operation omitted",
             Variant::GridAt0_3 => "version 0.3, operation grid",
+            Variant::OmittedAt0_4 => "version 0.4, operation omitted",
+            Variant::GridAt0_4 => "version 0.4, operation grid",
         },
         seconds(started.elapsed()),
         seconds(node_time),
@@ -836,6 +864,447 @@ fn matrix_every_line_replayed_under_0_3_with_operation_omitted_equals_the_baseli
 #[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
 fn matrix_every_line_replayed_under_0_3_with_operation_grid_equals_the_baseline_but_the_version() {
     matrix_against_baseline("matrix/replay-0-3-grid", Variant::GridAt0_3);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_4_with_operation_omitted_equals_the_baseline_but_the_version()
+{
+    matrix_against_baseline("matrix/replay-0-4-omitted", Variant::OmittedAt0_4);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_4_with_operation_grid_equals_the_baseline_but_the_version() {
+    matrix_against_baseline("matrix/replay-0-4-grid", Variant::GridAt0_4);
+}
+
+// ---- contract 0.4: the new operations against an independent model --------------------------------------
+
+/// The seed of the seeded 0.4 requests (SplitMix64).
+const SEED_0_4: u64 = 0x0004_2026_1208_0010;
+
+/// One request and the response the model expects.
+struct ModelCase {
+    label: String,
+    request: String,
+    expected: String,
+}
+
+/// A difference between a surface's text and the model's, reported with the first
+/// differing offset and a short window of both (never a whole result).
+fn difference_from_the_model(
+    label: &str,
+    surface: &str,
+    expected: &str,
+    text: &str,
+) -> Option<String> {
+    describe_difference(label, surface, expected, text).map(|message| {
+        message
+            .replace("from the library", "from the reference model")
+            .replace("(library ", "(reference model ")
+            .replace("  library:", "  reference model:")
+    })
+}
+
+/// Sends each case to the library, the real program and the compiled bridge, and
+/// compares each surface's text with the model's, byte for byte. A result arrives on
+/// standard output and an error on standard error. Returns every problem found.
+/// The cases are checked one at a time, so no more than one large answer per surface
+/// is held; the compiled bridge's answers are files when `to_files`.
+fn against_the_model(folder: &str, cases: &[ModelCase], to_files: bool) -> Vec<String> {
+    let inputs: Vec<Vec<u8>> = cases
+        .iter()
+        .map(|case| case.request.clone().into_bytes())
+        .collect();
+    let batch = run_node(folder, &inputs, to_files)
+        .unwrap_or_else(|message| panic!("the compiled-bridge step could not run: {message}"));
+    assert_eq!(batch.len(), cases.len(), "Node answered every case");
+
+    let mut problems: Vec<String> = Vec::new();
+    for (index, case) in cases.iter().enumerate() {
+        let is_error = case.expected.starts_with(r#"{"kind":"error""#);
+
+        let library = library_text(&inputs[index]);
+        problems.extend(difference_from_the_model(
+            &case.label,
+            "library",
+            &case.expected,
+            &library,
+        ));
+        drop(library);
+
+        match run_program(&inputs[index]).and_then(|run| run.outcome_line()) {
+            Ok(outcome) => {
+                if outcome.on_stdout == is_error {
+                    problems.push(format!(
+                        "{}: timetravel program: the outcome arrived on standard {}",
+                        case.label,
+                        if outcome.on_stdout { "output" } else { "error" }
+                    ));
+                }
+                problems.extend(difference_from_the_model(
+                    &case.label,
+                    "timetravel program",
+                    &case.expected,
+                    &outcome.text,
+                ));
+            }
+            Err(message) => problems.push(format!("{}: timetravel program: {message}", case.label)),
+        }
+
+        match batch.answer(index) {
+            Ok(text) => problems.extend(difference_from_the_model(
+                &case.label,
+                "compiled bridge",
+                &case.expected,
+                &text,
+            )),
+            Err(message) => problems.push(format!("{}: compiled bridge: {message}", case.label)),
+        }
+    }
+    remove_node_scratch(folder);
+    problems
+}
+
+fn model_cases(seeded: Vec<model_0_4::SeededCase>) -> Vec<ModelCase> {
+    seeded
+        .into_iter()
+        .map(|case| ModelCase {
+            label: case.label,
+            request: case.request,
+            expected: case.expected,
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_seeded_0_4_requests_equal_the_model_on_the_library_the_program_and_the_bridge() {
+    let started = Instant::now();
+    let cases = model_cases(model_0_4::seeded_cases(SEED_0_4));
+
+    // The set is deterministic, and it covers what it is for.
+    let again = model_0_4::seeded_cases(SEED_0_4);
+    assert_eq!(
+        cases.iter().map(|case| &case.request).collect::<Vec<_>>(),
+        again.iter().map(|case| &case.request).collect::<Vec<_>>(),
+        "the same seed gives the same requests"
+    );
+    let count = |prefix: &str| {
+        cases
+            .iter()
+            .filter(|case| case.label.starts_with(prefix))
+            .count()
+    };
+    assert_eq!(count("seeded/window/"), 60);
+    assert_eq!(count("seeded/count/"), 60);
+    assert_eq!(count("seeded/terminal/window/"), 4 * 2 * 3);
+    assert_eq!(count("seeded/terminal/count/"), 4 * 2 * 3);
+    assert_eq!(count("seeded/phase/"), 40);
+    assert_eq!(count("seeded/unphase/"), 40);
+    assert!(count("seeded/coincidence/") >= 20, "coincidence requests");
+    assert!(count("seeded/long/count/") == 12, "long count windows");
+    let kinds = |kind: &str| {
+        cases
+            .iter()
+            .filter(|case| case.expected.starts_with(&format!(r#"{{"kind":"{kind}""#)))
+            .count()
+    };
+    for kind in [
+        "window-result",
+        "count-result",
+        "phase-result",
+        "unphase-result",
+        "coincidence-result",
+        "error",
+    ] {
+        assert!(kinds(kind) > 0, "the set holds a {kind}");
+    }
+    // And the facets of the contract a model comparison should reach.
+    let holds = |label_prefix: &str, text: &str| {
+        cases
+            .iter()
+            .any(|case| case.label.starts_with(label_prefix) && case.expected.contains(text))
+    };
+    for (what, prefix, text) in [
+        (
+            "positions in a window",
+            "seeded/window/",
+            r#""positions":[{"#,
+        ),
+        ("an empty window", "seeded/window/", r#""positions":[]"#),
+        (
+            "a window with nearestFrame",
+            "seeded/window/",
+            r#""nearestFrame""#,
+        ),
+        (
+            "an unavailable span in a window",
+            "seeded/window/",
+            r#""unavailableSpans":[{"#,
+        ),
+        (
+            "an unavailable span in a count",
+            "seeded/count/",
+            r#""unavailableSpans":[{"#,
+        ),
+        ("a count of zero", "seeded/count/", r#""count":"0""#),
+        ("a long count", "seeded/long/count/", r#""count":""#),
+        (
+            "the refusal for size",
+            "seeded/long/window/",
+            r#""name":"positions""#,
+        ),
+        ("a negative cycle", "seeded/phase/", r#""cycle":"-"#),
+        ("a phase summary", "seeded/phase/", r#""cycleFrames""#),
+        (
+            "a phase without a summary",
+            "seeded/phase/",
+            r#""kind":"phase-result","version":"0.4","points""#,
+        ),
+        ("an unphase summary", "seeded/unphase/", r#""loopFrames""#),
+        (
+            "an unphase with divisions",
+            "seeded/unphase/",
+            r#""divisions":[1"#,
+        ),
+        (
+            "a coincidence period in spans",
+            "seeded/coincidence/",
+            r#""periodSpans""#,
+        ),
+        (
+            "a coincidence period in frames",
+            "seeded/coincidence/",
+            r#""periodFrames""#,
+        ),
+        (
+            "a coincidence with no point",
+            "seeded/coincidence/",
+            r#""points":[]"#,
+        ),
+        (
+            "a coincidence with points",
+            "seeded/coincidence/",
+            r#""points":[{"#,
+        ),
+    ] {
+        assert!(holds(prefix, text), "the seeded set holds {what}");
+    }
+    // Every terminal window one frame beyond the endpoint is the refusal, and every
+    // one that ends at it is a result.
+    for case in cases
+        .iter()
+        .filter(|case| case.label.starts_with("seeded/terminal/"))
+    {
+        let beyond = case.label.ends_with("..1");
+        assert_eq!(
+            case.expected.starts_with(r#"{"kind":"error""#),
+            beyond,
+            "{}",
+            case.label
+        );
+    }
+    let distinct: std::collections::BTreeSet<&String> =
+        cases.iter().map(|case| &case.request).collect();
+    assert_eq!(distinct.len(), cases.len(), "distinct requests");
+
+    let problems = against_the_model("matrix/seeded-0-4", &cases, false);
+    println!(
+        "seeded 0.4 matrix: {} requests ({} window, {} count, {} phase, {} unphase, {} coincidence) \
+         against the model on three surfaces in {}",
+        cases.len(),
+        count("seeded/window/") + count("seeded/terminal/window/"),
+        count("seeded/count/") + count("seeded/terminal/count/") + count("seeded/long/count/"),
+        count("seeded/phase/"),
+        count("seeded/unphase/"),
+        count("seeded/coincidence/"),
+        seconds(started.elapsed()),
+    );
+    if !problems.is_empty() {
+        fail_with(&problems, "the seeded 0.4 matrix against the model");
+    }
+}
+
+/// The `window` request of TA, division 6, over `[0, end)`.
+fn division_6_window(end: i128) -> model_0_4::WindowQuery {
+    model_0_4::WindowQuery {
+        first: 0,
+        end,
+        divisions: vec![6],
+        assign: None,
+        frame_rounding: false,
+    }
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_200000_position_window_equals_the_model_and_one_more_is_refused_on_every_surface() {
+    // WI5b (run time, not stored): TA, division 6, frames [0, 800,000,000). Division 6
+    // puts a tick every 4,000 frames, so the window holds exactly the 200,000 ticks at
+    // frames 0, 4,000 ... 799,996,000, the most a window may hold. One frame more
+    // ([0, 800,000,001)) takes in the tick at 800,000,000, the 200,001st: it is refused
+    // with `positions`, though `count` answers it.
+    let started = Instant::now();
+    let tl = &model_0_4::TA;
+    let at_the_limit = division_6_window(800_000_000);
+    let one_more = division_6_window(800_000_001);
+    let (window_at_the_limit, count_at_the_limit) =
+        model_0_4::window_and_count_texts(tl, &at_the_limit);
+    let (window_one_more, count_one_more) = model_0_4::window_and_count_texts(tl, &one_more);
+
+    // What the model says, before any surface is asked.
+    assert!(
+        window_at_the_limit.starts_with(r#"{"kind":"window-result","version":"0.4","#),
+        "the window at the limit is a result"
+    );
+    assert!(count_at_the_limit.contains(r#""count":"200000""#));
+    assert_eq!(window_one_more, model_0_4::ERROR_OVER_THE_POSITIONS_LIMIT);
+    assert!(count_one_more.contains(r#""count":"200001""#));
+    // The contract's section 6.1 gives 51,381,005 bytes for this window ("computed"). The
+    // model's text, which the three surfaces are compared with below, is 51,381,004
+    // bytes: one byte fewer. That is a finding about the contract's computed figure,
+    // reported and not edited away here, so the size is printed and not asserted.
+    println!(
+        "WI5b: the model's window of 200,000 positions is {} bytes (the contract's computed figure: 51,381,005)",
+        window_at_the_limit.len()
+    );
+
+    let cases = [
+        ModelCase {
+            label: "WI5b window [0, 800,000,000)".to_owned(),
+            request: model_0_4::window_request(tl, "window", &at_the_limit),
+            expected: window_at_the_limit,
+        },
+        ModelCase {
+            label: "WI5b window [0, 800,000,001)".to_owned(),
+            request: model_0_4::window_request(tl, "window", &one_more),
+            expected: window_one_more,
+        },
+        ModelCase {
+            label: "WI5b count [0, 800,000,000)".to_owned(),
+            request: model_0_4::window_request(tl, "count", &at_the_limit),
+            expected: count_at_the_limit,
+        },
+        ModelCase {
+            label: "WI5b count [0, 800,000,001)".to_owned(),
+            request: model_0_4::window_request(tl, "count", &one_more),
+            expected: count_one_more,
+        },
+    ];
+    let problems = against_the_model("matrix/wi5b", &cases, true);
+    println!(
+        "WI5b: the 200,000-position window and the request one position beyond it, on three surfaces, in {}",
+        seconds(started.elapsed())
+    );
+    if !problems.is_empty() {
+        fail_with(&problems, "the 200,000-position window against the model");
+    }
+}
+
+/// The positions of a `window-result` text.
+fn positions_of(text: &str, label: &str) -> Vec<timetravel_contract::Position> {
+    match decode_answer(text) {
+        Ok(AnswerOutcome::Answer(Answer::Window(result))) => result.positions,
+        other => panic!("{label}: a window result was expected, got {other:?}"),
+    }
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_the_8_and_32_bar_windows_equal_the_model_and_their_counts_on_every_surface() {
+    // WS1 (run time, not stored): TA, divisions 5 and 6, [0, 768,000) (8 bars) and
+    // [0, 3,072,000) (32 bars): 40 distinct ticks a bar (the tick at each span start is
+    // shared by the two divisions and counted once), so 320 and 1,280 positions, with
+    // `count` equal to each. The 32-bar window is four consecutive 8-bar windows,
+    // position for position.
+    let tl = &model_0_4::TA;
+    let query = |first: i128, end: i128| model_0_4::WindowQuery {
+        first,
+        end,
+        divisions: vec![5, 6],
+        assign: None,
+        frame_rounding: false,
+    };
+    let eight = query(0, 768_000);
+    let thirty_two = query(0, 3_072_000);
+    let blocks: Vec<model_0_4::WindowQuery> = (0..4)
+        .map(|block| query(block * 768_000, (block + 1) * 768_000))
+        .collect();
+
+    let mut cases = Vec::new();
+    let mut add = |label: &str, operation: &str, query: &model_0_4::WindowQuery| {
+        let expected = if operation == "window" {
+            model_0_4::window_text(tl, query)
+        } else {
+            model_0_4::count_text(tl, query)
+        };
+        cases.push(ModelCase {
+            label: format!("WS1 {operation} {label}"),
+            request: model_0_4::window_request(tl, operation, query),
+            expected,
+        });
+    };
+    for operation in ["window", "count"] {
+        add("8 bars", operation, &eight);
+        add("32 bars", operation, &thirty_two);
+    }
+    for (number, block) in blocks.iter().enumerate() {
+        add(&format!("block {}", number + 1), "window", block);
+    }
+
+    // The model's own numbers, against the contract's.
+    let expected_of = |label: &str| {
+        cases
+            .iter()
+            .find(|case| case.label == label)
+            .unwrap_or_else(|| panic!("no case {label}"))
+            .expected
+            .clone()
+    };
+    assert!(expected_of("WS1 count 8 bars").contains(r#""count":"320""#));
+    assert!(expected_of("WS1 count 32 bars").contains(r#""count":"1280""#));
+    let window_8 = expected_of("WS1 window 8 bars");
+    let window_32 = expected_of("WS1 window 32 bars");
+    println!(
+        "WS1: the model's 8-bar window is {} bytes, the 32-bar window {} bytes",
+        window_8.len(),
+        window_32.len()
+    );
+    assert_eq!(
+        window_8.len(),
+        78_660,
+        "the contract's size of the 8-bar window"
+    );
+    assert_eq!(
+        window_32.len(),
+        317_893,
+        "the contract's size of the 32-bar window"
+    );
+
+    let problems = against_the_model("matrix/ws1", &cases, false);
+    if !problems.is_empty() {
+        fail_with(&problems, "the 8- and 32-bar windows against the model");
+    }
+
+    // Each window's positions are as many as its count says, and the four 8-bar
+    // blocks, joined, are the 32-bar window (the surfaces equal the model, checked
+    // above; here the library's decoded positions are compared with each other).
+    let library_positions = |label: &str| {
+        let case = cases
+            .iter()
+            .find(|case| case.label == label)
+            .unwrap_or_else(|| panic!("no case {label}"));
+        positions_of(&library_text(case.request.as_bytes()), label)
+    };
+    assert_eq!(library_positions("WS1 window 8 bars").len(), 320);
+    let joined: Vec<timetravel_contract::Position> = (1..=4)
+        .flat_map(|block| library_positions(&format!("WS1 window block {block}")))
+        .collect();
+    let whole = library_positions("WS1 window 32 bars");
+    assert_eq!(whole.len(), 1280);
+    assert_eq!(joined, whole, "four 8-bar windows are the 32-bar window");
 }
 
 // ---- divisions 24,000 and 24,001 (the CLI half of the split check) ----------------------------------

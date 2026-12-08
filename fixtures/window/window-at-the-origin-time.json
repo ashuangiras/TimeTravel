@@ -1,0 +1,14 @@
+{
+  "name": "window-at-the-origin-time",
+  "description": "TA, divisions [1], assign time, frames [1, 24001): the origin tick is before the window; the next span start is in it.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"1","endFrameExclusive":"24001"},"divisions":[1],"assign":"time"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"1","endFrameExclusive":"24001","frameCount":"24000"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

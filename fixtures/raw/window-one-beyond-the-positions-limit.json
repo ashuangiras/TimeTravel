@@ -1,0 +1,9 @@
+{
+  "name": "window-one-beyond-the-positions-limit",
+  "description": "TA, division 6, [0, 800000001): 200,001 positions, one beyond the limit (a window of 200,000 is valid).",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"window\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"800000001\"},\"divisions\":[6]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded",
+                "limit": { "name": "positions", "value": "200000" },
+                "message": "This window would produce more than 200000 positions.",
+                "suggestion": "Use a shorter window, fewer divisions or a coarser division, or ask for the count." }
+}

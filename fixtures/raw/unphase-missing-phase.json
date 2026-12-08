@@ -1,0 +1,7 @@
+{
+  "name": "unphase-missing-phase",
+  "description": "An item with only a cycle.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"unphase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"items\":[{\"cycle\":\"0\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "items[0].phase", "rule": "required",
+                "message": "Items[0] is missing phase." }
+}

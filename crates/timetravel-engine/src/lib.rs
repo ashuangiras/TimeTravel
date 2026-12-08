@@ -72,6 +72,24 @@
 //! a quantization is found without building a pattern, and only a required
 //! reduced output beyond `2^127 - 1` is refused.
 //!
+//! Contract 0.4 adds five more operations, all from version `"0.4"` only:
+//! `window` (the grid's ticks inside a half-open range of whole frames, assigned
+//! by exact time or by nearest frame and restricted to the timeline), `count`
+//! (how many ticks such a range holds, without building them), `phase` (the cycle
+//! index and exact phase of an instant), `unphase` (the exact inverse) and
+//! `coincidence` (where cycles that share an anchor meet, and their period).
+//! [`api::answer_window_typed`], [`api::answer_count_typed`],
+//! [`api::answer_phase_typed`], [`api::answer_unphase_typed`] and
+//! [`api::answer_coincidence_typed`] answer the typed requests, and
+//! [`api::answer_window`], [`api::answer_count`], [`api::answer_phase`],
+//! [`api::answer_unphase`] and [`api::answer_coincidence`] a request already
+//! decoded; [`api::answer_any_encoded`] answers them all. [`timetravel_contract::Answer`]
+//! gains five more variants. The typed entries have no JSON, no byte cap and no
+//! encoded size, which makes them the path for a scheduler that prepares windows
+//! ahead of playback. A window is bounded by its own ticks (at most 200,000, decided
+//! from a count before any position is built), never by the bar around it, and
+//! `count` answers above that cap.
+//!
 //! # Example
 //!
 //! ```
@@ -121,13 +139,15 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1, 0.2 and 0.3 and follow the
+//! The messages are contract versions 0.1, 0.2, 0.3 and 0.4 and follow the
 //! contract's versioning rules: a request names one exact version, and a later
 //! minor version may add fields to results and errors, which a caller ignores. A
 //! 0.1 request is answered exactly as before; 0.2 adds the `operation` field and
-//! the operations `resolve` and `reexpress`, 0.3 adds `locate` and `offset`, and
+//! the operations `resolve` and `reexpress`, 0.3 adds `locate` and `offset`, 0.4
+//! adds `window`, `count`, `phase`, `unphase` and `coincidence`, and
 //! a request with an identified supported version gets its errors in that
-//! version. A 0.2 request that names `locate` or `offset` keeps its 0.2 error.
+//! version. A 0.2 request that names `locate` or `offset` keeps its 0.2 error,
+//! and a 0.3 request that names one of the 0.4 operations keeps its 0.3 error.
 //! Until contract version 1.0 a new version may
 //! also break compatibility. The crates themselves are
 //! at 0.1.0 and unpublished (`publish = false`), and make no stability promise
@@ -139,9 +159,10 @@
 //!
 //! These are public so that the workspace's own tests, measurements and tools
 //! can reach them. They are not part of the consumer API and may change
-//! without notice: the modules [`exact`], [`input`], [`operations`], [`range`]
-//! and [`timing`]; everything in [`timeline`] and [`generator`] other than
-//! [`timeline::CountedNote`] and [`generator::FrameRounding`];
+//! without notice: the modules [`coincidence`], [`count`], [`cycle`], [`exact`],
+//! [`input`], [`operations`], [`range`], [`timing`] and [`window`]; everything in
+//! [`timeline`] and [`generator`] other than [`timeline::CountedNote`] and
+//! [`generator::FrameRounding`];
 //! [`api::ValidatedRequest`], [`api::answer_with`] and [`api::map_exact_error`];
 //! and the crate feature `force-wide`, a test and measurement switch that no
 //! shipped build enables.
@@ -149,14 +170,17 @@
 //! # Design
 //!
 //! Exact arithmetic, the timeline, the range resolver, the grid generator and
-//! the 0.2 and 0.3 operations take plain values and know nothing of the wire
+//! the 0.2, 0.3 and 0.4 operations take plain values and know nothing of the wire
 //! contract; `api` is the one place that maps between the contract's vocabulary
 //! and the engine's (ADR-002). A `resolve` or `reexpress` time is kept as a
 //! whole frame and a remainder ([`exact::SplitTime`]), never as one fraction, so
 //! a point whose reduced outputs fit is answered even when one fraction for its
 //! time would not fit (contract 0.2, decision D4); the intermediates of
-//! `locate`, quantization and `offset` are [`exact::Num`] values that are never
-//! refused for their size (contract 0.3, decision C1). Every operation that can
+//! `locate`, quantization, `offset`, `phase`, `unphase` and `coincidence` are
+//! [`exact::Num`] values that are never refused for their size (contract 0.3,
+//! decision C1), and the ticks of a window are counted by reduced denominators
+//! (a Moebius sum, [`count`]) and enumerated only inside the window ([`window`]).
+//! Every operation that can
 //! fail returns an error value; nothing in this crate panics on input, wraps on
 //! overflow or uses floating point (NFR1.1, NFR1.2, NFR10.8).
 //!
@@ -181,6 +205,9 @@
 #![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 pub mod api;
+pub mod coincidence;
+pub mod count;
+pub mod cycle;
 pub mod exact;
 pub mod generator;
 pub mod input;
@@ -188,3 +215,4 @@ pub mod operations;
 pub mod range;
 pub mod timeline;
 pub mod timing;
+pub mod window;

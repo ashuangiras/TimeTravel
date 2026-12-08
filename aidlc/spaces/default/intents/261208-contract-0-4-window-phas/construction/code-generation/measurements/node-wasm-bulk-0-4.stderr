@@ -1,0 +1,15 @@
+batch-wasm-0-4: long-read window 0 done at frame 67772000 of 96960000000; so far sizing 3.2 ms, window calls 40.5 ms, checks 91.0 ms
+batch-wasm-0-4: long-read window 100 done at frame 6845132000 of 96960000000; so far sizing 137.4 ms, window calls 3303.9 ms, checks 452.0 ms
+batch-wasm-0-4: long-read window 200 done at frame 13622492000 of 96960000000; so far sizing 256.1 ms, window calls 6513.7 ms, checks 797.1 ms
+batch-wasm-0-4: long-read window 300 done at frame 20399852000 of 96960000000; so far sizing 371.5 ms, window calls 9727.1 ms, checks 1141.2 ms
+batch-wasm-0-4: long-read window 400 done at frame 27177212000 of 96960000000; so far sizing 484.7 ms, window calls 12951.1 ms, checks 1483.2 ms
+batch-wasm-0-4: long-read window 500 done at frame 33954572000 of 96960000000; so far sizing 595.3 ms, window calls 16117.1 ms, checks 1819.7 ms
+batch-wasm-0-4: long-read window 600 done at frame 40731932000 of 96960000000; so far sizing 704.2 ms, window calls 19288.7 ms, checks 2158.8 ms
+batch-wasm-0-4: long-read window 700 done at frame 47509292000 of 96960000000; so far sizing 813.6 ms, window calls 22483.9 ms, checks 2501.1 ms
+batch-wasm-0-4: long-read window 800 done at frame 54286652000 of 96960000000; so far sizing 920.5 ms, window calls 25647.8 ms, checks 2835.4 ms
+batch-wasm-0-4: long-read window 900 done at frame 61064012000 of 96960000000; so far sizing 1027.1 ms, window calls 28831.2 ms, checks 3172.6 ms
+batch-wasm-0-4: long-read window 1000 done at frame 67841372000 of 96960000000; so far sizing 1133.2 ms, window calls 32015.6 ms, checks 3508.9 ms
+batch-wasm-0-4: long-read window 1100 done at frame 74618732000 of 96960000000; so far sizing 1236.5 ms, window calls 35177.1 ms, checks 3848.8 ms
+batch-wasm-0-4: long-read window 1200 done at frame 81396092000 of 96960000000; so far sizing 1339.9 ms, window calls 38359.3 ms, checks 4194.1 ms
+batch-wasm-0-4: long-read window 1300 done at frame 88173452000 of 96960000000; so far sizing 1443.9 ms, window calls 41541.9 ms, checks 4543.1 ms
+batch-wasm-0-4: long-read window 1400 done at frame 94950812000 of 96960000000; so far sizing 1549.4 ms, window calls 44716.1 ms, checks 4877.8 ms

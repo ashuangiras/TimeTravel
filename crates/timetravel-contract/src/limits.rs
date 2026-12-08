@@ -1,11 +1,15 @@
-//! The documented input limits of contract versions 0.1 and 0.2, in one place
+//! The documented input limits of contract versions 0.1 to 0.4, in one place
 //! (`contract-summary.md`, "Limits, in one place").
 //!
 //! A value at a limit is accepted and the first value beyond it is refused.
 //! A refusal is `limit-exceeded` naming the limit (`limit.name`, in brackets
 //! below), except for [`EXACT_INTEGER_MAGNITUDE`], which is
 //! `unrepresentable-value`. [`POINTS_PER_REQUEST`], [`BAR_NUMBER`] and
-//! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2; the others are 0.1's.
+//! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2, [`CYCLES_PER_REQUEST`]
+//! and [`COINCIDENCE_COUNT`] from 0.4; the others are 0.1's. From 0.4
+//! [`POSITIONS`] also bounds the positions of a `window`, and
+//! [`POINTS_PER_REQUEST`] also counts the `points` of `phase` and the `items`
+//! of `unphase`.
 //!
 //! Where they apply: [`REQUEST_BYTES`] and [`JSON_NESTING_DEPTH`] bound every
 //! **encoded** (JSON) request, whichever way it arrives: the command line tool,
@@ -71,3 +75,11 @@ pub const BAR_NUMBER: u64 = 1_010_000;
 /// (`sample-rates-per-request`). Each target rate is also bounded by
 /// [`SAMPLE_RATE`].
 pub const SAMPLE_RATES_PER_REQUEST: usize = 8;
+/// From contract 0.4: the entries of `cycleLengths` in a `coincidence`
+/// request, counted as supplied and before the entries are read
+/// (`cycles-per-request`). An empty list is `allowed-range`, not this limit.
+pub const CYCLES_PER_REQUEST: usize = 16;
+/// From contract 0.4: the `count` of a `coincidence` request, the number of
+/// coincidence points to list (`coincidence-count`). `0` is allowed and lists
+/// no point; a count below `0` is `allowed-range`.
+pub const COINCIDENCE_COUNT: usize = 1_000;

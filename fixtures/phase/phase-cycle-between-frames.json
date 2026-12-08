@@ -1,0 +1,15 @@
+{
+  "name": "phase-cycle-between-frames",
+  "description": "TB, a cycle of 1/1000 second (44.1 frames): the cycle length is between frames.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"1","denominator":"1000"},"unit":"seconds"},"points":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"441","denominator":"10"},
+    "loopCycles": "10",
+    "loopFrames": "441",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"cycle":"93","phase":{"numerator":"3","denominator":"4"}}
+    ]
+  }
+}

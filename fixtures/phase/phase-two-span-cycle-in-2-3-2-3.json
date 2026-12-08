@@ -1,0 +1,15 @@
+{
+  "name": "phase-two-span-cycle-in-2-3-2-3",
+  "description": "TG (10/8 as 2+3+2+3), a cycle of 2 spans: every such cycle is 60,000 frames from any anchor, but the case is not a supported one, so there is no cycle summary. Span progress, not elapsed time.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":10,"denominator":8},"beatGrouping":[2,3,2,3],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"2","denominator":"1"},"unit":"spans"},"points":[{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"1","denominator":"2"}}},{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"0","phase":{"numerator":"1","denominator":"2"}},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"1","denominator":"2"}},"cycle":"1","phase":{"numerator":"3","denominator":"4"}},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"2","phase":{"numerator":"0","denominator":"1"}}
+    ]
+  }
+}

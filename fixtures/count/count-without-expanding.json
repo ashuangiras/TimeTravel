@@ -1,0 +1,12 @@
+{
+  "name": "count-without-expanding",
+  "description": "TW, divisions [1000000, 250000, 3], a million bars: counted without expanding any position.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"60","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"window":{"firstFrame":"0","endFrameExclusive":"4000000000000"},"divisions":[1000000,250000,3]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"4000000000000","frameCount":"4000000000000"},
+    "count": "4000008000000",
+    "unavailableSpans": []
+  }
+}

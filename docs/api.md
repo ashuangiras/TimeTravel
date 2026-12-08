@@ -1,12 +1,12 @@
 # TimeTravel integration guide
 
-TimeTravel is an exact musical time-grid engine. Given a tempo, a meter, a sample rate and a range of bars, it answers which sample frames the bars, the beats and the subdivision ticks fall on, keeping every position as an exact fraction. Since contract version 0.2 it also answers two smaller questions about points you already have: where musical coordinates fall (`resolve`), and which frames the same instants are at other sample rates (`reexpress`). Since contract version 0.3 it answers two more: which musical coordinate a time is at, optionally with the nearest tick of some divisions and the exact distance to it (`locate`), and where a coordinate lands when moved by a signed duration (`offset`). You can use it three ways, and they give the same answer to the same request:
+TimeTravel is an exact musical time-grid engine. Given a tempo, a meter, a sample rate and a range of bars, it answers which sample frames the bars, the beats and the subdivision ticks fall on, keeping every position as an exact fraction. Since contract version 0.2 it also answers two smaller questions about points you already have: where musical coordinates fall (`resolve`), and which frames the same instants are at other sample rates (`reexpress`). Since contract version 0.3 it answers two more: which musical coordinate a time is at, optionally with the nearest tick of some divisions and the exact distance to it (`locate`), and where a coordinate lands when moved by a signed duration (`offset`). Since contract version 0.4 it answers five more: which ticks fall in a range of whole frames (`window`), how many ticks a range holds without building them (`count`), how far through a repeating cycle an instant is, as a cycle index and an exact phase (`phase`), the instant of a cycle index and a phase (`unphase`, the exact inverse), and where cycles that start together meet again (`coincidence`). You can use it three ways, and they give the same answer to the same request:
 
 - as a **Rust library** (this guide starts there);
 - as the **`timetravel` command line tool**: one JSON request on standard input, one JSON answer out;
 - through the **WebAssembly bridge**, one JavaScript function, `handleRequest(text)`.
 
-The messages themselves, contract versions 0.1, 0.2 and 0.3, are specified in the [wire reference](wire-reference.md), with the [JSON Schema files](schema/) beside it. Everything in this guide up to [Operations in contract 0.2](#operations-in-contract-02) is the grid, which is all that version 0.1 has and which has not changed.
+The messages themselves, contract versions 0.1, 0.2, 0.3 and 0.4, are specified in the [wire reference](wire-reference.md), with the [JSON Schema files](schema/) beside it. Everything in this guide up to [Operations in contract 0.2](#operations-in-contract-02) is the grid, which is all that version 0.1 has and which has not changed.
 
 ## Quickstart (Rust)
 
@@ -215,6 +215,12 @@ The crates are not on crates.io (`publish = false`).
 - **Locate (from 0.3).** The inverse of resolve: to locate a time is to find its coordinate. A time exactly on a beat-span boundary belongs to the later span, with fraction 0.
 - **Quantize and residual (from 0.3).** To quantize a time is to find the nearest tick of the divisions you name. A tie between two ticks goes to the later one. The residual is how far the time is from that tick, in frames: the time minus the tick, so positive when the time is late and negative when it is early.
 - **Offset (from 0.3).** To move a coordinate by a signed duration in frames, seconds, whole notes, bars or beat spans, and read where it lands. A span is one unit whatever its length. A landing before the start of bar 1 is an error, never clamped to the start.
+- **Window (from 0.4).** The ticks inside a half-open range of whole frames, `[firstFrame, endFrameExclusive)`. A tick is in the window by its exact time, never by a rounded frame, so adjacent windows tile: every tick is in exactly one of them, even a tick that falls between two frames on the shared bound. The bounds are whole frames, so a window is a sample bin or a run of sample bins.
+- **Assignment (from 0.4).** How a tick is put into a window: by its exact time (`time`, the default: the tick whose floor frame lies in the window) or by the frame it is nearest to (`nearest-frame`: the tick whose nearest frame lies in the window, that is, the bin of the sample it would be rendered on).
+- **Count (from 0.4).** How many distinct ticks a window holds, computed without building them, so it answers for ranges too large to build.
+- **Cycle, cycle index and phase (from 0.4).** A cycle is a repeating length (a bar, three beats, 60,000 frames) counted from an anchor. The cycle index says which repeat an instant is in (negative before the anchor) and the phase, an exact fraction from 0 up to but never 1, says how far through it the instant is. A boundary belongs to the later cycle, with phase 0.
+- **Unphase (from 0.4).** The inverse of phase: from a cycle index and a phase to the exact instant.
+- **Coincidence and period (from 0.4).** Cycles that start at the same anchor meet again at the anchor plus whole multiples of their period, the shortest length that is a whole number of every cycle.
 
 ## The Rust API
 
@@ -222,7 +228,7 @@ The API is documented in rustdoc, with examples that are compiled and run as tes
 
 ### Which entry to use
 
-All three entries are in `timetravel_engine::api`, and each returns `Result<GridResult, ContractError>`. They are the **grid** entries and are unchanged in contracts 0.2 and 0.3: they answer a grid request, and `answer_encoded` refuses an encoded request that names any other operation (`resolve`, `reexpress`, `locate` or `offset`) with `invalid-field`, rule `allowed-value`, on `operation`. For the other operations, and for a JSON request whose operation you do not know in advance, use the entries of [Operations in contract 0.2](#operations-in-contract-02) and [Operations in contract 0.3](#operations-in-contract-03). They share the semantic validation: the version, each field's value in the fixed order, the derived values and the result size, so the same request gets the same answer from each. The JSON path also runs the decoder's input checks, which a typed request cannot fail: size, an empty input, UTF-8, JSON syntax and nesting, repeated keys, the root object, unknown and missing fields, JSON types, and integer spelling.
+All three entries are in `timetravel_engine::api`, and each returns `Result<GridResult, ContractError>`. They are the **grid** entries and are unchanged in contracts 0.2, 0.3 and 0.4: they answer a grid request, and `answer_encoded` refuses an encoded request that names any other operation (`resolve`, `reexpress`, `locate`, `offset`, `window`, `count`, `phase`, `unphase` or `coincidence`) with `invalid-field`, rule `allowed-value`, on `operation`. For the other operations, and for a JSON request whose operation you do not know in advance, use the entries of [Operations in contract 0.2](#operations-in-contract-02), [Operations in contract 0.3](#operations-in-contract-03) and [Operations in contract 0.4](#operations-in-contract-04). They share the semantic validation: the version, each field's value in the fixed order, the derived values and the result size, so the same request gets the same answer from each. The JSON path also runs the decoder's input checks, which a typed request cannot fail: size, an empty input, UTF-8, JSON syntax and nesting, repeated keys, the root object, unknown and missing fields, JSON types, and integer spelling.
 
 | Entry | Takes | Use it when |
 |-------|-------|-------------|
@@ -238,7 +244,7 @@ On the JSON path the encoded-request limits apply, as in the tool and the bridge
 
 | Field | Type | Allowed |
 |-------|------|---------|
-| `version` | `String` | `"0.1"`, `"0.2"` or `"0.3"` (a 0.2 or 0.3 grid request is answered with the same `"version"`, otherwise the same) |
+| `version` | `String` | `"0.1"`, `"0.2"`, `"0.3"` or `"0.4"` (a 0.2, 0.3 or 0.4 grid request is answered with the same `"version"`, otherwise the same) |
 | `tempo.value` | `String` | Counted notes a minute as exact decimal text, such as `"120"` or `"133.3"`: at most 6 digits before and 6 after the point, not zero |
 | `tempo.note` | `CountedNote` (`timetravel_engine::timeline`) | `Whole`, `Half`, `Quarter`, `Eighth`, `Sixteenth`, `ThirtySecond` |
 | `tempo.dotted` | `bool` | Whether the counted note is dotted (on the wire, absent means `false`) |
@@ -326,7 +332,7 @@ All of them are in `timetravel_engine::api`. The types `Answer`, `ResolveResult`
 
 | Entry | Takes | Returns | Use it when |
 |-------|-------|---------|-------------|
-| `answer_any_encoded(&[u8])` | The bytes of one JSON request of any operation, 0.1, 0.2 or 0.3 | `Result<Answer, ContractError>` | You hold JSON text. This is the entry the command line tool and the bridge call. |
+| `answer_any_encoded(&[u8])` | The bytes of one JSON request of any operation, 0.1, 0.2, 0.3 or 0.4 | `Result<Answer, ContractError>` | You hold JSON text. This is the entry the command line tool and the bridge call. |
 | `answer_resolve_typed(&TypedResolveRequest)` | A `resolve` request built in Rust | `Result<ResolveResult, ContractError>` | You build `resolve` requests in code. |
 | `answer_reexpress_typed(&TypedReexpressRequest)` | A `reexpress` request built in Rust | `Result<ReexpressResult, ContractError>` | You build `reexpress` requests in code. |
 | `answer_any(&AnyRequest)` | A request read by `timetravel_contract::decode_any_request` | `Result<Answer, ContractError>` | You decoded the JSON yourself, for example to look at its operation first. |
@@ -825,16 +831,241 @@ An error found after the version was identified carries that version, so an erro
 {"kind":"error","version":"0.3","code":"invalid-field","field":"items[0].by","rule":"before-origin","message":"Items[0] offset lands before the start of bar 1."}
 ```
 
+## Operations in contract 0.4
+
+Contract 0.4 adds five operations. The grid, `resolve`, `reexpress`, `locate` and `offset` are untouched: a 0.4 request that names one of them is the 0.3 request with the version `"0.4"`, and its answer is the 0.3 document with `"version":"0.4"`.
+
+- **`window`**: which ticks of these divisions fall in this range of whole frames? The answer is the grid's own positions (coordinate, exact time, exact elapsed seconds, frames, divisions) for exactly the ticks in `[firstFrame, endFrameExclusive)`, in the grid's order. `assign` chooses how a tick is put into the range: by its exact time (`"time"`, the default) or by its nearest frame (`"nearest-frame"`). At most 200,000 positions; only the touched unavailable spans are listed.
+- **`count`**: how many ticks would that window hold? The same request as `window` without `frameRounding`, answered as one number without building any position, so it works above the 200,000-position cap.
+- **`phase`**: for each instant (a coordinate, a frame or an amount of seconds), which cycle of a given length is it in, counted from an anchor, and how far through it, as an exact fraction? The answer is a cycle index (negative before the anchor) and a phase of at least 0 and below 1 for each instant, and in the supported cases the cycle's length in frames.
+- **`unphase`**: the inverse. For each cycle index and phase, the exact instant, as a grid position.
+- **`coincidence`**: where do cycles that all start at one anchor meet again? The answer is the period (the shortest length that is a whole number of every cycle) and the first `count` meeting points, from the anchor on.
+
+All five are exact and all or nothing. The rules, limits and every error are in the [wire reference](wire-reference.md#operations-from-04).
+
+### Sections, sizes and the execution model
+
+**A window is an exact time range.** A caller who knows where a bar, a phrase or a section begins and ends in frames queries it by giving those two frames. The same request covers a sample-sized block, one bar, 8 bars or 32 bars; the contract has no notion of a "section", so the boundaries come from the caller (from `resolve` of a coordinate, or from its own timeline). Adjacent half-open windows tile, so a long section can be taken as consecutive windows with no event lost or repeated.
+
+**What a window can hold depends on tick density and on the size of the output, not on the length of the range.** At 120 quarter-note BPM, 4/4 and 48 kHz with divisions 5 and 6, each span holds 5 + 6 − 1 = 10 distinct ticks (the span start is shared), so:
+
+| Range | Frames | Distinct ticks (computed) | Materialized response (computed) |
+|-------|--------|---------------------------|----------------------------------|
+| 1 bar (2 s) | 96,000 | **40** | 9,988 bytes |
+| 8 bars (16 s) | 768,000 | **320** | 78,660 bytes |
+| 32 bars (64 s) | 3,072,000 | **1,280** | 317,893 bytes |
+| the 200,000-position cap | 480,000,000 (5,000 bars, 2 h 47 min) | 200,000 (5,001 bars hold 200,040: refused as a window, answered by `count`) | about 51 MB |
+
+The 1-bar figure is the window of [`window-one-bar-divisions-5-6`](../fixtures/window/window-one-bar-divisions-5-6.json) (40 positions), and the counts of 8 and 32 bars are the fixtures [`count-8-bars-divisions-5-6`](../fixtures/count/count-8-bars-divisions-5-6.json) (320) and [`count-32-bars-divisions-5-6`](../fixtures/count/count-32-bars-divisions-5-6.json) (1,280); the response sizes are computed by the proposal's independent model, not measured.
+
+A denser division set changes the picture. Eight divisions (1,000, 1,500, 2,000, 2,400, 3,000, 4,000, 4,800, 6,000) give 44,800 ticks a bar, so 4 bars reach the cap and one bar is about 11.5 MB (inferred from about 257 bytes a position). Twelve divisions (5, 6, 7, 9, 10, 12, 16, 24, 32, 48, 60, 64) give 624 a bar, 4,992 in 8 bars and 19,968 in 32 bars (computed). The 200,000-position cap does not change. A caller therefore **sizes an unfamiliar range with `count`** (cheap, no positions built, available above the cap) and **tiles a dense section into adjacent half-open windows** whose counts are within the cap and within what it wants to materialize at once; the four 8-bar windows of the example above equal the 32-bar window position for position (checked in the proposal's model).
+
+**The intended execution model.** The contract names no consumer, but it is designed for any program that prepares events ahead of playback:
+
+1. A **scheduler prepares upcoming windows** ahead of a deadline with the native typed Rust API (`answer_window_typed`, `answer_count_typed`), which has no JSON, no byte cap and no encoded size. The encoded paths (the command line tool and the WebAssembly bridge) are for hosts that cannot call Rust.
+2. After an edit that changes the timeline or the divisions, the scheduler **discards the affected future schedule and rebuilds it** from the new request. Windows are independent, so a rebuild touches only the windows from the edit onward.
+3. The real-time audio callback **consumes prepared events** and does not call TimeTravel.
+4. **Two quantities are separate:** the cost of a *section-wide* query (a bar, 8 or 32 bars, the whole piece, which may be done at leisure or by `count`), and the amount that must be *prepared before the next playback deadline* (a short lookahead window, which sets the budget). The contract bounds the work of each: the work of a window follows its own tick count and a count does not depend on the range. It does not decide the lookahead budget, which is the consumer's.
+
+The measurements that turn this into evidence (preparation times and how often a stated budget is missed) are a separate native report and a separate Node/WebAssembly report; **they are not yet in this guide**, and this guide makes no real-time claim.
+
+### Whole-frame windows and exact musical cuts
+
+**Window bounds are whole frames; a musical cut can fall between frames.** The bounds of a window are two whole frame numbers, so a window is a **sample bin** or a run of sample bins. The start of bar 2 at 128 quarter-note BPM, 4/4 and 44.1 kHz is at **82,687.5 frames**, which no bound can name. The contract adds no field for fractional bounds. A caller has two ways to use whole-frame windows with such a cut, and both rest on rules already stated (half-open windows, the endpoints, tiling).
+
+**1. Sample-bin scheduling, with `nearest-frame` assignment.** A caller that fills sample bins asks for each bin's events with `assign: "nearest-frame"`: every tick is in exactly one bin, the bin of the sample it is rendered on (`nearestFrame`, which the result carries). The bar-2 downbeat at 82,687 + 1/2 has nearest frame 82,688 (an exact half goes to the later frame), so it is in the bin that starts at 82,688 and not in the one before. With a dense division, divisions `[20000]` (a step of 1,323/1,280, about 1.0336 frames, so there are ticks within a frame of the bar line), four-frame bins around the bar line:
+
+| Bin | Assignment | Ticks (exact time, nearest frame) |
+|-----|------------|-----------------------------------|
+| [82,684, 82,688) | `nearest-frame` | 82,684 + 511/1,280 (82,684); 82,685 + 277/640 (82,685); 82,686 + 597/1,280 (82,686): **3 ticks; the downbeat is not here** |
+| [82,688, 82,692) | `nearest-frame` | **82,687 + 1/2, the bar-2 downbeat (82,688)**; 82,688 + 683/1,280 (82,689); 82,689 + 363/640 (82,690); 82,690 + 769/1,280 (82,691): 4 ticks |
+| [82,684, 82,688) | `time` | the same three **and the downbeat** (its floor frame is 82,687): 4 ticks |
+| [82,688, 82,692) | `time` | 82,688 + 683/1,280; 82,689 + 363/640; 82,690 + 769/1,280; 82,691 + 203/320: 4 ticks, **without the downbeat** |
+
+Each tick is in one bin under either assignment; the two differ only for a tick whose time is between frames, as at the bar line. The four fixtures are [`window-bar-line-dense-bins-nearest-frame-first`](../fixtures/window/window-bar-line-dense-bins-nearest-frame-first.json), [`-nearest-frame-second`](../fixtures/window/window-bar-line-dense-bins-nearest-frame-second.json), [`-time-first`](../fixtures/window/window-bar-line-dense-bins-time-first.json) and [`-time-second`](../fixtures/window/window-bar-line-dense-bins-time-second.json); [`window-assign-by-nearest-frame-*`](../fixtures/window/) (four files) show the same choice for division 1.
+
+**2. Exact section selection, by filtering a covering window.** A caller that wants exactly the ticks of an exact section [*a*, *b*) (a bar, a phrase, a section; *a* and *b* exact times, possibly fractional, for instance from `resolve` of a coordinate) queries the **covering window** [⌊*a*⌋, ⌈*b*⌉) with `assign: "time"` and **keeps the positions whose exact time, `time.frame` plus `time.remainder`, lies in [*a*, *b*)**. The covering window holds every tick of the section (a tick with *x* ≥ *a* has ⌊*x*⌋ ≥ ⌊*a*⌋, and one with *x* < *b* has ⌊*x*⌋ < ⌈*b*⌉) and, besides, only the ticks in [⌊*a*⌋, *a*) and [*b*, ⌈*b*⌉), each interval less than one frame wide, which the filter drops. The covering end ⌈*b*⌉ is at most ⌈*L*⌉ whenever *b* ≤ *L*, so the endpoint rule never refuses it. Example, at 128 quarter-note BPM, 4/4 and 44.1 kHz with divisions `[4]`, where a bar is 82,687.5 frames:
+
+- **Bar 1 = [0, 82,687.5).** The covering window [0, 82,688) returns **17** positions: the 16 ticks of bar 1 and, last, the bar-2 downbeat (bar 2, span 1, 0) at 82,687 + 1/2, whose floor frame 82,687 is in the window ([`window-covering-bar-1-by-time`](../fixtures/window/window-covering-bar-1-by-time.json)). The filter *x* < 82,687.5 drops it: **16**, the ticks of bar 1.
+- **Bar 2 = [82,687.5, 165,375).** The covering window [82,687, 165,375) returns **16** positions, the first being the downbeat at 82,687 + 1/2; the filter drops none, because there is no tick of bar 1 in [82,687, 82,687.5): a tick is always at least one frame before the next bar line ([`window-covering-bar-2-by-time`](../fixtures/window/window-covering-bar-2-by-time.json)).
+- **A count of the section** is the count of the covering window minus the ticks in its slack: `count` of [0, 82,688) is 17 ([`count-covering-bar-1-by-time`](../fixtures/count/count-covering-bar-1-by-time.json)), and the slack tick is read from the one-frame window [82,687, 82,688), which holds the downbeat, so the exact count of bar 1 is 16. The slack windows are one frame wide, so they hold a handful of positions at most.
+
+There is no new request field, and the endpoints and tiling are unchanged. What 0.4 does not offer is a window with fractional bounds: an exact selection is always this filter.
+
+### The entries
+
+All of them are in `timetravel_engine::api`. `Answer`, the five results (`WindowResult`, `CountResult`, `PhaseResult`, `UnphaseResult`, `CoincidenceResult`), their parts (`WindowBounds`, `PhasePoint`), the decoded requests (`WindowRequest`, `CountRequest`, `PhaseRequest`, `UnphaseRequest`, `CoincidenceRequest`) and `Assign` and `DurationUnit` are in `timetravel_contract`.
+
+| Entry | Takes | Returns | Use it when |
+|-------|-------|---------|-------------|
+| `answer_any_encoded(&[u8])` | The bytes of one JSON request of any operation | `Result<Answer, ContractError>` | You hold JSON text. The command line tool and the bridge call it; it now also answers the five 0.4 operations for version 0.4 |
+| `answer_window_typed(&TypedWindowRequest)` | A `window` request built in Rust | `Result<WindowResult, ContractError>` | You build `window` requests in code: the path a scheduler uses |
+| `answer_count_typed(&TypedCountRequest)` | A `count` request built in Rust | `Result<CountResult, ContractError>` | You size a range before you materialize it |
+| `answer_phase_typed(&TypedPhaseRequest)` | A `phase` request built in Rust | `Result<PhaseResult, ContractError>` | You build `phase` requests in code |
+| `answer_unphase_typed(&TypedUnphaseRequest)` | An `unphase` request built in Rust | `Result<UnphaseResult, ContractError>` | You build `unphase` requests in code |
+| `answer_coincidence_typed(&TypedCoincidenceRequest)` | A `coincidence` request built in Rust | `Result<CoincidenceResult, ContractError>` | You build `coincidence` requests in code |
+| `answer_any(&AnyRequest)` | A request read by `timetravel_contract::decode_any_request` | `Result<Answer, ContractError>` | You decoded the JSON yourself |
+| `answer_window(&WindowRequest)`, `answer_count(&CountRequest)`, `answer_phase(&PhaseRequest)`, `answer_unphase(&UnphaseRequest)`, `answer_coincidence(&CoincidenceRequest)` | A decoded request of that operation | The matching result | You hold the decoded request of a known operation |
+
+The grid entries (`answer_encoded`, `answer_typed`, `answer`, `decode_request`) are unchanged and answer the grid only; `answer_encoded` refuses an encoded request of any other operation with `invalid-field`, rule `allowed-value`, on `operation`. The validation is the same shared order as for the other operations: the version, the timeline fields in their fixed order, then the operation's own fields, then the derived values, item by item ([How a request is checked](wire-reference.md#how-a-request-is-checked)).
+
+**Breaking change for a consumer that matches on `Answer` exhaustively.** `Answer` gains the variants `Window(WindowResult)`, `Count(CountResult)`, `Phase(PhaseResult)`, `Unphase(UnphaseResult)` and `Coincidence(CoincidenceResult)` (`kind` `"window-result"`, `"count-result"`, `"phase-result"`, `"unphase-result"` and `"coincidence-result"`). A `match` that names every variant of `Answer` and has no wildcard arm no longer compiles; add the five arms or a wildcard. The Rust API carries no stability promise (see [Compatibility and toolchain](#compatibility-and-toolchain)), and `Outcome`, `encode_outcome` and `decode_outcome` do not change, so the viewer compiles as before. `encode_answer`, `encode_answer_outcome` and `decode_answer` read and write the new results.
+
+### The typed requests
+
+The five typed requests have no `Default`: every field is given. They carry the timeline fields of `TypedGridRequest` (`version`, `tempo`, `meter`, `beat_grouping`, `sample_rate`, with the same types and rules) and:
+
+| Field | Type | Allowed |
+|-------|------|---------|
+| `version` (all five) | `String` | `"0.4"`. The operations exist from 0.4 only: an earlier version is refused with the exact error a JSON request of that version that names the operation gets (a 0.3 request: `invalid-field`, `allowed-value`, on `operation`, with the five-name message; 0.2 and 0.1 as in [Compatibility and toolchain](#compatibility-and-toolchain)) |
+| `window` (window, count) | `TypedWindow` | `TypedWindow { first_frame: u128, end_frame_exclusive: u128 }`: the end at or after the first (`allowed-range` at `window.endFrameExclusive`) and at most the endpoint of the timeline for the assignment (`limit-exceeded`, `bar-number`). A value above 2^127 − 1 can be written and is refused at its own path |
+| `divisions` (window, count, unphase, coincidence) | `Vec<u64>` | As for the grid. Empty is valid. In `window` and `count` they decide the positions; in `unphase` and `coincidence` they decide each point's `divisions` and the `unavailable_spans` and add no points |
+| `assign` (window, count) | `Assign` (`timetravel_contract`) | `Assign::Time` (the wire default) or `Assign::NearestFrame` (which also puts `nearest_frame` on every position of a `window`) |
+| `frame_rounding` (window, unphase, coincidence) | `FrameRounding` | `Off`, or `Nearest` to add the nearest whole frame to every position. `TypedCountRequest` has no such field |
+| `cycle_length` (phase, unphase) | `TypedCycleLength` | `TypedCycleLength { amount: TypedFraction, unit: DurationUnit }`: the amount above zero (`greater-than-zero`), any terms; the unit is `Frames`, `Seconds`, `WholeNotes`, `Bars` or `Spans` |
+| `cycle_lengths` (coincidence) | `Vec<TypedCycleLength>` | 1 to 16, all starting at the one anchor |
+| `anchor` (phase, unphase, coincidence) | `TypedInstant` | Where cycle 0 starts. The typed request has no default, so write the origin (bar 1, span 1, fraction 0) when you mean it |
+| `points` (phase) | `Vec<TypedInstant>` | At most 10,000, in the order wanted; empty is valid |
+| `items` (unphase) | `Vec<TypedUnphaseItem>` | At most 10,000; empty is valid. `TypedUnphaseItem { cycle: i128, phase: TypedFraction }`: a negative `cycle` is allowed when the position is within the timeline; the phase is at least 0 and below 1 |
+| `count` (coincidence) | `u64` | 0 to 1,000. 0 lists no point and returns the period alone. (On the wire an omitted `count` is 3; the typed request has no default) |
+
+`TypedInstant` is an enum: `Coordinate(TypedCoordinate)`, `Frame { frame: u128, remainder: Option<TypedFraction> }` (`None` is `0/1`; the remainder must be below 1) or `Seconds(TypedFraction)` (any fraction of at least 0). An instant is never negative. `TypedCoordinate` and `TypedFraction` are the 0.2 types, whose parts are wide integers, so a value above 2^127 − 1 can be written and is refused at its own field path, never wrapped.
+
+### Reading the results
+
+- `WindowResult { version, window, positions, unavailable_spans }`: `window` is a `WindowBounds { first_frame, end_frame_exclusive, frame_count }` of canonical decimal `String`s; `positions` are grid `Position`s (the same type as in a `GridResult`) in the grid's order, each with `nearest_frame` set when the request had `FrameRounding::Nearest` or `Assign::NearestFrame`; `unavailable_spans` lists only the touched spans. If it answers, `positions.len()` equals the `count` of the same request.
+- `CountResult { version, window, count, unavailable_spans }`: `count` is a canonical decimal `String` (parse it as a `u128`; it is `"0"` when no tick is selected).
+- `PhaseResult { version, cycle_frames, loop_cycles, loop_frames, points }`: `points[i]` is a `PhasePoint { coordinate, cycle, phase }` answering your `points[i]`: `coordinate` a `MusicalCoordinate` (reduced), `cycle` a canonical signed decimal `String`, `phase` a `Fraction` of at least 0 and below 1. `cycle_frames: Option<Fraction>`, `loop_cycles: Option<String>` and `loop_frames: Option<String>` are all `Some` or all `None`: `Some` only in the supported cases below.
+- `UnphaseResult { version, cycle_frames, loop_cycles, loop_frames, points, unavailable_spans }`: `points[i]` is the grid `Position` of your `items[i]`; the cycle summary is as for `PhaseResult`.
+- `CoincidenceResult { version, period_frames, period_seconds, period_spans, points, unavailable_spans }`: `period_frames` and `period_seconds` are `Some` together, in the supported cases; `period_spans` is `Some` when every cycle is in spans; `points` are grid `Position`s, the anchor first, empty when `count` is 0.
+
+Frames and fraction parts are canonical decimal `String`s, as everywhere.
+
+### The cycle summary and the period fields: the supported cases
+
+`PhaseResult` and `UnphaseResult` carry the cycle's length in frames (`cycleFrames`, with `loopCycles` and `loopFrames`) **only in the supported cases**, and `CoincidenceResult` carries the period in frames (`periodFrames` and `periodSeconds`) only in the supported cases of its own. Otherwise the fields are absent.
+
+For the cycle summary the supported cases are: (1) **the unit is not `spans`**; (2) the unit is `spans` and **all `beatGrouping` entries are equal**; (3) the unit is `spans` and **the amount is a whole multiple of the number of spans in a bar**. For the period they are: (1) every cycle is in a time unit; (2) the grouping has equal spans, so every cycle converts to frames; (3) every cycle is in `spans` and the period is a whole multiple of the number of spans in a bar. All-`spans` requests always report `periodSpans`.
+
+**These are the supported cases for 0.4, not a statement about every constant cycle.** The absence of the summary does not mean the cycle is irregular, and the absence of the period does not mean the coincidences are irregular. The 2+3+2+3 grouping (10/8 at 120 quarter-note BPM and 48 kHz, spans of 24,000, 36,000, 24,000 and 36,000 frames) is the example: every cycle of two spans is exactly 60,000 frames from any anchor, because any two consecutive spans there add up to 60,000 frames, yet the grouping is unequal and two spans are less than a bar of four, so it is none of the three cases and `phase` reports no summary for it ([`phase-two-span-cycle-in-2-3-2-3`](../fixtures/phase/phase-two-span-cycle-in-2-3-2-3.json)). A caller who wants the length in frames asks for the same cycle in `frames` (60,000) and gets the summary ([`phase-two-span-cycle-in-2-3-2-3-as-frames`](../fixtures/phase/phase-two-span-cycle-in-2-3-2-3-as-frames.json)); the two give different phases at the same instants, because a `spans` cycle measures **span progress** and a `frames` cycle measures **elapsed time**. A later release may widen the supported cases without changing any answer that 0.4 gives.
+
+**`loopFrames` is a sample-aligned timing length, nothing more.** After `loopCycles` cycles the exact cycle timing falls again on the sample grid, so the same pattern of sample positions repeats every `loopFrames` frames: a one-bar cycle at 128 quarter-note BPM, 4/4 and 44.1 kHz is 165,375/2 frames, so `loopCycles` is `"2"` and `loopFrames` is `"165375"`. That is a statement about where cycles start in samples. **It does not say that rendered audio loops without an audible seam**: that depends on the rendered signal (its content, phase, envelopes and filters), which TimeTravel does not see.
+
+### Worked example: `window` on three interfaces
+
+At 120 quarter-note BPM, 4/4 and 48 kHz with divisions 5 and 6, the frames [3,600, 6,000) hold the 1/6 tick at frame 4,000 and the 1/5 tick at frame 4,800, 800 frames apart. The request and the complete expected result are in [`fixtures/window/window-adjacent-blocks-tile-whole.json`](../fixtures/window/window-adjacent-blocks-tile-whole.json); the repository's tests run every `window`, `count`, `phase`, `unphase` and `coincidence` fixture through the library (decoded and typed), the real command line program and the compiled bridge and require identical documents. The request as JSON:
+
+```json
+{"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"3600","endFrameExclusive":"6000"},"divisions":[5,6]}
+```
+
+The result, as every interface writes it:
+
+```json
+{"kind":"window-result","version":"0.4","window":{"firstFrame":"3600","endFrameExclusive":"6000","frameCount":"2400"},"positions":[{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"6"}},"time":{"frame":"4000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"12"},"frames":["4000"],"divisions":[6]},{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"divisions":[5]}],"unavailableSpans":[]}
+```
+
+**Rust library**, typed (this is the rustdoc example of `answer_window_typed`, which is compiled and run as a doctest) and from JSON bytes:
+
+```rust
+use timetravel_contract::{Answer, Assign, encode_answer};
+use timetravel_engine::api::{
+    TypedMeter, TypedTempo, TypedWindow, TypedWindowRequest, answer_any_encoded, answer_window_typed,
+};
+use timetravel_engine::generator::FrameRounding;
+use timetravel_engine::timeline::CountedNote;
+
+fn main() {
+    let request = TypedWindowRequest {
+        version: "0.4".to_owned(),
+        tempo: TypedTempo {
+            value: "120".to_owned(),
+            note: CountedNote::Quarter,
+            dotted: false,
+        },
+        meter: TypedMeter {
+            numerator: 4,
+            denominator: 4,
+        },
+        beat_grouping: vec![1, 1, 1, 1],
+        sample_rate: 48_000,
+        window: TypedWindow {
+            first_frame: 3_600,
+            end_frame_exclusive: 6_000,
+        },
+        divisions: vec![5, 6],
+        assign: Assign::Time,
+        frame_rounding: FrameRounding::Off,
+    };
+    let Ok(result) = answer_window_typed(&request) else {
+        panic!("the request is valid");
+    };
+    assert_eq!(result.window.frame_count, "2400");
+    assert_eq!(result.positions.len(), 2);
+    assert_eq!(result.positions[0].time.frame, "4000");
+    assert_eq!(result.positions[0].divisions, [6]);
+    assert_eq!(result.positions[1].time.frame, "4800");
+    assert_eq!(result.positions[1].divisions, [5]);
+
+    // The same request as JSON bytes goes through the dispatcher that the
+    // command line tool and the bridge call, and gives the same result.
+    let json = br#"{"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"3600","endFrameExclusive":"6000"},"divisions":[5,6]}"#;
+    let Ok(Answer::Window(from_json)) = answer_any_encoded(json) else {
+        panic!("the request is valid");
+    };
+    assert_eq!(from_json, result);
+    println!("{}", encode_answer(&Answer::Window(result)));
+}
+```
+
+**Command line tool**: the JSON on standard input, one line on standard output, exit status 0:
+
+```bash
+printf '%s' '{"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"3600","endFrameExclusive":"6000"},"divisions":[5,6]}' | target/release/timetravel
+```
+
+**WebAssembly bridge**: the JSON as a string; the document comes back without the newline (build and load the module as in [The WebAssembly bridge](wire-reference.md#the-webassembly-bridge)):
+
+```js
+const request = {
+  version: "0.4", operation: "window",
+  tempo: { value: "120", note: "quarter" }, meter: { numerator: 4, denominator: 4 },
+  beatGrouping: [1, 1, 1, 1], sampleRate: 48000,
+  window: { firstFrame: "3600", endFrameExclusive: "6000" }, divisions: [5, 6],
+};
+const outcome = JSON.parse(bridge.handleRequest(JSON.stringify(request)));
+// outcome.kind === "window-result"; outcome.positions.length === 2
+// outcome.positions[0].time.frame === "4000"; outcome.positions[1].time.frame === "4800"
+```
+
+| Interface | What comes back |
+|-----------|-----------------|
+| Rust library | `Answer::Window`: `window.frame_count` `"2400"`; two positions, at `time.frame` `"4000"` (`divisions` `[6]`) and `"4800"` (`divisions` `[5]`) |
+| Command line tool | The result line above, ended by a newline |
+| WebAssembly bridge | The same text without the newline; `JSON.parse` reads it |
+
+**To size a range first**, send the same request with `"operation":"count"`: the answer is `{"kind":"count-result","version":"0.4","window":{…},"count":"2","unavailableSpans":[]}` without any position built. In Rust that is `answer_count_typed(&TypedCountRequest { … })` (the rustdoc example counts 4,000,008,000,000 ticks over a million bars, which no window could materialize), and `count` has no `positions` limit.
+
+How these were checked: the typed Rust program above is the rustdoc example of `answer_window_typed` (its body is the doctest's, with `main` and the printing added) and its JSON-bytes half follows the pattern of the 0.3 example; **the program as printed here was not compiled or run for this guide**, and neither were the `printf` and JavaScript forms. What was run at this writing is the command line tool (a debug build already in the checkout) on the `count` request of [`count-8-bars-divisions-5-6`](../fixtures/count/count-8-bars-divisions-5-6.json), which gave the fixture's document (see the [wire reference](wire-reference.md#the-command-line-tool)). The repository's cross-surface agreement test is the evidence that every fixture gets identical documents from the three interfaces; its result for this release is in the Build and Test record, and is pending.
+
+### A structured error in 0.4
+
+An error found after the version was identified carries that version, so an error of a 0.4 request says `"0.4"`. A window of 200,001 positions, one beyond the limit ([`fixtures/raw/window-one-beyond-the-positions-limit.json`](../fixtures/raw/window-one-beyond-the-positions-limit.json)), gets, from every interface, a `limit-exceeded` error with the limit `positions` and a suggestion that names the count (command line exit status 2). In Rust it is a `ContractError` with `ErrorCode::LimitExceeded`, `limit` naming `positions` with the value `"200000"` and `field` `None`:
+
+```json
+{"kind":"error","version":"0.4","code":"limit-exceeded","limit":{"name":"positions","value":"200000"},"message":"This window would produce more than 200000 positions.","suggestion":"Use a shorter window, fewer divisions or a coarser division, or ask for the count."}
+```
+
 ## Compatibility and toolchain
 
-- **Contract.** The messages are contract versions 0.1, 0.2 and 0.3; how versions may change is in [Version negotiation](wire-reference.md#version-negotiation). A request names one exact version.
-- **0.1 and 0.2 behaviour is unchanged for the frozen records and their replays,** with one documented exception. Every request in the 0.1 record `fixtures/compat/outcomes-0-1.tsv` (the 29 raw inputs, the grid and viewer fixtures, the 821 matrix requests and the oversized request) and in the 0.2 record `fixtures/compat/outcomes-0-2.tsv` (the 0.2 operation fixtures, the raw cases 0.2 added, the 20 inverse coordinates as `resolve` requests and about 400 generated `resolve` and `reexpress` requests, captured from the 0.2 build before any 0.3 source change) gets the recorded answer from the new dispatcher on all three interfaces (errors by exact text, results by byte length and SHA-256; the tests `compat_0_2.rs`, `compat_0_3.rs`, `matrix.rs` and the cross-surface `agreement.rs`). The specified replays rewrite the version to `"0.3"` and expect the recorded answer with only the `version` field changed: `"0.3"` where the request's version was identified, `"0.1"` for an error found before it was; the one request that names `locate` (`operation-not-in-0-2`) is excluded from the rewrite, because 0.3 recognizes that operation, and is verified unchanged under 0.2. This is evidence about those records and replays, not a proof for every possible request. The exception is the request with a well-formed but unsupported version (`"99.0"`): its error now lists the supported versions as `["0.1","0.2","0.3"]` and its message ends `Supported versions: 0.1, 0.2, 0.3.`, because 0.3 is now supported. `fixtures/raw/version-99-0.json` is the only existing fixture that changed. **Every well-formed unsupported version gets that list** (`"0.4"`, `"0.9"`, `"99.0"`), with the envelope version `"0.1"`. `"0.9"` stays unsupported when a later version ships, but its supported list and message will then change; a version 0.4 is planned and has no release date (TBD). A request that names version `"0.3"` is the other difference by definition: the 0.2 build refused it as an unsupported version, and this build answers it.
-- **`locate` and `offset` belong to 0.3.** A 0.1 request that names any operation gets `unknown-field` on `operation`. A 0.2 request that names `locate` or `offset` (with or without that operation's fields) gets the exact 0.2 error: `allowed-value` on `operation` with "Operation must be one of grid, resolve or reexpress." A 0.3 request that names an operation outside the five (`phase`, for example) gets `allowed-value` with "Operation must be one of grid, resolve, reexpress, locate or offset." A 0.3 `grid`, `resolve` or `reexpress` request is the 0.2 request with the version `"0.3"` and gets the 0.2 answer with `"version":"0.3"`: the 16 grid and 2 viewer requests, the 821 matrix requests and the 0.2 operation requests were replayed that way. The one set left out of that replay is the requests that name `locate` or `offset`, which 0.3 recognizes and which must now pass their own field validation; they are checked unchanged under 0.2 instead.
-- **`operation` belongs to 0.2 and later.** In a 0.1 request it is an unknown field (`invalid-field`, rule `unknown-field`), even as `"grid"`.
-- **The grid entries are grid-only and unchanged.** `answer_encoded`, `answer_typed`, `answer` and `timetravel_contract::decode_request` still answer and decode the grid; they refuse an encoded request that names another operation with `allowed-value` on `operation`. `Outcome`, `encode_outcome` and `decode_outcome` still cover the grid result and the error only, so a program written against them compiles as before (the viewer is unchanged); use `Answer`, `encode_answer` and `decode_answer` for the other results. **`Answer` itself gained two variants in 0.3, which breaks an exhaustive `match` on it.**
-- **The error version.** An error carries the request's version once it was identified, so an error of a 0.3 request says `"0.3"` (for the grid too), while an error found before the version is known (an empty or malformed document, a bad version, a command line argument) says `"0.1"`. `CURRENT_VERSION` is still `"0.1"` and `LATEST_VERSION` is now `"0.3"`. Code that matched on an error's `version` should match on its `code` and `rule` instead.
-- **Not in 0.3, planned or a candidate.** The operations `phase`, `coincidence`, `window` and `count` are planned for a version 0.4 whose release date is TBD. MIDI ticks as an offset unit are a roadmap candidate with no release assigned (timing TBD), and so are a request-wide duration for `offset` and a quantize direction option.
-- **The viewer is unchanged by 0.3.** It still sends 0.1 grid requests and reads grid results. The bridge module it loads changed, and its browser evidence is unverified for 0.3 (see the checkpoint summary). The viewer worker rejects an answer larger than 8,388,608 UTF-16 code units, which any future viewer use of these operations must respect (see the [sizes](wire-reference.md#result-sizes-of-locate-and-offset-contract-03)).
+- **Contract.** The messages are contract versions 0.1, 0.2, 0.3 and 0.4; how versions may change is in [Version negotiation](wire-reference.md#version-negotiation). A request names one exact version.
+- **0.1, 0.2 and 0.3 behaviour is unchanged for the frozen records and their replays,** with one documented exception. The frozen records are `fixtures/compat/outcomes-0-1.tsv` (the 29 raw inputs, the grid and viewer fixtures, the 821 matrix requests and the oversized request), `fixtures/compat/outcomes-0-2.tsv` with `generated-0-2.jsonl` (the 0.2 operation fixtures, the raw cases 0.2 added, the 20 inverse coordinates as `resolve` requests and about 400 generated `resolve` and `reexpress` requests) and `fixtures/compat/outcomes-0-3.tsv` with `generated-0-3.jsonl` (the 0.3 fixtures, the 20 inverse pairs as `locate` requests and a seeded `locate` and `offset` set), each captured from the unchanged build of the release before, before any source change of the next. The design is that every request in them gets the recorded answer from the new dispatcher on all three interfaces (errors by exact text, results by byte length and SHA-256), and that the specified replays, which rewrite the version to `"0.4"`, give the recorded answer with only the `version` field changed: `"0.4"` where the request's version was identified, `"0.1"` for an error found before it was. The requests that name an operation 0.4 newly recognizes (the 0.3 request that names `phase`, and the ones that name `locate` or `offset`) are excluded from the rewrite and verified unchanged under their own version. This is evidence about those records and replays, not a proof for every possible request, and **the result of the compatibility tests for this release is in the Build and Test record, not in this guide** (pending). The exception is a request with a well-formed but unsupported version (`"99.0"`, `"0.5"`, `"0.9"`): its error now lists the supported versions as `["0.1","0.2","0.3","0.4"]` and its message ends `Supported versions: 0.1, 0.2, 0.3, 0.4.`, because 0.4 is now supported. `fixtures/raw/version-99-0.json` and `fixtures/raw/unsupported-version-0-9.json` are the only existing fixtures that changed. **Every well-formed unsupported version gets that list**, with the envelope version `"0.1"`. `"0.9"` stays unsupported when a later version ships, but its supported list and message will then change. A request that names version `"0.4"` is the other difference by definition: the 0.3 build refused it as an unsupported version, and this build answers it.
+- **`window`, `count`, `phase`, `unphase` and `coincidence` belong to 0.4.** A 0.1 request that names any operation gets `unknown-field` on `operation`. A 0.2 request that names one of them (with or without that operation's fields) gets the exact 0.2 error: `allowed-value` on `operation` with "Operation must be one of grid, resolve or reexpress." A 0.3 request that names one gets `allowed-value` with "Operation must be one of grid, resolve, reexpress, locate or offset." A 0.4 request that names an operation outside the ten gets `allowed-value` with the ten-name message of [Which version defines which operation](wire-reference.md#which-version-defines-which-operation). A 0.4 `grid`, `resolve`, `reexpress`, `locate` or `offset` request is the 0.3 request with the version `"0.4"` and gets the 0.3 answer with `"version":"0.4"`.
+- **`locate` and `offset` belong to 0.3, and `operation` to 0.2.** A 0.2 request that names `locate` or `offset` gets the exact 0.2 error above; in a 0.1 request `operation` is an unknown field (`invalid-field`, rule `unknown-field`), even as `"grid"`.
+- **The grid entries are grid-only and unchanged.** `answer_encoded`, `answer_typed`, `answer` and `timetravel_contract::decode_request` still answer and decode the grid; they refuse an encoded request that names another operation with `allowed-value` on `operation`. `Outcome`, `encode_outcome` and `decode_outcome` still cover the grid result and the error only, so a program written against them compiles as before (the viewer is unchanged); use `Answer`, `encode_answer` and `decode_answer` for the other results. **`Answer` itself gained two variants in 0.3 and five in 0.4, which breaks an exhaustive `match` on it.**
+- **The error version.** An error carries the request's version once it was identified, so an error of a 0.4 request says `"0.4"` (for the grid too), while an error found before the version is known (an empty or malformed document, a bad version, a command line argument) says `"0.1"`. `CURRENT_VERSION` is still `"0.1"` and `LATEST_VERSION` is now `"0.4"`. Code that matched on an error's `version` should match on its `code` and `rule` instead.
+- **Not in 0.4, kept for later decisions (no release dates).** MIDI ticks as an offset unit, a caller-chosen minimum step, pulse trains, per-cycle anchors (so `coincidence` covers only cycles that share one anchor), window paging by a cursor, `count` per division, mixing `spans` with time cycles in an unequal grouping (`unit-mix`, lifted later without changing any 0.4 answer), elapsed-time phase beside span phase for a `spans` cycle, tempo and meter maps, a request-wide duration for `offset`, a quantize direction option, and audio playback and GPU work are outside 0.4.
+- **The viewer is unchanged by 0.4.** It still sends 0.1 grid requests and reads grid results. The bridge module it loads changed again, and its browser evidence is unverified for 0.4 (see the checkpoint summary). The viewer worker rejects an answer larger than 8,388,608 UTF-16 code units, which any future viewer use of these operations must respect: a `window` of more than about 29,000 to 32,600 positions does not fit it (computed; see the [sizes](wire-reference.md#result-sizes-of-the-04-operations)).
 - **Rust API.** The crates are at version 0.1.0 and unpublished (`publish = false`). They make no stability promise for the Rust API: names, types and signatures may change from one commit to the next, so pin a commit.
 - **Rust toolchain.** The crates declare Rust 1.93 as their minimum (`rust-version`, edition 2024). They are verified with Rust 1.93.1 only, the toolchain this repository pins in `rust-toolchain.toml`.
 - **Platform.** Built and verified on Apple-silicon macOS only; other systems are unverified.

@@ -199,7 +199,7 @@ fn decoder_version_cases() {
     );
     assert_eq!(
         error_text(changed(r#""version":"0.1""#, r#""version":"99.0""#).as_bytes()),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}"#
     );
     for bad in ["v1", "1.0.0", "", "1.", ".1", "1.x", " 0.1"] {
         let text = changed(r#""version":"0.1""#, &format!(r#""version":"{bad}""#));
@@ -536,11 +536,12 @@ fn contract_whole_numbers_are_exact_at_any_size() {
 }
 
 #[test]
-fn contract_version_is_major_dot_minor_and_only_0_1_0_2_and_0_3_are_supported() {
+fn contract_version_is_major_dot_minor_and_only_0_1_to_0_4_are_supported() {
     assert!(ContractVersion::parse("0.1").is_some_and(|v| v.is_supported()));
     assert!(ContractVersion::parse("0.2").is_some_and(|v| v.is_supported()));
     assert!(ContractVersion::parse("0.3").is_some_and(|v| v.is_supported()));
-    assert!(ContractVersion::parse("0.4").is_some_and(|v| !v.is_supported()));
+    assert!(ContractVersion::parse("0.4").is_some_and(|v| v.is_supported()));
+    assert!(ContractVersion::parse("0.5").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("0.9").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("99.0").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("99999999999999999999.0").is_some_and(|v| !v.is_supported()));
@@ -691,7 +692,7 @@ fn contract_limits_are_the_documented_values() {
 }
 
 #[test]
-fn decoder_reads_a_0_3_grid_request_like_a_0_2_one_and_lists_three_versions_when_it_refuses() {
+fn decoder_reads_a_0_3_grid_request_like_a_0_2_one_and_lists_four_versions_when_it_refuses() {
     // A 0.3 grid request is the 0.1 request with the version "0.3": the same
     // typed request, with the version it named.
     let zero_three = changed(r#""version":"0.1""#, r#""version":"0.3""#);
@@ -707,14 +708,31 @@ fn decoder_reads_a_0_3_grid_request_like_a_0_2_one_and_lists_three_versions_when
     );
     // Every well-formed version this build does not support gets the same list,
     // with the envelope version 0.1 and what was asked in `requestedVersion`.
-    for requested in ["0.4", "0.9", "1.0", "99.0"] {
+    for requested in ["0.5", "0.9", "1.0", "99.0"] {
         let text = changed(r#""version":"0.1""#, &format!(r#""version":"{requested}""#));
         assert_eq!(
             error_text(text.as_bytes()),
             format!(
-                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}}"#
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
             ),
             "{requested}"
         );
     }
+}
+
+#[test]
+fn decoder_reads_a_0_4_grid_request_like_a_0_3_one() {
+    // A 0.4 grid request is the 0.3 request with the version "0.4": the same
+    // typed request, with the version it named, and a request that names no
+    // operation is a grid request.
+    let zero_four = changed(r#""version":"0.1""#, r#""version":"0.4""#);
+    let request = decode_ok(&zero_four);
+    assert_eq!(request.version.as_str(), "0.4");
+    assert_eq!(
+        GridRequest {
+            version: ContractVersion::current(),
+            ..request
+        },
+        decode_ok(ONE_BAR)
+    );
 }

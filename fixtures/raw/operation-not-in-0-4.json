@@ -1,0 +1,7 @@
+{
+  "name": "operation-not-in-0-4",
+  "description": "A 0.4 request naming an operation 0.4 does not define.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"ramp\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "operation", "rule": "allowed-value",
+                "message": "Operation must be one of grid, resolve, reexpress, locate, offset, phase, unphase, coincidence, window or count." }
+}

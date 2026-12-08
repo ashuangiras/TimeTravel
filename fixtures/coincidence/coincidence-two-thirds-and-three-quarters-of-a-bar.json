@@ -1,0 +1,17 @@
+{
+  "name": "coincidence-two-thirds-and-three-quarters-of-a-bar",
+  "description": "TA, cycles of 2/3 bar and 3/4 bar: the period is 6 bars.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"2","denominator":"3"},"unit":"bars"},{"amount":{"numerator":"3","denominator":"4"},"unit":"bars"}]},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodFrames": {"numerator":"576000","denominator":"1"},
+    "periodSeconds": {"numerator":"12","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":7,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"576000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"12","denominator":"1"},"frames":["576000"],"divisions":[]},
+      {"coordinate":{"bar":13,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"1152000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"24","denominator":"1"},"frames":["1152000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "count-assign-nearest-frame-boundary",
+  "description": "TB, divisions [1], assign nearest-frame, frames [82688, 83200): the tick at 82,687 + 1/2 is counted here by its nearest frame; assign time counts 0 for the same frames.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"window":{"firstFrame":"82688","endFrameExclusive":"83200"},"divisions":[1],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"82688","endFrameExclusive":"83200","frameCount":"512"},
+    "count": "1",
+    "unavailableSpans": []
+  }
+}

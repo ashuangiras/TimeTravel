@@ -1,0 +1,12 @@
+{
+  "name": "count-32-bars-divisions-5-6",
+  "description": "TA, divisions [5, 6], 32 bars.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"3072000"},"divisions":[5,6]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"3072000","frameCount":"3072000"},
+    "count": "1280",
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,10 @@
+Provenance of the Build and Test local checks (written before they started).
+
+Commit: 86903b38cd409204c722a3971cd828a8ad78d855 (branch contract-0-4-window-phase)
+Time: 2026-12-08T10:35 +01:00 (approximately; the logs carry their own clocks)
+Power: AC Power, charging (checked with `pmset -g batt` just before the run)
+Tracked tree: clean for crates, scripts, fixtures, docs, README.md, measure, Cargo.toml and Cargo.lock
+Untracked or modified (not under test): aidlc/spaces/default/intents/intents.json, the AI-DLC record folder 261208-contract-0-4-window-phas/, hook-written audit shards, docs/time-travel-capabilities.md
+Stale coverage artifacts: `cargo llvm-cov clean --workspace` was run first (2026-12-08T10:27)
+Wrapper: `caffeinate -d -i -m -u -t 3600 bash scripts/check.sh` and the same for scripts/check-recorded.sh
+Earlier runs at 044847d (check.sh PASSED 19m 29s; check-recorded.sh PASSED 5m 35s) are kept beside this file as check-sh-044847d.log and check-recorded-044847d.log (renamed after this run was planned; they were first named check-sh.log and check-recorded.log); this run writes check-sh-86903b3.log and check-recorded-86903b3.log.

@@ -1,0 +1,16 @@
+{
+  "name": "coincidence-spans-in-7-8-not-whole-bars",
+  "description": "TC, cycles of 2 and 4 spans: the period is 4 spans, not whole bars, so there is no period in frames.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"2","denominator":"1"},"unit":"spans"},{"amount":{"numerator":"4","denominator":"1"},"unit":"spans"}],"count":3},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodSpans": {"numerator":"4","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"108000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"4"},"frames":["108000"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"216000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"2"},"frames":["216000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "phase-instant-as-seconds",
+  "description": "TB, a cycle of 1 whole note, an instant given as seconds (1/2 second is frame 22,050).",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"whole-notes"},"points":[{"seconds":{"numerator":"1","denominator":"2"}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"165375","denominator":"2"},
+    "loopCycles": "2",
+    "loopFrames": "165375",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"15"}},"cycle":"0","phase":{"numerator":"4","denominator":"15"}}
+    ]
+  }
+}

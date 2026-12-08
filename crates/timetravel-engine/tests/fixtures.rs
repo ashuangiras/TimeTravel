@@ -14,10 +14,19 @@ use timetravel_contract::fixtures::{
     parse_raw_input_case,
 };
 use timetravel_contract::{
-    Answer, AnswerOutcome, ContractError, ErrorCode, Outcome, decode_request, encode_answer,
-    encode_answer_outcome, encode_error, limits,
+    Answer, AnswerOutcome, AnyRequest, Assign, ContractError, CoordinateInput, CycleLengthInput,
+    DurationUnit, ErrorCode, FractionInput, InstantInput, Meter, Outcome, Tempo, WholeNumber,
+    decode_any_request, decode_request, encode_answer, encode_answer_outcome, encode_error, limits,
 };
-use timetravel_engine::api::{answer, answer_any_encoded, answer_encoded};
+use timetravel_engine::api::{
+    TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedFraction,
+    TypedInstant, TypedMeter, TypedPhaseRequest, TypedTempo, TypedUnphaseItem, TypedUnphaseRequest,
+    TypedWindow, TypedWindowRequest, answer, answer_any_encoded, answer_coincidence_typed,
+    answer_count_typed, answer_encoded, answer_phase_typed, answer_unphase_typed,
+    answer_window_typed,
+};
+use timetravel_engine::generator::FrameRounding;
+use timetravel_engine::timeline::CountedNote;
 
 fn directory(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -171,8 +180,9 @@ fn fixtures_grid_the_one_bar_fixture_holds_the_acceptance_numbers() {
 #[test]
 fn fixtures_raw_every_case_gives_its_recorded_error_on_the_library() {
     let cases = raw_cases();
-    // The 29 cases of contract 0.1, the 19 that 0.2 adds and the 20 that 0.3 adds.
-    assert_eq!(cases.len(), 29 + 19 + 20);
+    // The 29 cases of contract 0.1, the 19 that 0.2 adds, the 20 that 0.3 adds and
+    // the 38 that 0.4 adds.
+    assert_eq!(cases.len(), 29 + 19 + 20 + 38);
     for (path, case) in &cases {
         assert_eq!(&stem(path), &case.name);
         // Through the dispatcher, the entry the command line tool and the bridge
@@ -242,6 +252,11 @@ fn fixtures_every_envelope_resolve_and_reexpress_example_gives_its_recorded_resu
                 Answer::Reexpress(_) => "reexpress",
                 Answer::Locate(_) => "locate",
                 Answer::Offset(_) => "offset",
+                Answer::Window(_) => "window",
+                Answer::Count(_) => "count",
+                Answer::Phase(_) => "phase",
+                Answer::Unphase(_) => "unphase",
+                Answer::Coincidence(_) => "coincidence",
             };
             assert_eq!(kind_of(&actual), kind_of(expected), "{}", example.name);
         }
@@ -458,5 +473,592 @@ fn fixtures_the_oversized_input_is_generated_and_refused_on_the_library() {
     for path in files("raw").into_iter().chain(files("grid")) {
         let length = fs::metadata(&path).expect("metadata").len();
         assert!(length < 100_000, "{} is {length} bytes", path.display());
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.4: the 73 new examples and the 38 new raw cases
+//
+// The expected documents were derived by the Python model under
+// `fixtures/derivation/`, before any engine code existed. Each example is
+// answered by the decoded entry and by the typed entry of its operation, and the
+// text of the answer must be the committed document byte for byte (the file
+// lays it out over several lines; the compact text is the same without the
+// layout).
+// ---------------------------------------------------------------------------
+
+fn typed_note(note: &str) -> CountedNote {
+    match note {
+        "whole" => CountedNote::Whole,
+        "half" => CountedNote::Half,
+        "quarter" => CountedNote::Quarter,
+        "eighth" => CountedNote::Eighth,
+        "sixteenth" => CountedNote::Sixteenth,
+        "thirty-second" => CountedNote::ThirtySecond,
+        other => panic!("a counted note: {other}"),
+    }
+}
+
+fn typed_tempo(tempo: &Tempo) -> TypedTempo {
+    TypedTempo {
+        value: tempo.value.clone(),
+        note: typed_note(&tempo.note),
+        dotted: tempo.dotted,
+    }
+}
+
+fn typed_meter(meter: &Meter) -> TypedMeter {
+    TypedMeter {
+        numerator: meter.numerator.to_u64().expect("a numerator"),
+        denominator: meter.denominator.to_u64().expect("a denominator"),
+    }
+}
+
+fn numbers(values: &[WholeNumber]) -> Vec<u64> {
+    values
+        .iter()
+        .map(|value| value.to_u64().expect("a whole number"))
+        .collect()
+}
+
+fn typed_fraction(fraction: &FractionInput) -> TypedFraction {
+    TypedFraction {
+        numerator: fraction.numerator.as_str().parse().expect("a numerator"),
+        denominator: fraction
+            .denominator
+            .as_str()
+            .parse()
+            .expect("a denominator"),
+    }
+}
+
+fn typed_coordinate(coordinate: &CoordinateInput) -> TypedCoordinate {
+    TypedCoordinate {
+        bar: coordinate.bar.to_u64().expect("a bar"),
+        span: coordinate.span.to_u64().expect("a span"),
+        fraction: typed_fraction(&coordinate.fraction),
+    }
+}
+
+fn typed_instant(instant: &InstantInput) -> TypedInstant {
+    match instant {
+        InstantInput::Coordinate(coordinate) => {
+            TypedInstant::Coordinate(typed_coordinate(coordinate))
+        }
+        InstantInput::Frame { frame, remainder } => TypedInstant::Frame {
+            frame: frame.as_str().parse().expect("a frame"),
+            remainder: remainder.as_ref().map(typed_fraction),
+        },
+        InstantInput::Seconds(seconds) => TypedInstant::Seconds(typed_fraction(seconds)),
+    }
+}
+
+/// The default anchor: the origin, bar 1, beat 1.
+fn typed_anchor(anchor: Option<&InstantInput>) -> TypedInstant {
+    anchor.map_or_else(
+        || {
+            TypedInstant::Coordinate(TypedCoordinate {
+                bar: 1,
+                span: 1,
+                fraction: TypedFraction {
+                    numerator: 0,
+                    denominator: 1,
+                },
+            })
+        },
+        typed_instant,
+    )
+}
+
+fn typed_cycle(cycle: &CycleLengthInput) -> TypedCycleLength {
+    TypedCycleLength {
+        amount: typed_fraction(&cycle.amount),
+        unit: DurationUnit::from_name(&cycle.unit).expect("a unit"),
+    }
+}
+
+fn typed_rounding(word: Option<&str>) -> FrameRounding {
+    match word {
+        None => FrameRounding::Off,
+        Some("nearest") => FrameRounding::Nearest,
+        Some(other) => panic!("a rounding word: {other}"),
+    }
+}
+
+fn typed_assign(word: Option<&str>) -> Assign {
+    word.map_or(Assign::Time, |word| {
+        Assign::from_name(word).expect("an assignment")
+    })
+}
+
+fn typed_window(first: &str, end: &str) -> TypedWindow {
+    TypedWindow {
+        first_frame: first.parse().expect("a frame"),
+        end_frame_exclusive: end.parse().expect("a frame"),
+    }
+}
+
+/// The request decoded, converted to the typed request of its operation, and
+/// answered by the typed entry.
+fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError> {
+    let decoded = decode_any_request(request.as_bytes()).expect("a decodable request");
+    match &decoded {
+        AnyRequest::Window(window) => answer_window_typed(&TypedWindowRequest {
+            version: window.version.as_str().to_owned(),
+            tempo: typed_tempo(&window.tempo),
+            meter: typed_meter(&window.meter),
+            beat_grouping: numbers(&window.beat_grouping),
+            sample_rate: window.sample_rate.to_u64().expect("a rate"),
+            window: typed_window(
+                window.window.first_frame.as_str(),
+                window.window.end_frame_exclusive.as_str(),
+            ),
+            divisions: numbers(&window.divisions),
+            assign: typed_assign(window.assign.as_deref()),
+            frame_rounding: typed_rounding(window.frame_rounding.as_deref()),
+        })
+        .map(Answer::Window),
+        AnyRequest::Count(count) => answer_count_typed(&TypedCountRequest {
+            version: count.version.as_str().to_owned(),
+            tempo: typed_tempo(&count.tempo),
+            meter: typed_meter(&count.meter),
+            beat_grouping: numbers(&count.beat_grouping),
+            sample_rate: count.sample_rate.to_u64().expect("a rate"),
+            window: typed_window(
+                count.window.first_frame.as_str(),
+                count.window.end_frame_exclusive.as_str(),
+            ),
+            divisions: numbers(&count.divisions),
+            assign: typed_assign(count.assign.as_deref()),
+        })
+        .map(Answer::Count),
+        AnyRequest::Phase(phase) => answer_phase_typed(&TypedPhaseRequest {
+            version: phase.version.as_str().to_owned(),
+            tempo: typed_tempo(&phase.tempo),
+            meter: typed_meter(&phase.meter),
+            beat_grouping: numbers(&phase.beat_grouping),
+            sample_rate: phase.sample_rate.to_u64().expect("a rate"),
+            cycle_length: typed_cycle(&phase.cycle_length),
+            anchor: typed_anchor(phase.anchor.as_ref()),
+            points: phase.points.iter().map(typed_instant).collect(),
+        })
+        .map(Answer::Phase),
+        AnyRequest::Unphase(unphase) => answer_unphase_typed(&TypedUnphaseRequest {
+            version: unphase.version.as_str().to_owned(),
+            tempo: typed_tempo(&unphase.tempo),
+            meter: typed_meter(&unphase.meter),
+            beat_grouping: numbers(&unphase.beat_grouping),
+            sample_rate: unphase.sample_rate.to_u64().expect("a rate"),
+            cycle_length: typed_cycle(&unphase.cycle_length),
+            anchor: typed_anchor(unphase.anchor.as_ref()),
+            items: unphase
+                .items
+                .iter()
+                .map(|item| TypedUnphaseItem {
+                    cycle: item.cycle.to_string().parse().expect("a cycle index"),
+                    phase: typed_fraction(&item.phase),
+                })
+                .collect(),
+            divisions: numbers(&unphase.divisions),
+            frame_rounding: typed_rounding(unphase.frame_rounding.as_deref()),
+        })
+        .map(Answer::Unphase),
+        AnyRequest::Coincidence(coincidence) => {
+            answer_coincidence_typed(&TypedCoincidenceRequest {
+                version: coincidence.version.as_str().to_owned(),
+                tempo: typed_tempo(&coincidence.tempo),
+                meter: typed_meter(&coincidence.meter),
+                beat_grouping: numbers(&coincidence.beat_grouping),
+                sample_rate: coincidence.sample_rate.to_u64().expect("a rate"),
+                cycle_lengths: coincidence.cycle_lengths.iter().map(typed_cycle).collect(),
+                anchor: typed_anchor(coincidence.anchor.as_ref()),
+                count: coincidence
+                    .count
+                    .as_ref()
+                    .map_or(3, |count| count.to_u64().expect("a count")),
+                divisions: numbers(&coincidence.divisions),
+                frame_rounding: typed_rounding(coincidence.frame_rounding.as_deref()),
+            })
+            .map(Answer::Coincidence)
+        }
+        other => panic!("not a 0.4 operation: {other:?}"),
+    }
+}
+
+/// The `expected` member of a fixture file as it is committed, with the layout
+/// (whitespace outside the strings, which these results have none of) removed.
+fn committed_expected_text(path: &Path) -> String {
+    let text = fs::read_to_string(path).expect("a readable fixture");
+    let start = text.find("\"expected\":").expect("an expected member") + "\"expected\":".len();
+    let body = text[start..]
+        .trim_end()
+        .strip_suffix('}')
+        .expect("the fixture object closes after its expected member");
+    body.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+#[test]
+fn fixtures_every_window_count_phase_unphase_and_coincidence_example_gives_its_recorded_result() {
+    // 31 window, 13 count, 12 phase, 6 unphase and 11 coincidence examples.
+    for (folder, count) in [
+        ("window", 31),
+        ("count", 13),
+        ("phase", 12),
+        ("unphase", 6),
+        ("coincidence", 11),
+    ] {
+        let examples = operation_examples(folder);
+        assert_eq!(examples.len(), count, "{folder}");
+        for (path, example) in examples {
+            assert_eq!(stem(&path), example.name);
+            assert!(!example.description.is_empty());
+            let AnswerOutcome::Answer(expected) = &example.expected else {
+                panic!("{}: a success example expects a result", path.display());
+            };
+            // The decoded entry, the one the command line tool and the bridge call.
+            let decoded = answer_any_encoded(example.request.as_bytes())
+                .unwrap_or_else(|error| panic!("{}: {error:?}", example.name));
+            assert_eq!(&decoded, expected, "{}", example.name);
+            // The text is the committed document, byte for byte.
+            assert_eq!(
+                encode_answer(&decoded),
+                committed_expected_text(&path),
+                "{}",
+                example.name
+            );
+            // The typed entry of the operation answers the same.
+            let typed = answer_through_the_typed_entry(&example.request)
+                .unwrap_or_else(|error| panic!("{} (typed): {error:?}", example.name));
+            assert_eq!(typed, decoded, "{} (typed)", example.name);
+            assert!(
+                encode_answer(&decoded).contains(&format!(r#""kind":"{folder}-result""#)),
+                "{}",
+                example.name
+            );
+        }
+    }
+}
+
+#[test]
+fn fixtures_raw_the_38_cases_of_contract_0_4_have_the_errors_the_contract_table_lists() {
+    // Contract section 6.4: (name, the error's version, code, field, rule or limit).
+    let table: [(&str, &str, &str, &str, &str); 38] = [
+        (
+            "window-end-before-first",
+            "0.4",
+            "invalid-field",
+            "window.endFrameExclusive",
+            "allowed-range",
+        ),
+        (
+            "window-beyond-the-endpoint-time",
+            "0.4",
+            "limit-exceeded",
+            "window.endFrameExclusive",
+            "bar-number",
+        ),
+        (
+            "window-beyond-the-endpoint-nearest-frame",
+            "0.4",
+            "limit-exceeded",
+            "window.endFrameExclusive",
+            "bar-number",
+        ),
+        (
+            "window-beyond-the-endpoint-fractional-end",
+            "0.4",
+            "limit-exceeded",
+            "window.endFrameExclusive",
+            "bar-number",
+        ),
+        (
+            "count-beyond-the-endpoint-time",
+            "0.4",
+            "limit-exceeded",
+            "window.endFrameExclusive",
+            "bar-number",
+        ),
+        (
+            "count-beyond-the-endpoint-nearest-frame",
+            "0.4",
+            "limit-exceeded",
+            "window.endFrameExclusive",
+            "bar-number",
+        ),
+        (
+            "window-assign-not-allowed",
+            "0.4",
+            "invalid-field",
+            "assign",
+            "allowed-value",
+        ),
+        (
+            "window-first-frame-sign",
+            "0.4",
+            "invalid-field",
+            "window.firstFrame",
+            "decimal-text",
+        ),
+        (
+            "window-one-beyond-the-positions-limit",
+            "0.4",
+            "limit-exceeded",
+            "-",
+            "positions",
+        ),
+        (
+            "window-control-grid-for-the-bar-is-refused",
+            "0.4",
+            "limit-exceeded",
+            "-",
+            "positions",
+        ),
+        (
+            "window-with-grid-field",
+            "0.4",
+            "invalid-field",
+            "startBar",
+            "unknown-field",
+        ),
+        (
+            "window-5001-bars-over-the-cap",
+            "0.4",
+            "limit-exceeded",
+            "-",
+            "positions",
+        ),
+        (
+            "count-with-frame-rounding",
+            "0.4",
+            "invalid-field",
+            "frameRounding",
+            "unknown-field",
+        ),
+        (
+            "phase-zero-cycle",
+            "0.4",
+            "invalid-field",
+            "cycleLength.amount",
+            "greater-than-zero",
+        ),
+        (
+            "phase-negative-cycle",
+            "0.4",
+            "invalid-field",
+            "cycleLength.amount.numerator",
+            "decimal-text",
+        ),
+        (
+            "phase-unit-not-allowed",
+            "0.4",
+            "invalid-field",
+            "cycleLength.unit",
+            "allowed-value",
+        ),
+        (
+            "phase-instant-item-form",
+            "0.4",
+            "invalid-field",
+            "points[0]",
+            "item-form",
+        ),
+        (
+            "phase-instant-beyond-the-last-bar",
+            "0.4",
+            "limit-exceeded",
+            "points[0]",
+            "bar-number",
+        ),
+        (
+            "phase-cycle-index-beyond-bound",
+            "0.4",
+            "unrepresentable-value",
+            "points[0]",
+            "exact-value-bound",
+        ),
+        (
+            "unphase-phase-one",
+            "0.4",
+            "invalid-field",
+            "items[0].phase",
+            "allowed-range",
+        ),
+        (
+            "unphase-phase-negative",
+            "0.4",
+            "invalid-field",
+            "items[0].phase.numerator",
+            "decimal-text",
+        ),
+        (
+            "unphase-cycle-plus-sign",
+            "0.4",
+            "invalid-field",
+            "items[0].cycle",
+            "decimal-text",
+        ),
+        (
+            "unphase-missing-phase",
+            "0.4",
+            "invalid-field",
+            "items[0].phase",
+            "required",
+        ),
+        (
+            "unphase-before-origin",
+            "0.4",
+            "invalid-field",
+            "items[0].cycle",
+            "before-origin",
+        ),
+        (
+            "unphase-bar-beyond-the-limit",
+            "0.4",
+            "limit-exceeded",
+            "items[0].cycle",
+            "bar-number",
+        ),
+        (
+            "coincidence-no-cycles",
+            "0.4",
+            "invalid-field",
+            "cycleLengths",
+            "allowed-range",
+        ),
+        (
+            "coincidence-too-many-cycles",
+            "0.4",
+            "limit-exceeded",
+            "cycleLengths",
+            "cycles-per-request",
+        ),
+        (
+            "coincidence-count-over-limit",
+            "0.4",
+            "limit-exceeded",
+            "count",
+            "coincidence-count",
+        ),
+        (
+            "coincidence-count-negative",
+            "0.4",
+            "invalid-field",
+            "count",
+            "allowed-range",
+        ),
+        (
+            "coincidence-zero-cycle",
+            "0.4",
+            "invalid-field",
+            "cycleLengths[0].amount",
+            "greater-than-zero",
+        ),
+        (
+            "coincidence-unit-mix",
+            "0.4",
+            "invalid-field",
+            "cycleLengths[1].unit",
+            "unit-mix",
+        ),
+        (
+            "coincidence-period-beyond-bound",
+            "0.4",
+            "unrepresentable-value",
+            "cycleLengths",
+            "exact-value-bound",
+        ),
+        (
+            "coincidence-point-beyond-the-last-bar",
+            "0.4",
+            "limit-exceeded",
+            "count",
+            "bar-number",
+        ),
+        (
+            "operation-window-in-0-3-request",
+            "0.3",
+            "invalid-field",
+            "operation",
+            "allowed-value",
+        ),
+        (
+            "operation-phase-in-0-2-request",
+            "0.2",
+            "invalid-field",
+            "operation",
+            "allowed-value",
+        ),
+        (
+            "operation-count-in-0-1-request",
+            "0.1",
+            "invalid-field",
+            "operation",
+            "unknown-field",
+        ),
+        (
+            "operation-not-in-0-4",
+            "0.4",
+            "invalid-field",
+            "operation",
+            "allowed-value",
+        ),
+        (
+            "grid-0-4-error-carries-0-4",
+            "0.4",
+            "invalid-field",
+            "startBar",
+            "positive-whole-number",
+        ),
+    ];
+    let cases = raw_cases();
+    for (name, version, code, field, detail) in table {
+        let (_, case) = cases
+            .iter()
+            .find(|(_, case)| case.name == name)
+            .unwrap_or_else(|| panic!("no raw case {name}"));
+        let expected = &case.expected;
+        assert_eq!(expected.version, version, "{name}");
+        assert_eq!(expected.code.as_str(), code, "{name}");
+        assert_eq!(expected.field.as_deref().unwrap_or("-"), field, "{name}");
+        let found = expected
+            .rule
+            .clone()
+            .or_else(|| expected.limit.as_ref().map(|limit| limit.name.clone()));
+        assert_eq!(found.as_deref(), Some(detail), "{name}");
+        // And the engine gives that error, by the exact text of the document.
+        let outcome = answer_any_encoded(&case.input.to_bytes());
+        assert_eq!(outcome.as_ref().err(), Some(expected), "{name}");
+    }
+}
+
+#[test]
+fn fixtures_raw_the_two_changed_cases_list_the_four_supported_versions() {
+    for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
+        let (_, case) = raw_cases()
+            .into_iter()
+            .find(|(_, case)| case.name == name)
+            .expect("the case");
+        assert_eq!(case.expected.code, ErrorCode::UnsupportedVersion);
+        assert_eq!(case.expected.version, "0.1");
+        assert_eq!(case.expected.requested_version.as_deref(), Some(requested));
+        assert_eq!(
+            case.expected.supported_versions.as_deref(),
+            Some(
+                &[
+                    "0.1".to_owned(),
+                    "0.2".to_owned(),
+                    "0.3".to_owned(),
+                    "0.4".to_owned()
+                ][..]
+            )
+        );
+        assert_eq!(
+            case.expected.message,
+            format!(
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4."
+            )
+        );
+        let error = answer_any_encoded(&case.input.to_bytes()).expect_err("unsupported");
+        assert_eq!(&error, &case.expected);
     }
 }

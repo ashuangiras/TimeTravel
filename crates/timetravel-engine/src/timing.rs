@@ -194,14 +194,16 @@ struct Tick {
 }
 
 /// Everything a request shares, worked out once: the layout of a bar, the
-/// divisions available in each span and the choices of the request.
-struct Context<'a> {
-    timeline: &'a Timeline,
-    layout: BarLayout,
-    sample_rate: Num,
-    available: Vec<Vec<Division>>,
-    rounding: FrameRounding,
-    max_bar: u64,
+/// divisions available in each span and the choices of the request. The 0.4
+/// operations (`window`, `unphase`, `coincidence`) answer with the same
+/// positions, so they build one too.
+pub(crate) struct Context<'a> {
+    pub(crate) timeline: &'a Timeline,
+    pub(crate) layout: BarLayout,
+    pub(crate) sample_rate: Num,
+    pub(crate) available: Vec<Vec<Division>>,
+    pub(crate) rounding: FrameRounding,
+    pub(crate) max_bar: u64,
 }
 
 /// `floor(x d)` for a fraction `x` of at least 0 and below 1, which is below
@@ -273,7 +275,7 @@ fn neighbours_in_span(
 }
 
 impl<'a> Context<'a> {
-    fn new(
+    pub(crate) fn new(
         timeline: &'a Timeline,
         divisions: &[Division],
         rounding: FrameRounding,
@@ -307,7 +309,7 @@ impl<'a> Context<'a> {
     /// A position: the coordinate, the exact time, its elapsed seconds, its
     /// frames and the requested divisions that reach it. Every part is a
     /// required output, so a reduced part beyond the bound refuses it.
-    fn position(
+    pub(crate) fn position(
         &self,
         bar: u64,
         span: usize,
@@ -485,7 +487,7 @@ impl<'a> Context<'a> {
     }
 
     /// The length of a unit in frames, except for a span, which has none.
-    fn unit_length(&self, unit: OffsetUnit) -> Option<Num> {
+    pub(crate) fn unit_length(&self, unit: OffsetUnit) -> Option<Num> {
         match unit {
             OffsetUnit::Frames => Some(Num::from_integer(1)),
             OffsetUnit::Seconds => Some(self.sample_rate.clone()),

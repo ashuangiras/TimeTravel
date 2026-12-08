@@ -1,0 +1,7 @@
+{
+  "name": "phase-zero-cycle",
+  "description": "A cycle length of 0 bars.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"0\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"points\":[{\"frame\":\"0\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "cycleLength.amount", "rule": "greater-than-zero",
+                "message": "Cycle length amount must be greater than zero." }
+}

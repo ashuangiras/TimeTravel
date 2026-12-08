@@ -1,0 +1,12 @@
+{
+  "name": "window-empty",
+  "description": "TA, divisions [1], frames [5000, 5000): an empty window is valid and holds nothing.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"5000","endFrameExclusive":"5000"},"divisions":[1]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"5000","endFrameExclusive":"5000","frameCount":"0"},
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

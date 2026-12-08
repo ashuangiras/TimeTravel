@@ -1,0 +1,7 @@
+{
+  "name": "phase-instant-item-form",
+  "description": "An instant naming both frame and seconds.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"points\":[{\"frame\":\"0\",\"seconds\":{\"numerator\":\"1\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "points[0]", "rule": "item-form",
+                "message": "Points[0] must use one form: a coordinate, a frame with an optional remainder, or seconds." }
+}

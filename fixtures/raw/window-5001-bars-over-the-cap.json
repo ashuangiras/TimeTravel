@@ -1,0 +1,9 @@
+{
+  "name": "window-5001-bars-over-the-cap",
+  "description": "TA, divisions [5, 6], 5,001 bars: 200,040 positions. The same request as count is answered by count-just-above-the-cap.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"window\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"480096000\"},\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded",
+                "limit": { "name": "positions", "value": "200000" },
+                "message": "This window would produce more than 200000 positions.",
+                "suggestion": "Use a shorter window, fewer divisions or a coarser division, or ask for the count." }
+}

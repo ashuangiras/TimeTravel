@@ -1,0 +1,21 @@
+{
+  "name": "phase-loop-of-82687-and-a-half-frames",
+  "description": "TB, a cycle of 1 bar (82,687.5 frames): the loop is 2 cycles of 165,375 frames; boundaries between frames give exact phases, and the downbeat at 82,687 + 1/2 is cycle 1, phase 0.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"points":[{"frame":"0"},{"frame":"82687"},{"frame":"82688"},{"frame":"165374"},{"frame":"165375"},{"frame":"165376"},{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"165375","denominator":"2"},
+    "loopCycles": "2",
+    "loopFrames": "165375",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"0","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"165371","denominator":"165375"}},"cycle":"0","phase":{"numerator":"165374","denominator":"165375"}},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"4","denominator":"165375"}},"cycle":"1","phase":{"numerator":"1","denominator":"165375"}},
+      {"coordinate":{"bar":2,"span":4,"fraction":{"numerator":"165367","denominator":"165375"}},"cycle":"1","phase":{"numerator":"165373","denominator":"165375"}},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"2","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"8","denominator":"165375"}},"cycle":"2","phase":{"numerator":"2","denominator":"165375"}},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"0","denominator":"1"}}
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "coincidence-count-negative",
+  "description": "A count of -1.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"coincidence\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLengths\":[{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"}],\"count\":-1}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "count", "rule": "allowed-range",
+                "message": "Count must be from 0 to 1000." }
+}

@@ -2,7 +2,7 @@
 //!
 //! One call takes one request as text and returns one outcome as text: the
 //! result document on success or the error document on failure, told apart by
-//! `kind`. The request may be of any operation contract 0.1, 0.2 and 0.3 define
+//! `kind`. The request may be of any operation contract 0.1 to 0.4 define
 //! (`grid`, from 0.2 `resolve` and `reexpress`, from 0.3 `locate` and `offset`);
 //! the result's `kind` names it (`grid-result`, `resolve-result`,
 //! `reexpress-result`, `locate-result`, `offset-result`). It measures the
@@ -224,7 +224,14 @@ mod tests {
         assert_eq!(error.code, ErrorCode::UnsupportedVersion);
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..])
+            Some(
+                &[
+                    "0.1".to_owned(),
+                    "0.2".to_owned(),
+                    "0.3".to_owned(),
+                    "0.4".to_owned()
+                ][..]
+            )
         );
     }
 
@@ -313,6 +320,87 @@ mod tests {
                 | ("reexpress-result", Ok(AnswerOutcome::Answer(Answer::Reexpress(_)))) => {}
                 (_, other) => panic!("{name}: {other:?}"),
             }
+        }
+    }
+
+    #[test]
+    fn bridge_each_0_4_operation_returns_its_result_document() {
+        // One fixture of each operation contract 0.4 adds: the document is the
+        // recorded result, byte for byte, and its `kind` names the operation.
+        for (folder, name, kind) in [
+            ("window", "window-one-bar-divisions-5-6", "window-result"),
+            ("count", "count-8-bars-divisions-5-6", "count-result"),
+            ("phase", "phase-three-beat-cycle-in-4-4", "phase-result"),
+            (
+                "unphase",
+                "unphase-inverse-of-phase-three-beat",
+                "unphase-result",
+            ),
+            (
+                "coincidence",
+                "coincidence-period-only",
+                "coincidence-result",
+            ),
+        ] {
+            let example = parse_operation_example(&fixture(folder, name)).expect("an example");
+            let AnswerOutcome::Answer(expected) = &example.expected else {
+                panic!("{name} expects a result");
+            };
+            let document = handle_request(&example.request);
+            assert_eq!(document, encode_answer(expected), "{name}");
+            assert!(
+                document.starts_with(&format!(r#"{{"kind":"{kind}","version":"0.4""#)),
+                "{name}: {document}"
+            );
+            match (kind, decode_answer(&document)) {
+                ("window-result", Ok(AnswerOutcome::Answer(Answer::Window(_))))
+                | ("count-result", Ok(AnswerOutcome::Answer(Answer::Count(_))))
+                | ("phase-result", Ok(AnswerOutcome::Answer(Answer::Phase(_))))
+                | ("unphase-result", Ok(AnswerOutcome::Answer(Answer::Unphase(_))))
+                | ("coincidence-result", Ok(AnswerOutcome::Answer(Answer::Coincidence(_)))) => {}
+                (_, other) => panic!("{name}: {other:?}"),
+            }
+        }
+    }
+
+    #[test]
+    fn bridge_a_refused_0_4_request_returns_the_error_document_with_the_request_version() {
+        // An engine limit, the terminal rule, a value check and a version gate:
+        // each an ordinary return value in the shared error shape, carrying the
+        // version the request was identified as.
+        for (name, version, code, field) in [
+            (
+                "window-one-beyond-the-positions-limit",
+                "0.4",
+                ErrorCode::LimitExceeded,
+                None,
+            ),
+            (
+                "window-beyond-the-endpoint-time",
+                "0.4",
+                ErrorCode::LimitExceeded,
+                Some("window.endFrameExclusive"),
+            ),
+            (
+                "phase-zero-cycle",
+                "0.4",
+                ErrorCode::InvalidField,
+                Some("cycleLength.amount"),
+            ),
+            (
+                "operation-window-in-0-3-request",
+                "0.3",
+                ErrorCode::InvalidField,
+                Some("operation"),
+            ),
+        ] {
+            let (text, expected) = raw_text(name);
+            let document = handle_request(&text);
+            assert_eq!(document, encode_error(&expected), "{name}");
+            let error = error_of(&document);
+            assert_eq!(error.code, code, "{name}");
+            assert_eq!(error.version, version, "{name}");
+            assert_eq!(error.field.as_deref(), field, "{name}");
         }
     }
 

@@ -1,0 +1,8 @@
+{
+  "name": "coincidence-period-beyond-bound",
+  "description": "TA, cycles of 10^20 + 39 and 10^20 + 129 frames (both prime): the period, about 10^40, is above 2^127 - 1.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"coincidence\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLengths\":[{\"amount\":{\"numerator\":\"100000000000000000039\",\"denominator\":\"1\"},\"unit\":\"frames\"},{\"amount\":{\"numerator\":\"100000000000000000129\",\"denominator\":\"1\"},\"unit\":\"frames\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "unrepresentable-value", "field": "cycleLengths", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

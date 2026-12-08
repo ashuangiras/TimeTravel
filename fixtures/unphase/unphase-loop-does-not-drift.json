@@ -1,0 +1,22 @@
+{
+  "name": "unphase-loop-does-not-drift",
+  "description": "TB, frameRounding nearest, a cycle of 1 bar (82,687.5 frames), phase 0 of cycles up to 1,009,999: every position is derived from the exact anchor, so none drifts; rounding a loop to whole frames would be hundreds of thousands of frames late at the end.",
+  "request": {"version":"0.4","operation":"unphase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"items":[{"cycle":"0","phase":{"numerator":"0","denominator":"1"}},{"cycle":"1","phase":{"numerator":"0","denominator":"1"}},{"cycle":"2","phase":{"numerator":"0","denominator":"1"}},{"cycle":"3","phase":{"numerator":"0","denominator":"1"}},{"cycle":"10","phase":{"numerator":"0","denominator":"1"}},{"cycle":"1000","phase":{"numerator":"0","denominator":"1"}},{"cycle":"1009999","phase":{"numerator":"0","denominator":"1"}}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"165375","denominator":"2"},
+    "loopCycles": "2",
+    "loopFrames": "165375",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"nearestFrame":"0","divisions":[]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"nearestFrame":"82688","divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"165375","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"15","denominator":"4"},"frames":["165375"],"nearestFrame":"165375","divisions":[]},
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"248062","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"45","denominator":"8"},"frames":["248062","248063"],"nearestFrame":"248063","divisions":[]},
+      {"coordinate":{"bar":11,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"826875","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"75","denominator":"4"},"frames":["826875"],"nearestFrame":"826875","divisions":[]},
+      {"coordinate":{"bar":1001,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687500","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1875","denominator":"1"},"frames":["82687500"],"nearestFrame":"82687500","divisions":[]},
+      {"coordinate":{"bar":1010000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"83514292312","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15149985","denominator":"8"},"frames":["83514292312","83514292313"],"nearestFrame":"83514292313","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

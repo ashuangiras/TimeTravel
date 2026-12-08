@@ -3,5 +3,5 @@
   "description": "The version \"99.0\" is well formed but not supported.",
   "input": { "text": "{\"version\":\"99.0\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
   "expected": { "kind": "error", "version": "0.1", "requestedVersion": "99.0", "code": "unsupported-version",
-                "message": "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3.", "supportedVersions": ["0.1", "0.2", "0.3"] }
+                "message": "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4"] }
 }

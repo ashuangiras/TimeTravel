@@ -1,0 +1,7 @@
+{
+  "name": "coincidence-no-cycles",
+  "description": "An empty cycleLengths.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"coincidence\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLengths\":[]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "cycleLengths", "rule": "allowed-range",
+                "message": "Cycle lengths must list at least one length." }
+}

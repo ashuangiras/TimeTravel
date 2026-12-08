@@ -20,9 +20,11 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use timetravel_contract::fixtures::{parse_grid_fixture, parse_operation_example};
+use timetravel_contract::fixtures::{
+    RawInput, parse_grid_fixture, parse_operation_example, parse_raw_input_case,
+};
 use timetravel_contract::{
-    AnswerOutcome, ContractError, ErrorCode, Outcome, decode_outcome, encode_answer,
+    AnswerOutcome, ContractError, ErrorCode, Outcome, decode_outcome, encode_answer, encode_error,
     encode_outcome, limits,
 };
 use timetravel_engine::api::answer_encoded;
@@ -278,6 +280,82 @@ fn process_the_real_program_answers_0_3_locate_and_offset_and_a_0_1_grid_request
         let outcome = run.outcome_line().expect("one line on standard output");
         assert!(outcome.on_stdout);
         assert_eq!(outcome.text, expected);
+    }
+}
+
+#[test]
+fn process_the_real_program_answers_each_0_4_operation_and_refuses_a_bad_0_4_request() {
+    // Contract 0.4 adds no argument: the same program, run with the request on
+    // standard input, answers the five new operations. One recorded example of
+    // each is a result: exit 0, the one line (and its newline) on standard
+    // output, nothing on standard error, equal to the committed document. Each of
+    // the raw cases is a request failure: exit 2, nothing on standard output, the
+    // one error line on standard error, equal to the committed error. These cover
+    // the decoder's refusal, an engine limit (`positions`), the terminal rule
+    // (`bar-number`), a value check and a version gate.
+    for (folder, name, kind) in [
+        ("window", "window-one-bar-divisions-5-6", "window-result"),
+        ("count", "count-8-bars-divisions-5-6", "count-result"),
+        ("phase", "phase-three-beat-cycle-in-4-4", "phase-result"),
+        (
+            "unphase",
+            "unphase-inverse-of-phase-three-beat",
+            "unphase-result",
+        ),
+        (
+            "coincidence",
+            "coincidence-period-only",
+            "coincidence-result",
+        ),
+    ] {
+        let path = format!(
+            "{}/../../fixtures/{folder}/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(path).expect("a recorded example");
+        let example = parse_operation_example(&text).expect("an operation example");
+        let AnswerOutcome::Answer(answer) = &example.expected else {
+            panic!("{name}: a recorded result");
+        };
+        let run = support::run_program(example.request.as_bytes()).expect("the program ends");
+        assert_eq!(run.code, Some(0), "{name}: {}", run.describe());
+        assert!(run.stderr.is_empty(), "{name}: {}", run.describe());
+        let outcome = run.outcome_line().expect("one line on standard output");
+        assert!(outcome.on_stdout, "{name}");
+        assert_eq!(outcome.text, encode_answer(answer), "{name}");
+        assert!(
+            outcome
+                .text
+                .starts_with(&format!(r#"{{"kind":"{kind}","version":"0.4""#)),
+            "{name}: {}",
+            &outcome.text[..outcome.text.len().min(80)]
+        );
+    }
+
+    for name in [
+        "window-end-before-first",
+        "window-one-beyond-the-positions-limit",
+        "window-beyond-the-endpoint-time",
+        "phase-zero-cycle",
+        "coincidence-unit-mix",
+        "operation-window-in-0-3-request",
+        "operation-not-in-0-4",
+    ] {
+        let path = format!(
+            "{}/../../fixtures/raw/{name}.json",
+            env!("CARGO_MANIFEST_DIR")
+        );
+        let text = std::fs::read_to_string(path).expect("a raw case");
+        let case = parse_raw_input_case(&text).expect("a raw-input case");
+        let RawInput::Text(request) = &case.input else {
+            panic!("{name}: a text request");
+        };
+        let run = support::run_program(request.as_bytes()).expect("the program ends");
+        assert_eq!(run.code, Some(2), "{name}: {}", run.describe());
+        assert!(run.stdout.is_empty(), "{name}: {}", run.describe());
+        let outcome = run.outcome_line().expect("one line on standard error");
+        assert!(!outcome.on_stdout, "{name}");
+        assert_eq!(outcome.text, encode_error(&case.expected), "{name}");
     }
 }
 

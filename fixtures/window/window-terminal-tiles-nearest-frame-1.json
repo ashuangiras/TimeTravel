@@ -1,0 +1,14 @@
+{
+  "name": "window-terminal-tiles-nearest-frame-1",
+  "description": "TA, division 24,000, assign nearest-frame, one frame at the end of the timeline (tile 1); the tiles together are the ticks of the last-tick fixture, with no gap and no duplicate.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"96959999998","endFrameExclusive":"96959999999"},"divisions":[24000],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"96959999998","endFrameExclusive":"96959999999","frameCount":"1"},
+    "positions": [
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"11999","denominator":"12000"}},"time":{"frame":"96959999998","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"48479999999","denominator":"24000"},"frames":["96959999998"],"nearestFrame":"96959999998","divisions":[24000]}
+    ],
+    "unavailableSpans": []
+  }
+}

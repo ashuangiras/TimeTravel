@@ -1,0 +1,16 @@
+{
+  "name": "unphase-negative-cycle",
+  "description": "TA, a cycle of 1 bar anchored at (2,1,0): cycle -1, phase 1/2 is within the timeline.",
+  "request": {"version":"0.4","operation":"unphase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"anchor":{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},"items":[{"cycle":"-1","phase":{"numerator":"1","denominator":"2"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"96000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "96000",
+    "points": [
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"},"frames":["48000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

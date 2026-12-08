@@ -1,0 +1,7 @@
+{
+  "name": "phase-negative-cycle",
+  "description": "A cycle length written with a sign.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"-1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"points\":[{\"frame\":\"0\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "cycleLength.amount.numerator", "rule": "decimal-text",
+                "message": "Cycle length amount numerator must be written as digits with no sign and no leading zeros, such as 3 or 0." }
+}

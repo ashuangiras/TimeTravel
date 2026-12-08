@@ -70,16 +70,34 @@ pub enum Operation {
     Locate,
     /// A coordinate plus a signed duration (from 0.3).
     Offset,
+    /// The cycle index and exact phase of an instant (from 0.4).
+    Phase,
+    /// The instant of a cycle index and a phase, the inverse of `phase` (from
+    /// 0.4).
+    Unphase,
+    /// Where cycles that share an anchor meet, and their period (from 0.4).
+    Coincidence,
+    /// The grid's ticks inside a half-open frame range (from 0.4).
+    Window,
+    /// How many ticks a half-open frame range holds, without building them
+    /// (from 0.4).
+    Count,
 }
 
 impl Operation {
-    /// Every operation any version defines, in the contract's order.
-    pub const ALL: [Self; 5] = [
+    /// Every operation any version defines, in the contract's order (the order
+    /// the 0.4 `allowed-value` message lists them in).
+    pub const ALL: [Self; 10] = [
         Self::Grid,
         Self::Resolve,
         Self::Reexpress,
         Self::Locate,
         Self::Offset,
+        Self::Phase,
+        Self::Unphase,
+        Self::Coincidence,
+        Self::Window,
+        Self::Count,
     ];
 
     /// The operation as written in `operation`.
@@ -91,6 +109,11 @@ impl Operation {
             Self::Reexpress => "reexpress",
             Self::Locate => "locate",
             Self::Offset => "offset",
+            Self::Phase => "phase",
+            Self::Unphase => "unphase",
+            Self::Coincidence => "coincidence",
+            Self::Window => "window",
+            Self::Count => "count",
         }
     }
 
@@ -106,8 +129,44 @@ impl Operation {
     }
 }
 
+/// How a `window` or `count` request assigns a tick to a frame (contract 0.4),
+/// as written in `assign`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Assign {
+    /// By exact time: a tick is in the window when its exact time lies in the
+    /// half-open interval `[firstFrame, endFrameExclusive)`, that is, when its
+    /// floor frame does. The default.
+    Time,
+    /// By nearest frame: a tick is in the window when its nearest frame (an
+    /// exact half goes to the later frame) lies in `[firstFrame,
+    /// endFrameExclusive)`, that is, when its exact time lies in the interval
+    /// shifted back by half a frame.
+    NearestFrame,
+}
+
+impl Assign {
+    /// Both rules, in the contract's order.
+    pub const ALL: [Self; 2] = [Self::Time, Self::NearestFrame];
+
+    /// The rule as written in `assign`.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Time => "time",
+            Self::NearestFrame => "nearest-frame",
+        }
+    }
+
+    /// Reads a rule name, or `None` for any other text (the match is exact).
+    #[must_use]
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|rule| rule.as_str() == name)
+    }
+}
+
 /// The unit of a duration in an `offset` request (contract 0.3), as written in
-/// `by.unit`.
+/// `by.unit`, and from 0.4 of a cycle length, as written in
+/// `cycleLength.unit` and `cycleLengths[i].unit`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DurationUnit {
     /// One sample frame.
@@ -431,20 +490,209 @@ pub struct OffsetRequest {
     pub frame_rounding: Option<String>,
 }
 
+/// An instant of a 0.4 request (the `anchor` and the `points` of `phase`, the
+/// `anchor` of `unphase` and `coincidence`): exactly one of three forms. A
+/// value that has none of them, or more than one, or a `remainder` without a
+/// `frame`, is `item-form`, so the decoder never builds one.
+///
+/// An instant is never negative: every number in it is unsigned text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstantInput {
+    /// `{ "coordinate": {...} }`: the time of that coordinate, as `resolve`
+    /// computes it.
+    Coordinate(CoordinateInput),
+    /// `{ "frame": "...", "remainder": {...} }`: `frame + remainder` frames
+    /// from the origin. A missing `remainder` is `0/1`.
+    Frame {
+        /// The whole frame.
+        frame: ExactText,
+        /// The part of a frame after it, as written; `None` when omitted.
+        remainder: Option<FractionInput>,
+    },
+    /// `{ "seconds": {...} }`: `seconds × sampleRate` frames, exactly.
+    Seconds(FractionInput),
+}
+
+/// A cycle length of a 0.4 request (`cycleLength`, and each entry of
+/// `cycleLengths`): an unsigned amount in a unit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CycleLengthInput {
+    /// The amount, as written (unsigned; that it is above zero is a value
+    /// check).
+    pub amount: FractionInput,
+    /// The unit as written. Whether it is one of the five ([`DurationUnit`]) is
+    /// a value check, so a unit that is text always decodes.
+    pub unit: String,
+}
+
+/// The `window` of a `window` or `count` request (contract 0.4): two whole
+/// frames, `[firstFrame, endFrameExclusive)`. That the end is at or after the
+/// first frame and at most the endpoint of the timeline are value checks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowSpec {
+    /// The first frame of the window.
+    pub first_frame: ExactText,
+    /// The first frame after the window.
+    pub end_frame_exclusive: ExactText,
+}
+
+/// A `window` request: the grid's ticks inside a half-open frame range
+/// (contract 0.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WindowRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The window.
+    pub window: WindowSpec,
+    /// The divisions, as supplied; empty when the request names none.
+    pub divisions: Vec<WholeNumber>,
+    /// The assignment rule as written (`time` or `nearest-frame`, see
+    /// [`Assign`]); `None` when omitted, which means `time`. Whether it is one
+    /// of the two is a value check.
+    pub assign: Option<String>,
+    /// The optional frame-rounding choice, as supplied.
+    pub frame_rounding: Option<String>,
+}
+
+/// A `count` request: how many ticks a half-open frame range holds (contract
+/// 0.4). It is a `window` request without `frameRounding`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The window.
+    pub window: WindowSpec,
+    /// The divisions, as supplied; empty when the request names none.
+    pub divisions: Vec<WholeNumber>,
+    /// The assignment rule as written; `None` when omitted, which means `time`.
+    pub assign: Option<String>,
+}
+
+/// A `phase` request: the cycle index and exact phase of each instant
+/// (contract 0.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PhaseRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The cycle length.
+    pub cycle_length: CycleLengthInput,
+    /// Where cycle 0 starts; `None` when omitted, which means the origin.
+    pub anchor: Option<InstantInput>,
+    /// The instants, as supplied: all of them, in order, with repeats.
+    pub points: Vec<InstantInput>,
+}
+
+/// One item of an `unphase` request: a cycle index and a phase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnphaseItem {
+    /// The cycle index, signed canonical text (negative before the anchor).
+    pub cycle: SignedExactText,
+    /// The phase as written (unsigned; that it is below 1 is a value check).
+    pub phase: FractionInput,
+}
+
+/// An `unphase` request: the instant of each cycle index and phase, the
+/// inverse of `phase` (contract 0.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnphaseRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The cycle length.
+    pub cycle_length: CycleLengthInput,
+    /// Where cycle 0 starts; `None` when omitted, which means the origin.
+    pub anchor: Option<InstantInput>,
+    /// The items, as supplied: all of them, in order, with repeats.
+    pub items: Vec<UnphaseItem>,
+    /// The divisions, as supplied; empty when the request names none.
+    pub divisions: Vec<WholeNumber>,
+    /// The optional frame-rounding choice, as supplied.
+    pub frame_rounding: Option<String>,
+}
+
+/// A `coincidence` request: where cycles that share one anchor meet, and their
+/// period (contract 0.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CoincidenceRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The cycle lengths, as supplied: all of them, in order, with repeats. All
+    /// cycles start at the one anchor. That there are 1 to 16 is a value check.
+    pub cycle_lengths: Vec<CycleLengthInput>,
+    /// The one shared start; `None` when omitted, which means the origin.
+    pub anchor: Option<InstantInput>,
+    /// How many coincidence points to list, as supplied; `None` when omitted,
+    /// which means 3. Whether it is from 0 to 1,000 is a value check.
+    pub count: Option<WholeNumber>,
+    /// The divisions, as supplied; empty when the request names none.
+    pub divisions: Vec<WholeNumber>,
+    /// The optional frame-rounding choice, as supplied.
+    pub frame_rounding: Option<String>,
+}
+
 /// A decoded request of any operation (`decode_any_request`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AnyRequest {
-    /// A `grid` request: every 0.1 request, and a 0.2 or 0.3 request that omits
-    /// `operation` or names `grid`.
+    /// A `grid` request: every 0.1 request, and a 0.2 or later request that
+    /// omits `operation` or names `grid`.
     Grid(GridRequest),
     /// A `resolve` request (0.2 and later).
     Resolve(ResolveRequest),
     /// A `reexpress` request (0.2 and later).
     Reexpress(ReexpressRequest),
-    /// A `locate` request (0.3).
+    /// A `locate` request (0.3 and later).
     Locate(LocateRequest),
-    /// An `offset` request (0.3).
+    /// An `offset` request (0.3 and later).
     Offset(OffsetRequest),
+    /// A `phase` request (0.4).
+    Phase(PhaseRequest),
+    /// An `unphase` request (0.4).
+    Unphase(UnphaseRequest),
+    /// A `coincidence` request (0.4).
+    Coincidence(CoincidenceRequest),
+    /// A `window` request (0.4).
+    Window(WindowRequest),
+    /// A `count` request (0.4).
+    Count(CountRequest),
 }
 
 impl AnyRequest {
@@ -457,6 +705,11 @@ impl AnyRequest {
             Self::Reexpress(request) => &request.version,
             Self::Locate(request) => &request.version,
             Self::Offset(request) => &request.version,
+            Self::Phase(request) => &request.version,
+            Self::Unphase(request) => &request.version,
+            Self::Coincidence(request) => &request.version,
+            Self::Window(request) => &request.version,
+            Self::Count(request) => &request.version,
         }
     }
 
@@ -469,6 +722,11 @@ impl AnyRequest {
             Self::Reexpress(_) => Operation::Reexpress,
             Self::Locate(_) => Operation::Locate,
             Self::Offset(_) => Operation::Offset,
+            Self::Phase(_) => Operation::Phase,
+            Self::Unphase(_) => Operation::Unphase,
+            Self::Coincidence(_) => Operation::Coincidence,
+            Self::Window(_) => Operation::Window,
+            Self::Count(_) => Operation::Count,
         }
     }
 }

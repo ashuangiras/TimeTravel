@@ -1,0 +1,17 @@
+{
+  "name": "coincidence-between-frames",
+  "description": "TB, frameRounding nearest, cycles of 3 spans and 1 bar: the second point is at 248,062 + 1/2.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLengths":[{"amount":{"numerator":"3","denominator":"1"},"unit":"spans"},{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodFrames": {"numerator":"496125","denominator":"2"},
+    "periodSeconds": {"numerator":"45","denominator":"8"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"nearestFrame":"0","divisions":[]},
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"248062","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"45","denominator":"8"},"frames":["248062","248063"],"nearestFrame":"248063","divisions":[]},
+      {"coordinate":{"bar":7,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"496125","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"45","denominator":"4"},"frames":["496125"],"nearestFrame":"496125","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -633,7 +633,7 @@ run_step 3b "dependency confinement" confinement
 # ---------------------------------------------------------------------------
 
 TEST_DATA_LIMIT_BYTES=2000000
-TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl"
+TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl"
 
 test_data_bytes() {
   { find fixtures -type f; find crates -path '*/tests/*' -type f ! -name '*.rs'; } |
@@ -692,7 +692,7 @@ if [ "$ENABLE_TESTS" -eq 1 ]; then
   # command. Cargo prints `ok. 0 passed ... filtered out` and exits 0 when a
   # filter matches nothing, so the count is what makes a renamed test, a wrong
   # filter or an empty run fail the step.
-  MATRIX_TEST_COUNT=12         # the tests in crates/timetravel-cli/tests/matrix.rs (7, the 3 that compare with the 0.1 baseline, and the 2 that replay it under 0.3)
+  MATRIX_TEST_COUNT=17         # the tests in crates/timetravel-cli/tests/matrix.rs (7, the 3 that compare with the 0.1 baseline, the 2 that replay it under 0.3, the 2 that replay it under 0.4, and the 3 of the 0.4 operations against the model)
   MODEL_HALF_TEST="model_agrees_on_divisions_24000_and_24001"
   MODEL_HALF_TEST_COUNT=1      # that one test, selected with --exact
 

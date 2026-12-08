@@ -61,12 +61,20 @@ impl ValueKind {
 
 /// The human name of a request path, capitalized, with any index kept
 /// (`beatGrouping[1]` is `Beat grouping[1]`). A path inside an entry of `points`,
-/// `times` or `items` names the entry first and then the parts, as words:
-/// `points[0].fraction.numerator` is `Points[0] fraction numerator`, and
+/// `times`, `items` or `cycleLengths` names the entry first and then the parts,
+/// as words: `points[0].fraction.numerator` is `Points[0] fraction numerator`,
+/// `cycleLengths[1].unit` is `Cycle lengths[1] unit`, and
 /// `items[0].by.amount.numerator` is `Items[0] amount numerator` (`by` only
 /// holds the amount and the unit, so it is left out when a part follows it).
+/// The paths of the `window`, `cycleLength` and `anchor` objects read the same
+/// way (`window.endFrameExclusive` is `Window end frame`).
 fn display_name(path: &str) -> String {
-    for (prefix, label) in [("points", "Points"), ("times", "Times"), ("items", "Items")] {
+    for (prefix, label) in [
+        ("points", "Points"),
+        ("times", "Times"),
+        ("items", "Items"),
+        ("cycleLengths", "Cycle lengths"),
+    ] {
         let Some((index, tail)) = path
             .strip_prefix(prefix)
             .and_then(|rest| rest.strip_prefix('['))
@@ -84,6 +92,9 @@ fn display_name(path: &str) -> String {
         } else {
             format!("{entry} {}", words.join(" "))
         };
+    }
+    if let Some(name) = object_part_name(path) {
+        return name;
     }
     let (base, index) = match path.find('[') {
         Some(at) => path.split_at(at),
@@ -109,9 +120,38 @@ fn display_name(path: &str) -> String {
         "items" => "Items",
         "sampleRates" => "Sample rates",
         "frameRounding" => "Frame rounding",
+        "window" => "Window",
+        "assign" => "Assign",
+        "cycleLength" => "Cycle length",
+        "cycleLengths" => "Cycle lengths",
+        "anchor" => "Anchor",
+        "count" => "Count",
         other => other,
     };
     format!("{name}{index}")
+}
+
+/// The name of a path inside one of the 0.4 request objects (`window`,
+/// `cycleLength`, `anchor`): the object's label, then each part as words
+/// (`window.firstFrame` is `Window first frame`, `anchor.coordinate.bar` is
+/// `Anchor coordinate bar`). `None` for any other path.
+fn object_part_name(path: &str) -> Option<String> {
+    let (head, tail) = path.split_once('.')?;
+    let label = match head {
+        "window" => "Window",
+        "cycleLength" => "Cycle length",
+        "anchor" => "Anchor",
+        _ => return None,
+    };
+    let words: Vec<&str> = tail
+        .split('.')
+        .map(|part| match part {
+            "firstFrame" => "first frame",
+            "endFrameExclusive" => "end frame",
+            other => other,
+        })
+        .collect();
+    Some(format!("{label} {}", words.join(" ")))
 }
 
 /// The name of the entry a path is in, such as `Items[0]` for
@@ -292,17 +332,21 @@ impl ContractError {
     }
 
     /// A required field is missing; `path` is the field's request path. A
-    /// missing `by` of an `offset` item (`items[2].by`) has its own wording.
+    /// missing `by` of an `offset` item (`items[2].by`) and a missing `cycle`
+    /// or `phase` of an `unphase` item (`items[2].cycle`, `items[2].phase`,
+    /// from 0.4) have their own wording.
     #[must_use]
     pub fn required(path: &str) -> Self {
-        let missing_by = path
+        let missing_part = path
             .strip_prefix("items[")
-            .and_then(|rest| rest.strip_suffix("].by"))
-            .filter(|index| is_index(index));
-        match missing_by {
-            Some(index) => {
-                Self::field_rule(path, "required", format!("Items[{index}] is missing by."))
-            }
+            .and_then(|rest| rest.split_once("]."))
+            .filter(|(index, part)| is_index(index) && matches!(*part, "by" | "cycle" | "phase"));
+        match missing_part {
+            Some((index, part)) => Self::field_rule(
+                path,
+                "required",
+                format!("Items[{index}] is missing {part}."),
+            ),
             None => Self::field_rule(path, "required", format!("The request has no {path}.")),
         }
     }
@@ -428,14 +472,17 @@ impl ContractError {
         Self::field_rule(path, "item-form", message)
     }
 
-    /// An integer field is spelled with a decimal point or an exponent.
+    /// An integer field is spelled with a decimal point or an exponent. The
+    /// example in the message is `48000`, except for the `count` of a
+    /// `coincidence` request (0.4), whose example is `3`.
     #[must_use]
     pub fn whole_number(path: &str) -> Self {
+        let example = if path == "count" { "3" } else { "48000" };
         Self::field_rule(
             path,
             "whole-number",
             format!(
-                "{} must be written as a whole number, such as 48000.",
+                "{} must be written as a whole number, such as {example}.",
                 display_name(path)
             ),
         )
@@ -544,8 +591,10 @@ impl ContractError {
     /// The value at `path` is not one of the allowed words or numbers (BR1.3):
     /// `tempo.note`, `meter.denominator`, `frameRounding`, from 0.2 `operation`
     /// (judged against the 0.2 set; see
-    /// [`ContractError::operation_allowed_value_in`] for another version's) and
-    /// from 0.3 the unit of a duration (`items[0].by.unit`).
+    /// [`ContractError::operation_allowed_value_in`] for another version's),
+    /// from 0.3 the unit of a duration (`items[0].by.unit`), and from 0.4
+    /// `assign` and the unit of a cycle length (`cycleLength.unit`,
+    /// `cycleLengths[0].unit`).
     #[must_use]
     pub fn allowed_value(path: &str) -> Self {
         let allowed = match path {
@@ -553,7 +602,8 @@ impl ContractError {
             "meter.denominator" => "one of 1, 2, 4, 8, 16 or 32",
             "frameRounding" => "nearest",
             "operation" => "one of grid, resolve or reexpress",
-            _ if path.ends_with(".by.unit") => "one of frames, seconds, whole-notes, bars or spans",
+            "assign" => "one of time or nearest-frame",
+            _ if path.ends_with(".unit") => "one of frames, seconds, whole-notes, bars or spans",
             _ => "one of the allowed values",
         };
         Self::field_rule(
@@ -685,7 +735,9 @@ impl ContractError {
         )
     }
 
-    /// A located time (`times[0]`) is in a bar above 1,010,000 (0.3).
+    /// A located time (`times[0]`) is in a bar above 1,010,000 (0.3), or from
+    /// 0.4 an instant of a `phase` request (`points[0]`, `anchor`) is: "{label}
+    /// is in a bar above 1010000.".
     #[must_use]
     pub fn located_bar_limit(path: &str) -> Self {
         Self::limit_exceeded(
@@ -820,6 +872,191 @@ impl ContractError {
             )
         }
         .into()
+    }
+
+    /// A window would hold more than 200,000 positions (contract 0.4): the
+    /// refusal of a `window` request, with a suggestion that names a shorter
+    /// window, fewer divisions and the `count` operation, which has no such
+    /// limit. A `grid` request keeps [`ContractError::positions_limit`].
+    #[must_use]
+    pub fn window_positions_limit() -> Self {
+        ErrorBody {
+            suggestion: Some(
+                "Use a shorter window, fewer divisions or a coarser division, or ask for the count."
+                    .to_owned(),
+            ),
+            ..Self::limit_exceeded_body(
+                None,
+                "positions",
+                &limits::POSITIONS.to_string(),
+                &format!(
+                    "This window would produce more than {} positions.",
+                    limits::POSITIONS
+                ),
+            )
+        }
+        .into()
+    }
+
+    /// The end of a window is before its first frame (0.4): `allowed-range` at
+    /// `window.endFrameExclusive`.
+    #[must_use]
+    pub fn window_end_before_first() -> Self {
+        Self::field_rule(
+            "window.endFrameExclusive",
+            "allowed-range",
+            "Window end frame must be at or after the first frame.",
+        )
+    }
+
+    /// The end of a window is past the endpoint of the timeline (0.4): above
+    /// the first whole frame at or after the end of bar 1,010,000 (`time`), or
+    /// at or after that end plus half a frame (`nearest-frame`). `limit-exceeded`
+    /// with the limit `bar-number`, at `window.endFrameExclusive`.
+    #[must_use]
+    pub fn window_endpoint_limit() -> Self {
+        Self::limit_exceeded(
+            Some("window.endFrameExclusive"),
+            "bar-number",
+            &limits::BAR_NUMBER.to_string(),
+            &format!(
+                "Window end frame is past the end of bar {}.",
+                limits::BAR_NUMBER
+            ),
+        )
+    }
+
+    /// `cycleLengths` is empty (0.4): a `coincidence` of no cycle is refused.
+    #[must_use]
+    pub fn cycle_lengths_empty() -> Self {
+        Self::field_rule(
+            "cycleLengths",
+            "allowed-range",
+            "Cycle lengths must list at least one length.",
+        )
+    }
+
+    /// The request lists more than 16 cycle lengths, counted as supplied (0.4).
+    #[must_use]
+    pub fn cycles_per_request() -> Self {
+        Self::limit_exceeded(
+            Some("cycleLengths"),
+            "cycles-per-request",
+            &limits::CYCLES_PER_REQUEST.to_string(),
+            &format!(
+                "The request lists more than {} cycle lengths.",
+                limits::CYCLES_PER_REQUEST
+            ),
+        )
+    }
+
+    /// The `count` of a `coincidence` request is below 0 (0.4).
+    #[must_use]
+    pub fn coincidence_count_range() -> Self {
+        Self::field_rule(
+            "count",
+            "allowed-range",
+            format!("Count must be from 0 to {}.", limits::COINCIDENCE_COUNT),
+        )
+    }
+
+    /// The `count` of a `coincidence` request is above 1,000 (0.4).
+    #[must_use]
+    pub fn coincidence_count_limit() -> Self {
+        Self::above_limit(
+            "count",
+            "coincidence-count",
+            limits::COINCIDENCE_COUNT as u64,
+        )
+    }
+
+    /// A coincidence point lies in a bar above 1,010,000 (0.4): reported at
+    /// `count`, with nothing returned for any point.
+    #[must_use]
+    pub fn coincidence_point_bar_limit() -> Self {
+        Self::limit_exceeded(
+            Some("count"),
+            "bar-number",
+            &limits::BAR_NUMBER.to_string(),
+            &format!(
+                "Count reaches a point in a bar above {}.",
+                limits::BAR_NUMBER
+            ),
+        )
+    }
+
+    /// A `coincidence` request mixes `spans` with another unit in a beat
+    /// grouping whose spans are not all equal (0.4). **The engine raises it**:
+    /// telling equal spans from unequal ones needs the meter, which the decoder
+    /// and this crate do not interpret. It is a 0.4 scope choice, not a
+    /// mathematical impossibility. `path` is `cycleLengths[i].unit`, the first
+    /// entry whose kind differs from the first entry's.
+    #[must_use]
+    pub fn unit_mix(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "unit-mix",
+            format!(
+                "{} cannot mix spans with another unit when the beat spans are not all equal.",
+                display_name(path)
+            ),
+        )
+    }
+
+    /// An amount that must be above zero is not (0.4), at `path`
+    /// (`cycleLength.amount`, `cycleLengths[0].amount`): the rule of the tempo
+    /// ([`ContractError::greater_than_zero`]) on a cycle length.
+    #[must_use]
+    pub fn greater_than_zero_at(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "greater-than-zero",
+            format!("{} must be greater than zero.", display_name(path)),
+        )
+    }
+
+    /// An instant (`anchor`, or an entry of `points` in `phase`) has no form or
+    /// more than one, or a `remainder` without a `frame` (0.4). It has its own
+    /// wording, because a `reexpress` point at `points[0]` has another
+    /// ([`ContractError::item_form`]).
+    #[must_use]
+    pub fn instant_item_form(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "item-form",
+            format!(
+                "{} must use one form: a coordinate, a frame with an optional remainder, or seconds.",
+                display_name(path)
+            ),
+        )
+    }
+
+    /// The position of an `unphase` item lies before the start of bar 1, beat 1
+    /// (0.4): never clamped. `path` is `items[0].cycle`, the cycle index that
+    /// moved it. An `offset` target has [`ContractError::before_origin`].
+    #[must_use]
+    pub fn cycle_before_origin(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "before-origin",
+            format!("{} lands before the start of bar 1.", display_name(path)),
+        )
+    }
+
+    /// The position of an `unphase` item lies in a bar above 1,010,000 (0.4);
+    /// `path` is `items[0].cycle`.
+    #[must_use]
+    pub fn cycle_bar_limit(path: &str) -> Self {
+        Self::limit_exceeded(
+            Some(path),
+            "bar-number",
+            &limits::BAR_NUMBER.to_string(),
+            &format!(
+                "{} lands in a bar above {}.",
+                display_name(path),
+                limits::BAR_NUMBER
+            ),
+        )
     }
 
     /// The engine failed (BR5.2).

@@ -1,0 +1,8 @@
+{
+  "name": "window-beyond-the-endpoint-fractional-end",
+  "description": "TF, assign time, one frame beyond the endpoint (the fractional end rounded up); the same window under nearest-frame is valid.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"window\",\"tempo\":{\"value\":\"130\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"89501538459\",\"endFrameExclusive\":\"89501538463\"},\"divisions\":[22153],\"assign\":\"time\"}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded", "field": "window.endFrameExclusive",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Window end frame is past the end of bar 1010000." }
+}

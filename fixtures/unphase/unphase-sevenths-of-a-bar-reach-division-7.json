@@ -1,0 +1,23 @@
+{
+  "name": "unphase-sevenths-of-a-bar-reach-division-7",
+  "description": "TB, division 7, frameRounding nearest, a cycle of 1/7 bar: every cycle start is a tick of division 7.",
+  "request": {"version":"0.4","operation":"unphase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"1","denominator":"7"},"unit":"bars"},"items":[{"cycle":"0","phase":{"numerator":"0","denominator":"1"}},{"cycle":"1","phase":{"numerator":"0","denominator":"1"}},{"cycle":"2","phase":{"numerator":"0","denominator":"1"}},{"cycle":"3","phase":{"numerator":"0","denominator":"1"}},{"cycle":"4","phase":{"numerator":"0","denominator":"1"}},{"cycle":"5","phase":{"numerator":"0","denominator":"1"}},{"cycle":"6","phase":{"numerator":"0","denominator":"1"}},{"cycle":"7","phase":{"numerator":"0","denominator":"1"}}],"divisions":[7],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"23625","denominator":"2"},
+    "loopCycles": "2",
+    "loopFrames": "23625",
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"nearestFrame":"0","divisions":[7]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"4","denominator":"7"}},"time":{"frame":"11812","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"56"},"frames":["11812","11813"],"nearestFrame":"11813","divisions":[7]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"23625","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"15","denominator":"28"},"frames":["23625"],"nearestFrame":"23625","divisions":[7]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"5","denominator":"7"}},"time":{"frame":"35437","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"45","denominator":"56"},"frames":["35437","35438"],"nearestFrame":"35438","divisions":[7]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"2","denominator":"7"}},"time":{"frame":"47250","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"15","denominator":"14"},"frames":["47250"],"nearestFrame":"47250","divisions":[7]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"6","denominator":"7"}},"time":{"frame":"59062","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"75","denominator":"56"},"frames":["59062","59063"],"nearestFrame":"59063","divisions":[7]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"3","denominator":"7"}},"time":{"frame":"70875","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"45","denominator":"28"},"frames":["70875"],"nearestFrame":"70875","divisions":[7]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"nearestFrame":"82688","divisions":[7]}
+    ],
+    "unavailableSpans": []
+  }
+}

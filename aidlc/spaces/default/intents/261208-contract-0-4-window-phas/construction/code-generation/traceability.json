@@ -1,0 +1,72 @@
+{
+  "intent": "261208-contract-0-4-window-phas",
+  "stage": "code-generation",
+  "version": 1,
+  "upstream_ids": ["D-1", "D-2", "D-3", "D-4", "D-5", "D-6", "D-7", "D-8", "D-9", "D-10", "M-1", "M-2"],
+  "coverage": [
+    { "id": "D-1", "status": "OK", "target": "crates/timetravel-engine/src/window.rs" },
+    { "id": "D-2", "status": "OK", "target": "crates/timetravel-engine/src/count.rs" },
+    { "id": "D-3", "status": "OK", "target": "crates/timetravel-engine/src/cycle.rs" },
+    { "id": "D-4", "status": "OK", "target": "crates/timetravel-engine/src/coincidence.rs" },
+    { "id": "D-5", "status": "OK", "target": "crates/timetravel-engine/tests/compat_0_4.rs" },
+    { "id": "D-6", "status": "OK", "target": "docs/proposals/contract-0.4.md" },
+    { "id": "D-7", "status": "OK", "target": "crates/timetravel-contract/src/limits.rs" },
+    { "id": "D-8", "status": "OK", "target": "crates/timetravel-engine/src/window.rs" },
+    { "id": "D-9", "status": "OK", "target": "crates/timetravel-contract/src/request.rs" },
+    { "id": "D-10", "status": "OK", "target": "docs/api.md" },
+    { "id": "M-1", "status": "OK", "target": "crates/timetravel-measure/src/schedule_measure.rs" },
+    { "id": "M-2", "status": "OK", "target": "measure/batch-wasm-0-4.mjs" }
+  ],
+  "scope": "contract-0-4-ops",
+  "units": [],
+  "branch": "contract-0-4-window-phase",
+  "base": "dc25b11",
+  "tested_commit": "044847db3b64f2dbb64373e35e8be2d22cd55b07",
+  "derivation_scripts_commit": {
+    "sha": "1720fc2bf37e56c23d19f0b0c97d49218313616b",
+    "time": "2026-12-08T02:08:08+01:00",
+    "note": "copied from git log; committed before any engine code (first engine-side commit e615169 at 2026-12-08T02:32:02+01:00)"
+  },
+  "decisions": {
+    "D-1": {"steps": [3, 4, 5, 6], "files": ["crates/timetravel-engine/src/window.rs", "crates/timetravel-contract/src/request.rs"], "tests": ["crates/timetravel-engine/tests/window.rs", "crates/timetravel-engine/tests/reference_model.rs", "crates/timetravel-cli/tests/matrix.rs (WI5b)"]},
+    "D-2": {"steps": [5, 6, 7], "files": ["crates/timetravel-engine/src/count.rs"], "tests": ["crates/timetravel-engine/tests/count.rs", "crates/timetravel-engine/tests/reference_model.rs"]},
+    "D-3": {"steps": [5, 6, 7], "files": ["crates/timetravel-engine/src/cycle.rs"], "tests": ["crates/timetravel-engine/tests/cycle.rs", "crates/timetravel-engine/tests/reference_model.rs"]},
+    "D-4": {"steps": [3, 4, 5, 6, 7], "files": ["crates/timetravel-engine/src/coincidence.rs"], "tests": ["crates/timetravel-engine/tests/coincidence.rs"]},
+    "D-5": {"steps": [1, 3, 4, 9], "files": ["fixtures/compat/outcomes-0-3.tsv", "fixtures/compat/generated-0-3.jsonl", "fixtures/raw/version-99-0.json", "fixtures/raw/unsupported-version-0-9.json"], "tests": ["crates/timetravel-engine/tests/compat_0_4.rs", "crates/timetravel-cli/tests/agreement.rs"]},
+    "D-6": {"steps": [], "note": "shared anchor only; nothing beyond D-4 built"},
+    "D-7": {"steps": [3, 4], "files": ["crates/timetravel-contract/src/limits.rs", "crates/timetravel-contract/src/error.rs"], "tests": ["crates/timetravel-contract/tests/error_matrix.rs", "crates/timetravel-contract/tests/vocabulary.rs"]},
+    "D-8": {"steps": [5, 6], "tests": ["crates/timetravel-engine/tests/window.rs"]},
+    "D-9": {"steps": [3, 4, 5, 6], "tests": ["crates/timetravel-contract/tests/window.rs", "crates/timetravel-engine/tests/cycle.rs"]},
+    "D-10": {"steps": [5, 6, 7, 8, 11], "files": ["docs/api.md"], "tests": ["crates/timetravel-engine/tests/window.rs", "crates/timetravel-engine/tests/cycle.rs"]},
+    "M-1": {"steps": [12], "files": ["crates/timetravel-measure/src/schedule_measure.rs"], "report": "aidlc/spaces/default/intents/261208-contract-0-4-window-phas/construction/code-generation/measurements/native-scheduling-0-4.md", "kind": "measurement, not a gate"},
+    "M-2": {"steps": [12], "files": ["measure/batch-wasm-0-4.mjs"], "report": "aidlc/spaces/default/intents/261208-contract-0-4-window-phas/construction/code-generation/measurements/node-wasm-bulk-0-4.md", "failed_first_run": "aidlc/spaces/default/intents/261208-contract-0-4-window-phas/construction/code-generation/measurements/node-wasm-bulk-0-4-run1-stopped-by-sleep.md", "kind": "measurement, not a gate"}
+  },
+  "commits": [
+    {"sha": "ea1b71a", "step": 1},
+    {"sha": "1720fc2", "steps": [2]},
+    {"sha": "692e3ca", "steps": [2]},
+    {"sha": "e615169", "steps": [3, 4]},
+    {"sha": "cb26fd7", "steps": [5, 6]},
+    {"sha": "1caa7e0", "steps": [8]},
+    {"sha": "5d0f563", "steps": [7]},
+    {"sha": "6e2aa2a", "steps": [9, 10]},
+    {"sha": "86ad3ec", "steps": [12]},
+    {"sha": "aeaf67a", "steps": [11]},
+    {"sha": "044847d", "steps": [12, 13]}
+  ],
+  "local_checks": {
+    "commit": "044847db3b64f2dbb64373e35e8be2d22cd55b07",
+    "check_sh": {"result": "PASSED", "total": "19m 29s", "aim": "about 5m 00s (missed, measured, not a gate)", "log": "aidlc/spaces/default/intents/261208-contract-0-4-window-phas/construction/code-generation/local-checks/check-sh.log"},
+    "check_recorded_sh": {"result": "PASSED", "total": "5m 35s", "browser_checks": "ran", "log": "aidlc/spaces/default/intents/261208-contract-0-4-window-phas/construction/code-generation/local-checks/check-recorded.log"},
+    "coverage_lines": "97.75%",
+    "coverage_floor": "80% (unchanged)",
+    "matrix_test_count": 17,
+    "test_data_bytes": 1712938
+  },
+  "unverified": [
+    "full Chrome viewer suite and browser latency for 0.4",
+    "Safari, Firefox after B2, screen readers and VoiceOver, non-headless windows, a real trap outside headless Chrome and Node, the 164-frame manual walkthrough",
+    "clean-delivery smoke (scripts/verify-clean-checkout.sh) on the exact squash commit: pending",
+    "real-time audio behaviour: no claim"
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "name": "unphase-span-cycle-uneven-meter",
+  "description": "TC, a cycle of 2 spans: the cycles are 48,000, 60,000 and 60,000 frames long, then the pattern repeats, so there is no cycle summary.",
+  "request": {"version":"0.4","operation":"unphase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"2","denominator":"1"},"unit":"spans"},"items":[{"cycle":"0","phase":{"numerator":"1","denominator":"2"}},{"cycle":"1","phase":{"numerator":"0","denominator":"1"}},{"cycle":"1","phase":{"numerator":"1","denominator":"2"}},{"cycle":"2","phase":{"numerator":"0","denominator":"1"}},{"cycle":"3","phase":{"numerator":"0","denominator":"1"}},{"cycle":"4","phase":{"numerator":"0","denominator":"1"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.4",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"},"frames":["48000"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"84000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"4"},"frames":["84000"],"divisions":[]},
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"108000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"4"},"frames":["108000"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"168000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"2"},"frames":["168000"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"216000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"2"},"frames":["216000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

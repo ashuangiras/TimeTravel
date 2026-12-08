@@ -1,0 +1,13 @@
+{
+  "name": "coincidence-period-beyond-the-timeline-count-0",
+  "description": "TA, one cycle of 2,000,000 bars (longer than the timeline), count 0: the period alone, though the next occurrence lies outside the timeline.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"2000000","denominator":"1"},"unit":"bars"}],"count":0},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodFrames": {"numerator":"192000000000","denominator":"1"},
+    "periodSeconds": {"numerator":"4000000","denominator":"1"},
+    "points": [],
+    "unavailableSpans": []
+  }
+}

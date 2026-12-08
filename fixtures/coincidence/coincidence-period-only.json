@@ -1,0 +1,13 @@
+{
+  "name": "coincidence-period-only",
+  "description": "TA, cycles of 1/3 and 1/4 bar, count 0: the period alone, no points.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"1","denominator":"3"},"unit":"bars"},{"amount":{"numerator":"1","denominator":"4"},"unit":"bars"}],"count":0},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodFrames": {"numerator":"96000","denominator":"1"},
+    "periodSeconds": {"numerator":"2","denominator":"1"},
+    "points": [],
+    "unavailableSpans": []
+  }
+}

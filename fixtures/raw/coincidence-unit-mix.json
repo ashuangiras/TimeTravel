@@ -1,0 +1,7 @@
+{
+  "name": "coincidence-unit-mix",
+  "description": "TC (spans of different lengths): spans mixed with seconds is a 0.4 scope choice, refused at the first entry whose kind differs from the first.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"coincidence\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[2,2,3],\"sampleRate\":48000,\"cycleLengths\":[{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"spans\"},{\"amount\":{\"numerator\":\"1\",\"denominator\":\"2\"},\"unit\":\"seconds\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "cycleLengths[1].unit", "rule": "unit-mix",
+                "message": "Cycle lengths[1] unit cannot mix spans with another unit when the beat spans are not all equal." }
+}

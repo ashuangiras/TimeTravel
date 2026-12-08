@@ -1,0 +1,7 @@
+{
+  "name": "count-with-frame-rounding",
+  "description": "A count request carrying frameRounding, which count does not define.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"count\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"4800\"},\"divisions\":[5,6],\"frameRounding\":\"nearest\"}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "frameRounding", "rule": "unknown-field",
+                "message": "The request has a field the count operation does not define: frameRounding." }
+}

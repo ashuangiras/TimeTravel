@@ -1,0 +1,12 @@
+{
+  "name": "phase-span-cycle-uneven-meter",
+  "description": "TC, a cycle of 1 span in an uneven meter: no cycle summary (not a supported case); span progress.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"spans"},"points":[{"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"2"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "points": [
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"cycle":"2","phase":{"numerator":"1","denominator":"2"}}
+    ]
+  }
+}

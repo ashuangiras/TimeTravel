@@ -1,0 +1,14 @@
+{
+  "name": "window-at-the-origin-nearest-frame",
+  "description": "TA, divisions [1], assign nearest-frame, frames [0, 24000): the origin tick is in the first bin.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"24000"},"divisions":[1],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"24000","frameCount":"24000"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"nearestFrame":"0","divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

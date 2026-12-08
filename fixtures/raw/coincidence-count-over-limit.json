@@ -1,0 +1,8 @@
+{
+  "name": "coincidence-count-over-limit",
+  "description": "A count of 1,001, one beyond the limit.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"coincidence\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLengths\":[{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"}],\"count\":1001}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded", "field": "count",
+                "limit": { "name": "coincidence-count", "value": "1000" },
+                "message": "Count is above the limit of 1000." }
+}

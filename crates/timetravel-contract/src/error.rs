@@ -30,7 +30,9 @@ pub enum ErrorCode {
     /// `positive-whole-number`, `tempo-text`, `greater-than-zero`,
     /// `allowed-value`, `allowed-range` or `grouping-sum`, from contract
     /// 0.2 also `decimal-text` and `item-form`, and from 0.3 also
-    /// `before-origin` (an `offset` target before the start of bar 1).
+    /// `before-origin` (an `offset` target before the start of bar 1), and
+    /// from 0.4 also `unit-mix` (a `coincidence` request that mixes `spans`
+    /// with another unit in an unequal grouping; the engine raises it).
     InvalidField,
     /// The version is well formed but not supported.
     ///

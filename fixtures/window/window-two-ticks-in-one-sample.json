@@ -1,0 +1,15 @@
+{
+  "name": "window-two-ticks-in-one-sample",
+  "description": "TA, divisions [24000, 23999], frames [1, 2): two distinct exact ticks that round to one sample are two positions.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"1","endFrameExclusive":"2"},"divisions":[24000,23999]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"1","endFrameExclusive":"2","frameCount":"1"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"24000"}},"time":{"frame":"1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"48000"},"frames":["1"],"divisions":[24000]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"23999"}},"time":{"frame":"1","remainder":{"numerator":"1","denominator":"23999"}},"elapsedSeconds":{"numerator":"1","denominator":"47998"},"frames":["1","2"],"divisions":[23999]}
+    ],
+    "unavailableSpans": []
+  }
+}

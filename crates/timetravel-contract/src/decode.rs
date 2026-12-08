@@ -29,6 +29,21 @@
 //! as canonical signed text), and their counts, ranges, units and bounds are
 //! step 6 value checks.
 //!
+//! **Contract 0.4.** `phase`, `unphase`, `coincidence`, `window` and `count`
+//! exist from `0.4` only (a `0.3` request that names one keeps the `0.3`
+//! `allowed-value` error, a `0.2` request the `0.2` one, and a `0.1` request an
+//! unknown field `operation`). Step 4 checks the fields the operation defines,
+//! then the nested objects in order (`window`; `cycleLength` and its `amount`;
+//! the entries of `cycleLengths`; `anchor` and its form; the entries of
+//! `points` or `items`). Step 5 reads, in the field table's order, an instant
+//! (exactly one of a coordinate, a frame with an optional remainder, and
+//! seconds, judged before its parts: `item-form`), a cycle length, a window,
+//! and the `cycle` and `phase` of an `unphase` item. The ranges and counts
+//! (the window's order and endpoint and size, a cycle length above zero, a
+//! phase below 1, the units, `assign`, the counts of `cycleLengths`, `points`
+//! and `items`, the range of `count`), the bar and origin of a position,
+//! `unit-mix` and every bound are step 6 and 7 checks for the engine.
+//!
 //! **Nesting depth.** Depth is the number of JSON objects and arrays open at
 //! the same time. The root value (the request's top-level object) is depth 1,
 //! each object or array inside another adds 1, and scalars add no level. At
@@ -54,9 +69,11 @@ use crate::limits;
 use crate::messages::{Expected, ValueKind};
 use crate::number::WholeNumber;
 use crate::request::{
-    AnyRequest, CoordinateInput, DurationInput, ExactText, FractionInput, GridRequest,
-    LocateRequest, Meter, OffsetItem, OffsetRequest, Operation, ReexpressPoint, ReexpressRequest,
-    ResolveRequest, SignedExactText, SignedFractionInput, Tempo, TimeInput,
+    AnyRequest, CoincidenceRequest, CoordinateInput, CountRequest, CycleLengthInput, DurationInput,
+    ExactText, FractionInput, GridRequest, InstantInput, LocateRequest, Meter, OffsetItem,
+    OffsetRequest, Operation, PhaseRequest, ReexpressPoint, ReexpressRequest, ResolveRequest,
+    SignedExactText, SignedFractionInput, Tempo, TimeInput, UnphaseItem, UnphaseRequest,
+    WindowRequest, WindowSpec,
 };
 use crate::scan;
 use crate::version::ContractVersion;
@@ -130,6 +147,66 @@ const OFFSET_FIELDS: [&str; 9] = [
     "divisions",
     "frameRounding",
 ];
+const WINDOW_FIELDS: [&str; 10] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "window",
+    "divisions",
+    "assign",
+    "frameRounding",
+];
+const COUNT_FIELDS: [&str; 9] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "window",
+    "divisions",
+    "assign",
+];
+const PHASE_FIELDS: [&str; 9] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "cycleLength",
+    "anchor",
+    "points",
+];
+const UNPHASE_FIELDS: [&str; 11] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "cycleLength",
+    "anchor",
+    "items",
+    "divisions",
+    "frameRounding",
+];
+const COINCIDENCE_FIELDS: [&str; 11] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "cycleLengths",
+    "anchor",
+    "count",
+    "divisions",
+    "frameRounding",
+];
 const TEMPO_FIELDS: [&str; 3] = ["value", "note", "dotted"];
 const METER_FIELDS: [&str; 2] = ["numerator", "denominator"];
 const COORDINATE_FIELDS: [&str; 3] = ["bar", "span", "fraction"];
@@ -138,6 +215,9 @@ const REEXPRESS_POINT_FIELDS: [&str; 3] = ["coordinate", "frame", "remainder"];
 const TIME_FIELDS: [&str; 3] = ["frame", "remainder", "seconds"];
 const OFFSET_ITEM_FIELDS: [&str; 2] = ["from", "by"];
 const DURATION_FIELDS: [&str; 2] = ["amount", "unit"];
+const WINDOW_SPEC_FIELDS: [&str; 2] = ["firstFrame", "endFrameExclusive"];
+const INSTANT_FIELDS: [&str; 4] = ["coordinate", "frame", "remainder", "seconds"];
+const UNPHASE_ITEM_FIELDS: [&str; 2] = ["cycle", "phase"];
 
 type Members = [(String, Node)];
 
@@ -415,7 +495,14 @@ fn reject_unknown_in_points(root: &Members, operation: Operation) -> Result<(), 
     for (index, point) in points.iter().enumerate() {
         let path = format!("points[{index}].");
         match operation {
-            Operation::Grid | Operation::Locate | Operation::Offset => {}
+            Operation::Grid
+            | Operation::Locate
+            | Operation::Offset
+            | Operation::Phase
+            | Operation::Unphase
+            | Operation::Coincidence
+            | Operation::Window
+            | Operation::Count => {}
             Operation::Resolve => reject_unknown_in_coordinate(point, &path, operation)?,
             Operation::Reexpress => {
                 let Node::Object(fields) = point else {
@@ -504,12 +591,122 @@ fn reject_unknown_in_items(root: &Members, operation: Operation) -> Result<(), C
     Ok(())
 }
 
+/// Step 4 for the nested parts of a 0.4 request: the `window` object (contract
+/// 0.4).
+fn reject_unknown_in_window(root: &Members, operation: Operation) -> Result<(), ContractError> {
+    if let Some(Node::Object(window)) = member(root, "window") {
+        reject_unknown(window, &WINDOW_SPEC_FIELDS, "window.", operation)?;
+    }
+    Ok(())
+}
+
+/// A cycle length object (`cycleLength`, or an entry of `cycleLengths`) and its
+/// `amount`; `prefix` is its path with a dot.
+fn reject_unknown_in_cycle_length(
+    node: &Node,
+    prefix: &str,
+    operation: Operation,
+) -> Result<(), ContractError> {
+    if let Node::Object(fields) = node {
+        // A cycle length has the two fields of a duration: `amount` and `unit`.
+        reject_unknown(fields, &DURATION_FIELDS, prefix, operation)?;
+        reject_unknown_in_named_fraction(fields, "amount", prefix, operation)?;
+    }
+    Ok(())
+}
+
+/// An instant object (the `anchor`, or an entry of `points` in `phase`): its
+/// own fields, then its `coordinate` with the coordinate's `fraction`, then its
+/// `remainder` and its `seconds`; `prefix` is its path with a dot.
+fn reject_unknown_in_instant(
+    node: &Node,
+    prefix: &str,
+    operation: Operation,
+) -> Result<(), ContractError> {
+    if let Node::Object(fields) = node {
+        reject_unknown(fields, &INSTANT_FIELDS, prefix, operation)?;
+        if let Some(coordinate) = member(fields, "coordinate") {
+            reject_unknown_in_coordinate(coordinate, &format!("{prefix}coordinate."), operation)?;
+        }
+        reject_unknown_in_named_fraction(fields, "remainder", prefix, operation)?;
+        reject_unknown_in_named_fraction(fields, "seconds", prefix, operation)?;
+    }
+    Ok(())
+}
+
+/// The `anchor` of `phase`, `unphase` and `coincidence`.
+fn reject_unknown_in_anchor(root: &Members, operation: Operation) -> Result<(), ContractError> {
+    match member(root, "anchor") {
+        Some(anchor) => reject_unknown_in_instant(anchor, "anchor.", operation),
+        None => Ok(()),
+    }
+}
+
+/// The `cycleLength` of `phase` and `unphase`.
+fn reject_unknown_in_the_cycle_length(
+    root: &Members,
+    operation: Operation,
+) -> Result<(), ContractError> {
+    match member(root, "cycleLength") {
+        Some(cycle) => reject_unknown_in_cycle_length(cycle, "cycleLength.", operation),
+        None => Ok(()),
+    }
+}
+
+/// Each entry of `points` in a `phase` request, in order: an instant.
+fn reject_unknown_in_instants(root: &Members, operation: Operation) -> Result<(), ContractError> {
+    let Some(Node::List(points)) = member(root, "points") else {
+        return Ok(());
+    };
+    for (index, point) in points.iter().enumerate() {
+        reject_unknown_in_instant(point, &format!("points[{index}]."), operation)?;
+    }
+    Ok(())
+}
+
+/// Each entry of `items` in an `unphase` request that is an object, in order,
+/// followed by its `phase` fraction.
+fn reject_unknown_in_unphase_items(
+    root: &Members,
+    operation: Operation,
+) -> Result<(), ContractError> {
+    let Some(Node::List(items)) = member(root, "items") else {
+        return Ok(());
+    };
+    for (index, item) in items.iter().enumerate() {
+        let Node::Object(fields) = item else {
+            continue;
+        };
+        let path = format!("items[{index}].");
+        reject_unknown(fields, &UNPHASE_ITEM_FIELDS, &path, operation)?;
+        reject_unknown_in_named_fraction(fields, "phase", &path, operation)?;
+    }
+    Ok(())
+}
+
+/// Each entry of `cycleLengths` in a `coincidence` request, in order.
+fn reject_unknown_in_cycle_lengths(
+    root: &Members,
+    operation: Operation,
+) -> Result<(), ContractError> {
+    let Some(Node::List(cycles)) = member(root, "cycleLengths") else {
+        return Ok(());
+    };
+    for (index, cycle) in cycles.iter().enumerate() {
+        reject_unknown_in_cycle_length(cycle, &format!("cycleLengths[{index}]."), operation)?;
+    }
+    Ok(())
+}
+
 /// Step 4: a field the version does not define, at any depth. The root is
 /// checked first, in document order, then `tempo` and `meter`; from `0.2` then
 /// each entry of `points`, in order, with its nested objects; from `0.3` the
-/// entries of `times` (`locate`) or `items` (`offset`) in the same way. In a
-/// `0.1` request the defined fields are the `0.1` ones, so `operation` is
-/// unknown.
+/// entries of `times` (`locate`) or `items` (`offset`) in the same way; from
+/// `0.4` the nested objects of the new operations, in the order of their field
+/// table (`window`; `cycleLength` and its `amount`; the entries of
+/// `cycleLengths`; `anchor` and its form; the entries of `points` or `items`
+/// and their parts). In a `0.1` request the defined fields are the `0.1` ones,
+/// so `operation` is unknown.
 fn check_unknown_fields(
     root: &Members,
     version: &ContractVersion,
@@ -522,6 +719,11 @@ fn check_unknown_fields(
         (false, Operation::Reexpress) => &REEXPRESS_FIELDS,
         (false, Operation::Locate) => &LOCATE_FIELDS,
         (false, Operation::Offset) => &OFFSET_FIELDS,
+        (false, Operation::Phase) => &PHASE_FIELDS,
+        (false, Operation::Unphase) => &UNPHASE_FIELDS,
+        (false, Operation::Coincidence) => &COINCIDENCE_FIELDS,
+        (false, Operation::Window) => &WINDOW_FIELDS,
+        (false, Operation::Count) => &COUNT_FIELDS,
     };
     reject_unknown(root, allowed, "", operation)?;
     if let Some(Node::Object(tempo)) = member(root, "tempo") {
@@ -535,6 +737,21 @@ fn check_unknown_fields(
         Operation::Resolve | Operation::Reexpress => reject_unknown_in_points(root, operation),
         Operation::Locate => reject_unknown_in_times(root, operation),
         Operation::Offset => reject_unknown_in_items(root, operation),
+        Operation::Window | Operation::Count => reject_unknown_in_window(root, operation),
+        Operation::Phase => {
+            reject_unknown_in_the_cycle_length(root, operation)?;
+            reject_unknown_in_anchor(root, operation)?;
+            reject_unknown_in_instants(root, operation)
+        }
+        Operation::Unphase => {
+            reject_unknown_in_the_cycle_length(root, operation)?;
+            reject_unknown_in_anchor(root, operation)?;
+            reject_unknown_in_unphase_items(root, operation)
+        }
+        Operation::Coincidence => {
+            reject_unknown_in_cycle_lengths(root, operation)?;
+            reject_unknown_in_anchor(root, operation)
+        }
     }
 }
 
@@ -898,6 +1115,221 @@ fn read_offset(version: ContractVersion, root: &Members) -> Result<OffsetRequest
     })
 }
 
+/// An instant (the `anchor`, or an entry of `points` in `phase`, from 0.4):
+/// exactly one of `{ coordinate }`, `{ frame, remainder? }` and `{ seconds }`,
+/// judged before the parts of the form (`item-form` at the instant). The parts
+/// are then read in order: the coordinate's `bar`, `span` and `fraction`; the
+/// `frame` and its `remainder`; the `seconds`.
+fn read_instant(node: &Node, path: &str) -> Result<InstantInput, ContractError> {
+    let fields = object(node, path)?;
+    match (
+        member(fields, "coordinate"),
+        member(fields, "frame"),
+        member(fields, "remainder"),
+        member(fields, "seconds"),
+    ) {
+        (Some(coordinate), None, None, None) => {
+            read_coordinate(coordinate, &format!("{path}.coordinate")).map(InstantInput::Coordinate)
+        }
+        (None, Some(frame), remainder, None) => {
+            let frame = exact_text(frame, &format!("{path}.frame"))?;
+            let remainder = match remainder {
+                Some(node) => Some(read_fraction(node, &format!("{path}.remainder"))?),
+                None => None,
+            };
+            Ok(InstantInput::Frame { frame, remainder })
+        }
+        (None, None, None, Some(seconds)) => {
+            read_fraction(seconds, &format!("{path}.seconds")).map(InstantInput::Seconds)
+        }
+        _ => Err(ContractError::instant_item_form(path)),
+    }
+}
+
+/// The optional `anchor` of `phase`, `unphase` and `coincidence`.
+fn read_anchor(root: &Members) -> Result<Option<InstantInput>, ContractError> {
+    match member(root, "anchor") {
+        Some(node) => read_instant(node, "anchor").map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A cycle length (`cycleLength`, or an entry of `cycleLengths`): the `amount`
+/// (an unsigned fraction: numerator, then denominator), then the `unit`, which
+/// is kept as written (whether it is one of the five is a value check).
+fn read_cycle_length(node: &Node, path: &str) -> Result<CycleLengthInput, ContractError> {
+    let fields = object(node, path)?;
+    let amount_path = format!("{path}.amount");
+    let unit_path = format!("{path}.unit");
+    let amount = read_fraction(required(fields, "amount", &amount_path)?, &amount_path)?;
+    let unit = text(required(fields, "unit", &unit_path)?, &unit_path)?;
+    Ok(CycleLengthInput { amount, unit })
+}
+
+/// The `window` of `window` and `count`: `firstFrame`, then
+/// `endFrameExclusive`, each canonical decimal text.
+fn read_window_spec(root: &Members) -> Result<WindowSpec, ContractError> {
+    let window = object(required(root, "window", "window")?, "window")?;
+    let first_path = "window.firstFrame";
+    let end_path = "window.endFrameExclusive";
+    let first_frame = exact_text(required(window, "firstFrame", first_path)?, first_path)?;
+    let end_frame_exclusive =
+        exact_text(required(window, "endFrameExclusive", end_path)?, end_path)?;
+    Ok(WindowSpec {
+        first_frame,
+        end_frame_exclusive,
+    })
+}
+
+/// The optional `assign` of `window` and `count`, kept as written (whether it
+/// is `time` or `nearest-frame` is a value check).
+fn read_assign(root: &Members) -> Result<Option<String>, ContractError> {
+    match member(root, "assign") {
+        Some(node) => Ok(Some(text(node, "assign")?)),
+        None => Ok(None),
+    }
+}
+
+/// Step 5 for `window`: the timeline, then `window`, the optional `divisions`,
+/// `assign` and `frameRounding`.
+fn read_window(version: ContractVersion, root: &Members) -> Result<WindowRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let window = read_window_spec(root)?;
+    let divisions = read_optional_divisions(root)?;
+    let assign = read_assign(root)?;
+    let frame_rounding = read_frame_rounding(root)?;
+    Ok(WindowRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        window,
+        divisions,
+        assign,
+        frame_rounding,
+    })
+}
+
+/// Step 5 for `count`: the timeline, then `window`, the optional `divisions`
+/// and `assign` (it has no `frameRounding`).
+fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let window = read_window_spec(root)?;
+    let divisions = read_optional_divisions(root)?;
+    let assign = read_assign(root)?;
+    Ok(CountRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        window,
+        divisions,
+        assign,
+    })
+}
+
+/// Step 5 for `phase`: the timeline, then `cycleLength`, the optional `anchor`,
+/// then `points` and each instant.
+fn read_phase(version: ContractVersion, root: &Members) -> Result<PhaseRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let cycle_length =
+        read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
+    let anchor = read_anchor(root)?;
+    let points = list(required(root, "points", "points")?, "points")?
+        .iter()
+        .enumerate()
+        .map(|(index, point)| read_instant(point, &format!("points[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(PhaseRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        cycle_length,
+        anchor,
+        points,
+    })
+}
+
+/// One `unphase` item: the `cycle` (signed canonical text), then the `phase`
+/// (an unsigned fraction: numerator, then denominator).
+fn read_unphase_item(node: &Node, path: &str) -> Result<UnphaseItem, ContractError> {
+    let fields = object(node, path)?;
+    let cycle_path = format!("{path}.cycle");
+    let phase_path = format!("{path}.phase");
+    let cycle = signed_exact_text(required(fields, "cycle", &cycle_path)?, &cycle_path)?;
+    let phase = read_fraction(required(fields, "phase", &phase_path)?, &phase_path)?;
+    Ok(UnphaseItem { cycle, phase })
+}
+
+/// Step 5 for `unphase`: the timeline, then `cycleLength`, the optional
+/// `anchor`, `items` and each entry, then the optional `divisions` and
+/// `frameRounding`.
+fn read_unphase(version: ContractVersion, root: &Members) -> Result<UnphaseRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let cycle_length =
+        read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
+    let anchor = read_anchor(root)?;
+    let items = list(required(root, "items", "items")?, "items")?
+        .iter()
+        .enumerate()
+        .map(|(index, item)| read_unphase_item(item, &format!("items[{index}]")))
+        .collect::<Result<Vec<_>, _>>()?;
+    let divisions = read_optional_divisions(root)?;
+    let frame_rounding = read_frame_rounding(root)?;
+    Ok(UnphaseRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        cycle_length,
+        anchor,
+        items,
+        divisions,
+        frame_rounding,
+    })
+}
+
+/// Step 5 for `coincidence`: the timeline, then `cycleLengths` and each entry,
+/// the optional `anchor`, `count`, `divisions` and `frameRounding`.
+fn read_coincidence(
+    version: ContractVersion,
+    root: &Members,
+) -> Result<CoincidenceRequest, ContractError> {
+    let timeline = read_timeline(root)?;
+    let cycle_lengths = list(
+        required(root, "cycleLengths", "cycleLengths")?,
+        "cycleLengths",
+    )?
+    .iter()
+    .enumerate()
+    .map(|(index, cycle)| read_cycle_length(cycle, &format!("cycleLengths[{index}]")))
+    .collect::<Result<Vec<_>, _>>()?;
+    let anchor = read_anchor(root)?;
+    let count = match member(root, "count") {
+        Some(node) => Some(whole_number(node, "count")?),
+        None => None,
+    };
+    let divisions = read_optional_divisions(root)?;
+    let frame_rounding = read_frame_rounding(root)?;
+    Ok(CoincidenceRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        cycle_lengths,
+        anchor,
+        count,
+        divisions,
+        frame_rounding,
+    })
+}
+
 /// Steps 1 to 3: the size, the document and the version. It returns the
 /// identified version and the root object's members.
 fn open(input: &[u8]) -> Result<(ContractVersion, Vec<(String, Node)>), ContractError> {
@@ -944,6 +1376,11 @@ fn decode(input: &[u8], grid_only: bool) -> Result<AnyRequest, ContractError> {
         Operation::Reexpress => read_reexpress(version, &root).map(AnyRequest::Reexpress),
         Operation::Locate => read_locate(version, &root).map(AnyRequest::Locate),
         Operation::Offset => read_offset(version, &root).map(AnyRequest::Offset),
+        Operation::Phase => read_phase(version, &root).map(AnyRequest::Phase),
+        Operation::Unphase => read_unphase(version, &root).map(AnyRequest::Unphase),
+        Operation::Coincidence => read_coincidence(version, &root).map(AnyRequest::Coincidence),
+        Operation::Window => read_window(version, &root).map(AnyRequest::Window),
+        Operation::Count => read_count(version, &root).map(AnyRequest::Count),
     };
     request.map_err(carry)
 }
@@ -996,6 +1433,11 @@ pub fn decode_request(input: &[u8]) -> Result<GridRequest, ContractError> {
         AnyRequest::Resolve(_)
         | AnyRequest::Reexpress(_)
         | AnyRequest::Locate(_)
-        | AnyRequest::Offset(_) => Err(ContractError::operation_allowed_value()),
+        | AnyRequest::Offset(_)
+        | AnyRequest::Phase(_)
+        | AnyRequest::Unphase(_)
+        | AnyRequest::Coincidence(_)
+        | AnyRequest::Window(_)
+        | AnyRequest::Count(_) => Err(ContractError::operation_allowed_value()),
     }
 }

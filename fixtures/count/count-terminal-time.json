@@ -1,0 +1,12 @@
+{
+  "name": "count-terminal-time",
+  "description": "TA, division 24,000, assign time, the last two frames of the timeline.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"96959999998","endFrameExclusive":"96960000000"},"divisions":[24000],"assign":"time"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"96959999998","endFrameExclusive":"96960000000","frameCount":"2"},
+    "count": "2",
+    "unavailableSpans": []
+  }
+}

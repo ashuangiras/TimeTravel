@@ -1,0 +1,7 @@
+{
+  "name": "operation-window-in-0-3-request",
+  "description": "A 0.3 request naming window, with window's fields: the 0.3 operation error, five names (step 3b).",
+  "input": { "text": "{\"version\":\"0.3\",\"operation\":\"window\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"4800\"},\"divisions\":[5,6]}" },
+  "expected": { "kind": "error", "version": "0.3", "code": "invalid-field", "field": "operation", "rule": "allowed-value",
+                "message": "Operation must be one of grid, resolve, reexpress, locate or offset." }
+}

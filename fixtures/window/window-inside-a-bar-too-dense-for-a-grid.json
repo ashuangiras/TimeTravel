@@ -1,0 +1,18 @@
+{
+  "name": "window-inside-a-bar-too-dense-for-a-grid",
+  "description": "TW, division 250,000 (a step of 4 frames): a bar holds a million positions, which a grid request refuses, but this 20-frame window holds five.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"60","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"window":{"firstFrame":"999990","endFrameExclusive":"1000010"},"divisions":[250000]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"999990","endFrameExclusive":"1000010","frameCount":"20"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"124999","denominator":"125000"}},"time":{"frame":"999992","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"124999","denominator":"125000"},"frames":["999992"],"divisions":[250000]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"249999","denominator":"250000"}},"time":{"frame":"999996","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"249999","denominator":"250000"},"frames":["999996"],"divisions":[250000]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"1000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"},"frames":["1000000"],"divisions":[250000]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"250000"}},"time":{"frame":"1000004","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"250001","denominator":"250000"},"frames":["1000004"],"divisions":[250000]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"125000"}},"time":{"frame":"1000008","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"125001","denominator":"125000"},"frames":["1000008"],"divisions":[250000]}
+    ],
+    "unavailableSpans": []
+  }
+}

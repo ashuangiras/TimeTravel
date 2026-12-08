@@ -1,0 +1,584 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "TimeTravel outcome document, contract version 0.4",
+  "description": "One outcome of a contract version 0.1, 0.2, 0.3 or 0.4 request: a GridResult (kind grid-result), a ResolveResult (kind resolve-result), a ReexpressResult (kind reexpress-result), a LocateResult (kind locate-result), an OffsetResult (kind offset-result), a WindowResult (kind window-result), a CountResult (kind count-result), a PhaseResult (kind phase-result), an UnphaseResult (kind unphase-result), a CoincidenceResult (kind coincidence-result) or a ContractError (kind error), told apart by kind. The timetravel command line tool writes a result on standard output or an error on standard error; the WebAssembly bridge's handleRequest returns either. Written from the approved YAML schema of contract version 0.4 (docs/proposals/contract-0.4.md, section 2.9). The rules this schema cannot express are listed in docs/wire-reference.md.",
+  "$comment": "Response schemas are open: callers ignore unknown fields. No exact value is a JSON decimal: frame addresses, frame counts, counts and fraction components are canonical decimal strings; only the numerator of a SignedFraction (the residual of a quantized time) and the cycle index of a phase point may start with a minus sign. The grid, resolve, reexpress, locate and offset results are the 0.1, 0.2 and 0.3 documents, with the version of the request they answer.",
+  "oneOf": [
+    { "$ref": "#/definitions/GridResult" },
+    { "$ref": "#/definitions/ResolveResult" },
+    { "$ref": "#/definitions/ReexpressResult" },
+    { "$ref": "#/definitions/LocateResult" },
+    { "$ref": "#/definitions/OffsetResult" },
+    { "$ref": "#/definitions/WindowResult" },
+    { "$ref": "#/definitions/CountResult" },
+    { "$ref": "#/definitions/PhaseResult" },
+    { "$ref": "#/definitions/UnphaseResult" },
+    { "$ref": "#/definitions/CoincidenceResult" },
+    { "$ref": "#/definitions/ContractError" }
+  ],
+  "definitions": {
+    "Version": {
+      "$comment": "One string; supported versions at 0.4: [\"0.1\", \"0.2\", \"0.3\", \"0.4\"]. A result carries the version of its request; an error carries the request's version once the decoder identified it as supported, otherwise 0.1.",
+      "type": "string",
+      "enum": ["0.1", "0.2", "0.3", "0.4"]
+    },
+    "DecimalString": {
+      "$comment": "Frame addresses, frame counts, counts, fraction components. Magnitude at most 2^127 - 1 (a count is never near it).",
+      "type": "string",
+      "pattern": "^(0|[1-9][0-9]*)$"
+    },
+    "SignedDecimalString": {
+      "$comment": "0.3: the numerator of a SignedFraction. 0.4: the cycle index of a phase point. Never -0. Magnitude at most 2^127 - 1.",
+      "type": "string",
+      "pattern": "^(0|-?[1-9][0-9]*)$"
+    },
+    "Fraction": {
+      "$comment": "In lowest terms in every result.",
+      "type": "object",
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "$ref": "#/definitions/DecimalString" },
+        "denominator": {
+          "$comment": "Greater than 0; lowest terms; 0 is written 0/1.",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "SignedFraction": {
+      "$comment": "0.3: a result fraction that may be negative: reduced, positive denominator, 0 is written 0/1. It is the residual of a quantized time, in frames.",
+      "type": "object",
+      "required": ["numerator", "denominator"],
+      "properties": {
+        "numerator": { "$ref": "#/definitions/SignedDecimalString" },
+        "denominator": {
+          "$comment": "Greater than 0; lowest terms.",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "FramePosition": {
+      "$comment": "frame + remainder frames from the origin.",
+      "type": "object",
+      "required": ["frame", "remainder"],
+      "properties": {
+        "frame": { "$ref": "#/definitions/DecimalString" },
+        "remainder": {
+          "$comment": "At least 0 and less than 1.",
+          "$ref": "#/definitions/Fraction"
+        }
+      }
+    },
+    "BoundaryPoint": {
+      "$comment": "A bar or beat-span boundary in the ruler.",
+      "allOf": [
+        { "$ref": "#/definitions/FramePosition" },
+        {
+          "type": "object",
+          "properties": {
+            "nearestFrame": {
+              "$comment": "Present only when frameRounding was requested.",
+              "$ref": "#/definitions/DecimalString"
+            }
+          }
+        }
+      ]
+    },
+    "MusicalCoordinate": {
+      "type": "object",
+      "required": ["bar", "span", "fraction"],
+      "properties": {
+        "bar": { "type": "integer", "minimum": 1 },
+        "span": {
+          "$comment": "Beat span (meter group) number within the bar.",
+          "type": "integer",
+          "minimum": 1
+        },
+        "fraction": {
+          "$comment": "Of that span, at least 0 and less than 1.",
+          "$ref": "#/definitions/Fraction"
+        }
+      }
+    },
+    "Frames": {
+      "$comment": "One frame string when the time lies on a frame, otherwise the frame before and the frame after.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": { "$ref": "#/definitions/DecimalString" }
+    },
+    "Position": {
+      "$comment": "A grid position; also one entry of a resolve, offset, window, unphase or coincidence result (a coordinate, reduced, with divisions always present) and the point and nearestTick of a located time.",
+      "type": "object",
+      "required": ["coordinate", "time", "elapsedSeconds", "frames", "divisions"],
+      "properties": {
+        "coordinate": { "$ref": "#/definitions/MusicalCoordinate" },
+        "time": { "$ref": "#/definitions/FramePosition" },
+        "elapsedSeconds": {
+          "$comment": "Exact: (frame + remainder) / sampleRate.",
+          "$ref": "#/definitions/Fraction"
+        },
+        "frames": { "$ref": "#/definitions/Frames" },
+        "divisions": {
+          "$comment": "Every requested division that is available in the position's span and reaches it, ascending; [] when none are named.",
+          "type": "array",
+          "items": { "type": "integer" }
+        },
+        "nearestFrame": {
+          "$comment": "Present only when frameRounding was requested (in a window result also when assign was nearest-frame).",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "UnavailableSpan": {
+      "$comment": "One entry per division and beat-group number; it applies to that group in every bar of the range. In a window or count result only the spans the window touches are listed.",
+      "type": "object",
+      "required": ["division", "span", "reason", "framesPerStep"],
+      "properties": {
+        "division": { "type": "integer" },
+        "span": {
+          "$comment": "Beat-group number within a bar.",
+          "type": "integer"
+        },
+        "reason": { "const": "step-shorter-than-one-frame" },
+        "framesPerStep": { "$ref": "#/definitions/Fraction" }
+      }
+    },
+    "WindowBounds": {
+      "$comment": "0.4: the window a window or count result answers, as the request gave it.",
+      "type": "object",
+      "required": ["firstFrame", "endFrameExclusive", "frameCount"],
+      "properties": {
+        "firstFrame": { "$ref": "#/definitions/DecimalString" },
+        "endFrameExclusive": { "$ref": "#/definitions/DecimalString" },
+        "frameCount": {
+          "$comment": "endFrameExclusive minus firstFrame.",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "CycleSummary": {
+      "$comment": "0.4: present together or not at all, and only in the supported cases (the unit is not spans; or it is spans and every beat span is equal; or it is spans and the amount is a whole multiple of the number of spans in a bar). Absence does not mean the cycle is irregular. loopFrames is a sample-aligned timing length; it says nothing about audible seams.",
+      "type": "object",
+      "properties": {
+        "cycleFrames": {
+          "$comment": "The cycle length in frames, a reduced fraction.",
+          "$ref": "#/definitions/Fraction"
+        },
+        "loopCycles": {
+          "$comment": "The smallest number of cycles that last a whole number of frames: the denominator of cycleFrames.",
+          "$ref": "#/definitions/DecimalString"
+        },
+        "loopFrames": {
+          "$comment": "That many cycles in frames: the numerator of cycleFrames.",
+          "$ref": "#/definitions/DecimalString"
+        }
+      }
+    },
+    "GridResult": {
+      "$comment": "Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "range", "bars", "positions", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "grid-result" },
+        "version": { "$ref": "#/definitions/Version" },
+        "range": {
+          "$comment": "Half-open: the first frame is ceil(start), the exclusive end is ceil(end).",
+          "type": "object",
+          "required": ["startBar", "barCount", "firstFrame", "endFrameExclusive", "frameCount"],
+          "properties": {
+            "startBar": { "type": "integer" },
+            "barCount": { "type": "integer" },
+            "firstFrame": { "$ref": "#/definitions/DecimalString" },
+            "endFrameExclusive": { "$ref": "#/definitions/DecimalString" },
+            "frameCount": { "$ref": "#/definitions/DecimalString" }
+          }
+        },
+        "bars": {
+          "$comment": "The ruler: one entry per bar in the range (at most 10,000), always present.",
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["bar", "start", "end", "beatSpans"],
+            "properties": {
+              "bar": { "type": "integer" },
+              "start": { "$ref": "#/definitions/BoundaryPoint" },
+              "end": { "$ref": "#/definitions/BoundaryPoint" },
+              "beatSpans": {
+                "$comment": "At most 32 per bar (the meter numerator).",
+                "type": "array",
+                "maxItems": 32,
+                "items": {
+                  "type": "object",
+                  "required": ["span", "start", "end"],
+                  "properties": {
+                    "span": { "type": "integer" },
+                    "start": { "$ref": "#/definitions/BoundaryPoint" },
+                    "end": { "$ref": "#/definitions/BoundaryPoint" }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "positions": {
+          "$comment": "Each position once, in ascending exact musical order; at most 200,000.",
+          "type": "array",
+          "maxItems": 200000,
+          "items": { "$ref": "#/definitions/Position" }
+        },
+        "unavailableSpans": {
+          "$comment": "At most 64 divisions x 32 beat groups = 2,048 entries.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "ResolveResult": {
+      "$comment": "0.2. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "points", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "resolve-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "points": {
+          "$comment": "Entry i answers points[i] of the request: request order, repeats kept; at most 10,000.",
+          "type": "array",
+          "maxItems": 10000,
+          "items": { "$ref": "#/definitions/Position" }
+        },
+        "unavailableSpans": {
+          "$comment": "What a grid request with the same timeline and divisions returns.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "ReexpressResult": {
+      "$comment": "0.2. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "points"],
+      "properties": {
+        "kind": { "const": "reexpress-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "points": {
+          "$comment": "Entry i answers points[i] of the request: request order, repeats kept; at most 10,000.",
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": ["elapsedSeconds", "atRates"],
+            "properties": {
+              "elapsedSeconds": {
+                "$comment": "Exact: the point's time / sampleRate.",
+                "$ref": "#/definitions/Fraction"
+              },
+              "atRates": {
+                "$comment": "Entry j answers sampleRates[j] of the request; at most 8.",
+                "type": "array",
+                "maxItems": 8,
+                "items": {
+                  "type": "object",
+                  "required": ["sampleRate", "time", "frames"],
+                  "properties": {
+                    "sampleRate": { "type": "integer" },
+                    "time": {
+                      "$comment": "elapsedSeconds x sampleRate, exact.",
+                      "$ref": "#/definitions/FramePosition"
+                    },
+                    "frames": { "$ref": "#/definitions/Frames" },
+                    "nearestFrame": {
+                      "$comment": "Present only when frameRounding was requested.",
+                      "$ref": "#/definitions/DecimalString"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "LocateResult": {
+      "$comment": "0.3. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "located", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "locate-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "located": {
+          "$comment": "Entry i answers times[i] of the request: request order, repeats kept; at most 10,000.",
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": ["point"],
+            "properties": {
+              "point": {
+                "$comment": "The time's position: the coordinate of the time, reduced; divisions always present.",
+                "$ref": "#/definitions/Position"
+              },
+              "nearestTick": {
+                "$comment": "Present together with residual, and only when the request's divisions is not empty and at least one is available in some span.",
+                "$ref": "#/definitions/Position"
+              },
+              "residual": {
+                "$comment": "In frames: the time minus the tick's time. Positive when the time is after the tick, negative when before; a tie goes to the later tick, so its residual is negative. Its reduced denominator divides the least common multiple of the denominators of the time and of the tick's time.",
+                "$ref": "#/definitions/SignedFraction"
+              }
+            }
+          }
+        },
+        "unavailableSpans": {
+          "$comment": "What a grid request with the same timeline and divisions returns; [] when the request names no divisions.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "OffsetResult": {
+      "$comment": "0.3, the shape of a ResolveResult. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "points", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "offset-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "points": {
+          "$comment": "Entry i answers items[i] of the request (the target): request order, repeats kept; at most 10,000, although an encoded request cannot hold that many items (the byte cap binds first).",
+          "type": "array",
+          "maxItems": 10000,
+          "items": { "$ref": "#/definitions/Position" }
+        },
+        "unavailableSpans": {
+          "$comment": "What a grid request with the same timeline and divisions returns.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "WindowResult": {
+      "$comment": "0.4. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "window", "positions", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "window-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "window": { "$ref": "#/definitions/WindowBounds" },
+        "positions": {
+          "$comment": "The distinct ticks the window selects, each identical to the grid's position at the same coordinate, in the grid's order (ascending exact musical position); at most 200,000. nearestFrame is present when the request had frameRounding nearest or assign nearest-frame. Distinct exact ticks are distinct positions even when they round to the same sample.",
+          "type": "array",
+          "maxItems": 200000,
+          "items": { "$ref": "#/definitions/Position" }
+        },
+        "unavailableSpans": {
+          "$comment": "Only the requested divisions that are unavailable in a beat-span number the window touches, by division, then by span; [] for an empty window or an empty divisions list.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "CountResult": {
+      "$comment": "0.4. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "window", "count", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "count-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "window": { "$ref": "#/definitions/WindowBounds" },
+        "count": {
+          "$comment": "The number of distinct exact ticks the same window request selects; \"0\" when none. No positions limit applies. If the window answers, its positions have exactly this many entries.",
+          "$ref": "#/definitions/DecimalString"
+        },
+        "unavailableSpans": {
+          "$comment": "As for a window result: only the touched spans.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "PhaseResult": {
+      "$comment": "0.4, plus the cycle summary in the supported cases. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "points"],
+      "allOf": [{ "$ref": "#/definitions/CycleSummary" }],
+      "properties": {
+        "kind": { "const": "phase-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "cycleFrames": { "$ref": "#/definitions/Fraction" },
+        "loopCycles": { "$ref": "#/definitions/DecimalString" },
+        "loopFrames": { "$ref": "#/definitions/DecimalString" },
+        "points": {
+          "$comment": "Entry i answers points[i] of the request: request order, repeats kept; at most 10,000.",
+          "type": "array",
+          "maxItems": 10000,
+          "items": {
+            "type": "object",
+            "required": ["coordinate", "cycle", "phase"],
+            "properties": {
+              "coordinate": {
+                "$comment": "The instant's coordinate, reduced (for a time given as a frame or seconds, the coordinate of that time).",
+                "$ref": "#/definitions/MusicalCoordinate"
+              },
+              "cycle": {
+                "$comment": "The cycle index: the floor of the instant's position in cycle units; negative before the anchor.",
+                "$ref": "#/definitions/SignedDecimalString"
+              },
+              "phase": {
+                "$comment": "The exact fraction of the cycle: at least 0, below 1, lowest terms. A cycle boundary is phase 0 of the later cycle; the phase is never 1.",
+                "$ref": "#/definitions/Fraction"
+              }
+            }
+          }
+        }
+      }
+    },
+    "UnphaseResult": {
+      "$comment": "0.4, the shape of an OffsetResult plus the cycle summary in the supported cases. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "points", "unavailableSpans"],
+      "allOf": [{ "$ref": "#/definitions/CycleSummary" }],
+      "properties": {
+        "kind": { "const": "unphase-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "cycleFrames": { "$ref": "#/definitions/Fraction" },
+        "loopCycles": { "$ref": "#/definitions/DecimalString" },
+        "loopFrames": { "$ref": "#/definitions/DecimalString" },
+        "points": {
+          "$comment": "Entry i answers items[i] of the request: request order, repeats kept; at most 10,000. Each is a grid position.",
+          "type": "array",
+          "maxItems": 10000,
+          "items": { "$ref": "#/definitions/Position" }
+        },
+        "unavailableSpans": {
+          "$comment": "What a grid request with the same timeline and divisions returns.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "CoincidenceResult": {
+      "$comment": "0.4. Open: callers ignore unknown result fields.",
+      "type": "object",
+      "required": ["kind", "version", "points", "unavailableSpans"],
+      "properties": {
+        "kind": { "const": "coincidence-result" },
+        "version": {
+          "$comment": "The request's version.",
+          "$ref": "#/definitions/Version"
+        },
+        "periodFrames": {
+          "$comment": "The period in frames. Present with periodSeconds, in the supported cases only: every cycle is in a time unit; or the grouping has equal spans; or every cycle is in spans and the period is a whole multiple of the number of spans in a bar. Absence does not mean the coincidences are irregular.",
+          "$ref": "#/definitions/Fraction"
+        },
+        "periodSeconds": {
+          "$comment": "periodFrames divided by the sample rate.",
+          "$ref": "#/definitions/Fraction"
+        },
+        "periodSpans": {
+          "$comment": "The period in beat spans, present when every cycle is in spans.",
+          "$ref": "#/definitions/Fraction"
+        },
+        "points": {
+          "$comment": "The anchor plus k periods for k = 0 to count - 1, as grid positions; empty when count is 0; at most 1,000.",
+          "type": "array",
+          "maxItems": 1000,
+          "items": { "$ref": "#/definitions/Position" }
+        },
+        "unavailableSpans": {
+          "$comment": "What a grid request with the same timeline and divisions returns.",
+          "type": "array",
+          "maxItems": 2048,
+          "items": { "$ref": "#/definitions/UnavailableSpan" }
+        }
+      }
+    },
+    "ContractError": {
+      "$comment": "Open: callers ignore unknown fields.",
+      "type": "object",
+      "required": ["kind", "version", "code", "message"],
+      "properties": {
+        "kind": { "const": "error" },
+        "version": {
+          "$comment": "The request's version once the decoder has identified it as supported (0.1, 0.2, 0.3 or 0.4); before that, and for every error built outside a decoded request, 0.1 (docs/wire-reference.md, Version negotiation).",
+          "$ref": "#/definitions/Version"
+        },
+        "requestedVersion": {
+          "$comment": "The requested version, as a string: present on the version-format and unsupported-version errors only (docs/wire-reference.md, difference X4).",
+          "type": "string"
+        },
+        "code": {
+          "enum": [
+            "malformed-request",
+            "invalid-field",
+            "unsupported-version",
+            "limit-exceeded",
+            "unrepresentable-value",
+            "not-yet-supported",
+            "internal-failure"
+          ]
+        },
+        "message": {
+          "$comment": "Plain language, shown first.",
+          "type": "string"
+        },
+        "field": {
+          "$comment": "The request path at fault; see the vocabulary in docs/wire-reference.md. From 0.2 also on unrepresentable-value.",
+          "type": "string"
+        },
+        "rule": {
+          "$comment": "A public rule name; see the vocabulary in docs/wire-reference.md. From 0.3 also before-origin; from 0.4 also unit-mix.",
+          "type": "string"
+        },
+        "limit": {
+          "type": "object",
+          "required": ["name", "value"],
+          "properties": {
+            "name": {
+              "$comment": "A public limit name; see the vocabulary in docs/wire-reference.md. From 0.4 also cycles-per-request and coincidence-count.",
+              "type": "string"
+            },
+            "value": { "$ref": "#/definitions/DecimalString" }
+          }
+        },
+        "suggestion": {
+          "$comment": "For example a narrower range, fewer rows or a coarser division; for a window above the positions limit, a shorter window, fewer divisions or a coarser division, or the count.",
+          "type": "string"
+        },
+        "supportedVersions": {
+          "type": "array",
+          "items": { "$ref": "#/definitions/Version" }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "coincidence-zero-cycle",
+  "description": "A cycle length of 0 frames.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"coincidence\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLengths\":[{\"amount\":{\"numerator\":\"0\",\"denominator\":\"1\"},\"unit\":\"frames\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "cycleLengths[0].amount", "rule": "greater-than-zero",
+                "message": "Cycle lengths[0] amount must be greater than zero." }
+}

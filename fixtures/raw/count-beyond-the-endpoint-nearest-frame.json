@@ -1,0 +1,8 @@
+{
+  "name": "count-beyond-the-endpoint-nearest-frame",
+  "description": "The window-beyond-the-endpoint-nearest-frame request, as count.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"count\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"96959999998\",\"endFrameExclusive\":\"96960000002\"},\"divisions\":[24000],\"assign\":\"nearest-frame\"}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded", "field": "window.endFrameExclusive",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Window end frame is past the end of bar 1010000." }
+}

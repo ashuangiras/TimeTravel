@@ -144,6 +144,50 @@ const RAW_ADDED_FOR_0_3: [&str; 20] = [
     "unsupported-version-0-9",
 ];
 
+/// The 38 raw cases that contract 0.4 adds to `fixtures/raw/` after the 0.1
+/// baseline was captured. Like those of 0.2 and 0.3 they are not part of the
+/// baseline.
+const RAW_ADDED_FOR_0_4: [&str; 38] = [
+    "coincidence-count-negative",
+    "coincidence-count-over-limit",
+    "coincidence-no-cycles",
+    "coincidence-period-beyond-bound",
+    "coincidence-point-beyond-the-last-bar",
+    "coincidence-too-many-cycles",
+    "coincidence-unit-mix",
+    "coincidence-zero-cycle",
+    "count-beyond-the-endpoint-nearest-frame",
+    "count-beyond-the-endpoint-time",
+    "count-with-frame-rounding",
+    "grid-0-4-error-carries-0-4",
+    "operation-count-in-0-1-request",
+    "operation-not-in-0-4",
+    "operation-phase-in-0-2-request",
+    "operation-window-in-0-3-request",
+    "phase-cycle-index-beyond-bound",
+    "phase-instant-beyond-the-last-bar",
+    "phase-instant-item-form",
+    "phase-negative-cycle",
+    "phase-unit-not-allowed",
+    "phase-zero-cycle",
+    "unphase-bar-beyond-the-limit",
+    "unphase-before-origin",
+    "unphase-cycle-plus-sign",
+    "unphase-missing-phase",
+    "unphase-phase-negative",
+    "unphase-phase-one",
+    "window-5001-bars-over-the-cap",
+    "window-assign-not-allowed",
+    "window-beyond-the-endpoint-fractional-end",
+    "window-beyond-the-endpoint-nearest-frame",
+    "window-beyond-the-endpoint-time",
+    "window-control-grid-for-the-bar-is-refused",
+    "window-end-before-first",
+    "window-first-frame-sign",
+    "window-one-beyond-the-positions-limit",
+    "window-with-grid-field",
+];
+
 // ---- the repository ----------------------------------------------------------------------
 
 fn workspace_root() -> PathBuf {
@@ -208,13 +252,14 @@ fn matrix_cases() -> Vec<Case> {
 }
 
 /// The raw fixtures of 0.1: the files of `fixtures/raw/`, sorted, without the
-/// 19 cases that 0.2 added and the 20 that 0.3 added.
+/// 19 cases that 0.2 added, the 20 that 0.3 added and the 38 that 0.4 added.
 fn raw_files_of_0_1() -> Vec<(String, String)> {
     json_files("fixtures/raw")
         .into_iter()
         .filter(|(name, _)| {
             !RAW_ADDED_FOR_0_2.contains(&name.as_str())
                 && !RAW_ADDED_FOR_0_3.contains(&name.as_str())
+                && !RAW_ADDED_FOR_0_4.contains(&name.as_str())
         })
         .collect()
 }
@@ -499,10 +544,16 @@ fn baseline_is_the_frozen_0_1_capture() {
             "the 0.3 raw case {added} is not in fixtures/raw"
         );
     }
+    for added in RAW_ADDED_FOR_0_4 {
+        assert!(
+            raw_names.contains(added),
+            "the 0.4 raw case {added} is not in fixtures/raw"
+        );
+    }
     assert_eq!(
         raw_names.len(),
-        29 + RAW_ADDED_FOR_0_2.len() + RAW_ADDED_FOR_0_3.len(),
-        "fixtures/raw holds the 29 raw inputs of 0.1, the 19 cases of 0.2 and the 20 of 0.3"
+        29 + RAW_ADDED_FOR_0_2.len() + RAW_ADDED_FOR_0_3.len() + RAW_ADDED_FOR_0_4.len(),
+        "fixtures/raw holds the 29 raw inputs of 0.1 and the cases of 0.2 (19), 0.3 (20) and 0.4 (38)"
     );
     assert_eq!(
         labels,
@@ -708,11 +759,11 @@ fn compat_version_99_0_is_the_one_baseline_line_that_changes() {
         .expect("an error line holds its text");
     let (message_old, message_new) = (
         "Supported versions: 0.1.",
-        "Supported versions: 0.1, 0.2, 0.3.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);

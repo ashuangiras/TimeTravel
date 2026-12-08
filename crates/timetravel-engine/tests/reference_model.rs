@@ -5326,3 +5326,2597 @@ mod timing_checks {
         assert_eq!(entry, Err(Fault::LocatedBar));
     }
 }
+
+// ===========================================================================
+// The 0.4 operations: window, count, phase, unphase and coincidence
+// ===========================================================================
+
+mod v04 {
+    //! `window`, `count`, `phase`, `unphase` and `coincidence`, computed the
+    //! slow and obvious way with `BigRational`, from the contract draft alone
+    //! (`docs/proposals/contract-0.4.md`, sections 2.2 to 2.8, 3 and 4). The
+    //! model reads a request through the contract's decoder (the shared wire
+    //! types) and calls no engine code: it shares nothing with `src/`.
+    //!
+    //! **It never writes a fixture.** The expected documents of
+    //! `fixtures/window`, `count`, `phase`, `unphase` and `coincidence` were
+    //! derived by the Python model under `fixtures/derivation/`; this model must
+    //! reproduce every one of them, and a disagreement is a finding to report.
+    //!
+    //! * `window`: the ticks are found by looking at **every** tick `j/d` of
+    //!   every available division of every bar that overlaps the exact interval
+    //!   (no clipping, no merge but the set), keeping those whose exact time is
+    //!   in the interval cut to `[0, L)`. A second enumeration clips each span
+    //!   to the interval, as the contract specifies, and the two must agree.
+    //! * `count`: the number of reduced fractions `p/q` of a clipped span with
+    //!   `q` dividing an available division, by inclusion-exclusion (Moebius)
+    //!   over the squarefree divisors of `q`; whole bars are counted once. It
+    //!   is checked against the enumeration whenever that is affordable and
+    //!   against Euler's phi formula for whole bars.
+    //! * the position limit is decided from the count, before any position is
+    //!   built, and the endpoints are `ceil(L)` and `ceil(L + 1/2)`.
+    //! * `phase` and `unphase`: the position of an instant in cycle units is
+    //!   `(time - anchor) / length` (in span counts for `spans`), the cycle is
+    //!   its floor and the phase the rest.
+    //! * `coincidence`: the period is found by the closed formula for the least
+    //!   common multiple of fractions and by a brute-force search over the
+    //!   multiples of the first cycle.
+
+    use std::collections::BTreeSet;
+
+    use num_rational::BigRational;
+    use timetravel_contract::{
+        AnyRequest, CycleLengthInput, FractionInput, InstantInput, Meter, Tempo, WholeNumber,
+        decode_any_request,
+    };
+
+    use super::model::{RefRequest, distinct_fractions, ratio};
+    use super::operations::{fraction_text, rat, unavailable_spans};
+    use super::timing::{BAR_LIMIT, Tl, Unit, fits, floor_u64, point_text};
+
+    /// The most positions a window may hold.
+    pub const CAP: i128 = 200_000;
+
+    /// How many candidate ticks the brute force may look at before the model
+    /// falls back to the clipped enumeration alone.
+    pub const BRUTE_BUDGET: u128 = 600_000;
+
+    /// The budget of the ignored run that also puts the two densest files (a
+    /// million candidate ticks) through the brute force.
+    pub const DENSE_BUDGET: u128 = 1_500_000;
+
+    /// Why the model refuses a request that decodes.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Fault {
+        /// The window ends after the endpoint of its assignment.
+        End,
+        /// The window holds more than 200,000 positions.
+        Positions,
+        /// Spans mixed with another unit in an unequal grouping, at this entry.
+        UnitMix(usize),
+        /// An `unphase` item lands before the origin.
+        BeforeOrigin(usize),
+        /// An instant or an item lands in a bar above the limit.
+        Bar(usize),
+        /// A coincidence point lands in a bar above the limit.
+        CountBar,
+        /// A required reduced output is beyond `2^127 - 1`.
+        TooWide,
+    }
+
+    // -- numbers ---------------------------------------------------------------------
+
+    pub fn int(value: i128) -> BigRational {
+        rat(value, 1)
+    }
+
+    /// A whole number as an `i128`.
+    pub fn to_i128(value: &BigRational) -> i128 {
+        assert!(value.is_integer(), "{value} is not a whole number");
+        value
+            .to_integer()
+            .to_string()
+            .parse()
+            .expect("a whole number that fits an i128")
+    }
+
+    /// The numerator and the denominator of a value that fits an `i128`.
+    pub fn parts(value: &BigRational) -> (i128, i128) {
+        (
+            value.numer().to_string().parse().expect("a numerator"),
+            value.denom().to_string().parse().expect("a denominator"),
+        )
+    }
+
+    fn parse(text: &str) -> i128 {
+        text.parse()
+            .expect("canonical decimal text of a modest size")
+    }
+
+    fn spans_in_bar(tl: &Tl) -> BigRational {
+        int(i128::try_from(tl.spans()).expect("a small number of spans"))
+    }
+
+    // -- the timeline ------------------------------------------------------------------
+
+    /// The plain values of a request's timeline fields.
+    pub fn ref_request(
+        tempo: &Tempo,
+        meter: &Meter,
+        grouping: &[WholeNumber],
+        rate: &WholeNumber,
+    ) -> RefRequest {
+        let whole = |number: &WholeNumber| number.to_u64().expect("a small number");
+        RefRequest {
+            tempo_text: tempo.value.clone(),
+            note: tempo.note.clone(),
+            dotted: tempo.dotted,
+            numerator: whole(&meter.numerator),
+            denominator: whole(&meter.denominator),
+            grouping: grouping.iter().map(whole).collect(),
+            sample_rate: whole(rate),
+            start_bar: 1,
+            bar_count: 1,
+            divisions: Vec::new(),
+            nearest: false,
+        }
+    }
+
+    /// `L`: the exact end of the supported timeline, the end of bar 1,010,000.
+    pub fn end_of(tl: &Tl) -> BigRational {
+        tl.bar_length() * ratio(BAR_LIMIT, 1)
+    }
+
+    /// The largest legal exclusive endpoint: `ceil(L)`, or `ceil(L + 1/2)` under
+    /// `nearest-frame`.
+    pub fn endpoint(tl: &Tl, nearest: bool) -> i128 {
+        let end = end_of(tl);
+        let shifted = if nearest { end + rat(1, 2) } else { end };
+        to_i128(&shifted.ceil())
+    }
+
+    /// The exact interval of a window of whole frames, cut to `[0, L)`.
+    pub fn interval(tl: &Tl, first: i128, end: i128, nearest: bool) -> (BigRational, BigRational) {
+        let shift = if nearest { rat(1, 2) } else { int(0) };
+        let lo = (int(first) - &shift).max(int(0));
+        let hi = (int(end) - &shift).min(end_of(tl));
+        (lo, hi)
+    }
+
+    /// The first and the last bar (from 1) that the non-empty interval overlaps.
+    fn bars_overlapping(tl: &Tl, lo: &BigRational, hi: &BigRational) -> (u64, u64) {
+        let first = floor_u64(&(lo / tl.bar_length())) + 1;
+        let last = floor_u64(&(hi / tl.bar_length()).ceil());
+        (first, last.max(first))
+    }
+
+    fn bar_start(tl: &Tl, bar: u64) -> BigRational {
+        tl.time_at(bar, 0, &int(0))
+    }
+
+    // -- the ticks of a window ------------------------------------------------------------
+
+    /// A tick: a bar, a span (from 0) and a reduced fraction of the span. The
+    /// derived order is ascending exact time.
+    #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+    pub struct Tick {
+        pub bar: u64,
+        pub span: usize,
+        pub fraction: BigRational,
+    }
+
+    impl Tick {
+        /// The exact time of the tick, in frames.
+        pub fn time_of(&self, tl: &Tl) -> BigRational {
+            tl.time_at(self.bar, self.span, &self.fraction)
+        }
+    }
+
+    /// How many candidate ticks the brute force looks at.
+    pub fn brute_cost(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        lo: &BigRational,
+        hi: &BigRational,
+    ) -> u128 {
+        if hi <= lo {
+            return 0;
+        }
+        let (first, last) = bars_overlapping(tl, lo, hi);
+        let per_bar: u128 = (0..tl.spans())
+            .map(|span| {
+                tl.available(divisions, span)
+                    .iter()
+                    .map(|division| u128::from(*division))
+                    .sum::<u128>()
+            })
+            .sum();
+        per_bar * u128::from(last - first + 1)
+    }
+
+    /// Every tick of every bar that overlaps `[lo, hi)`, kept when its exact
+    /// time is in `[lo, hi)`: no clipping.
+    pub fn brute_ticks(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        lo: &BigRational,
+        hi: &BigRational,
+    ) -> Vec<Tick> {
+        if hi <= lo {
+            return Vec::new();
+        }
+        let end = end_of(tl);
+        let (first, last) = bars_overlapping(tl, lo, hi);
+        let available: Vec<Vec<u64>> = (0..tl.spans())
+            .map(|span| tl.available(divisions, span))
+            .collect();
+        let mut found = BTreeSet::new();
+        for bar in first..=last.min(BAR_LIMIT) {
+            let base = bar_start(tl, bar);
+            for (span, in_span) in available.iter().enumerate() {
+                let start = &base + &tl.model.starts[span];
+                for &division in in_span {
+                    for j in 0..division {
+                        let fraction = rat(i128::from(j), i128::from(division));
+                        let time = &start + &fraction * &tl.model.lengths[span];
+                        if *lo <= time && time < *hi && time < end {
+                            found.insert(Tick {
+                                bar,
+                                span,
+                                fraction,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        found.into_iter().collect()
+    }
+
+    /// The ticks of `[lo, hi)` by the contract's clipped enumeration: each span
+    /// the interval overlaps keeps the fractions from `flo` up to, not
+    /// including, `fhi`, and each available division contributes `j/d` for
+    /// `ceil(d flo) <= j < ceil(d fhi)`.
+    pub fn clipped_ticks(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        lo: &BigRational,
+        hi: &BigRational,
+    ) -> Vec<Tick> {
+        if hi <= lo {
+            return Vec::new();
+        }
+        let (first, last) = bars_overlapping(tl, lo, hi);
+        let mut found = BTreeSet::new();
+        for bar in first..=last.min(BAR_LIMIT) {
+            let base = bar_start(tl, bar);
+            for span in 0..tl.spans() {
+                let length = &tl.model.lengths[span];
+                let start = &base + &tl.model.starts[span];
+                let from = lo.clone().max(start.clone());
+                let to = hi.clone().min(&start + length);
+                if from >= to {
+                    continue;
+                }
+                let flo = (&from - &start) / length;
+                let fhi = (&to - &start) / length;
+                for division in tl.available(divisions, span) {
+                    let d = int(i128::from(division));
+                    let low = to_i128(&(&d * &flo).ceil());
+                    let high = to_i128(&(&d * &fhi).ceil());
+                    for j in low..high {
+                        found.insert(Tick {
+                            bar,
+                            span,
+                            fraction: rat(j, i128::from(division)),
+                        });
+                    }
+                }
+            }
+        }
+        found.into_iter().collect()
+    }
+
+    /// The ticks of `[lo, hi)`: the brute force when it is affordable (and then
+    /// the clipped enumeration must agree with it), the clipped enumeration
+    /// alone above that.
+    pub fn ticks(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        lo: &BigRational,
+        hi: &BigRational,
+        budget: u128,
+    ) -> Vec<Tick> {
+        if brute_cost(tl, divisions, lo, hi) <= budget {
+            let brute = brute_ticks(tl, divisions, lo, hi);
+            assert!(
+                brute == clipped_ticks(tl, divisions, lo, hi),
+                "the clipped enumeration disagrees with the brute force on [{lo}, {hi})"
+            );
+            brute
+        } else {
+            clipped_ticks(tl, divisions, lo, hi)
+        }
+    }
+
+    // -- the count -----------------------------------------------------------------------------
+
+    /// The distinct primes of `n`.
+    fn primes_of(mut n: u64) -> Vec<u64> {
+        let mut primes = Vec::new();
+        let mut factor = 2;
+        while factor * factor <= n {
+            if n.is_multiple_of(factor) {
+                primes.push(factor);
+                while n.is_multiple_of(factor) {
+                    n /= factor;
+                }
+            }
+            factor += 1;
+        }
+        if n > 1 {
+            primes.push(n);
+        }
+        primes
+    }
+
+    /// The squarefree divisors of `q` with their Moebius values.
+    fn squarefree_divisors(q: u64) -> Vec<(i128, i128)> {
+        let mut terms = vec![(1_i128, 1_i128)];
+        for prime in primes_of(q) {
+            let more: Vec<(i128, i128)> = terms
+                .iter()
+                .map(|(e, sign)| (e * i128::from(prime), -sign))
+                .collect();
+            terms.extend(more);
+        }
+        terms
+    }
+
+    /// Every divisor of `n`.
+    fn divisors_of(n: u64) -> Vec<u64> {
+        let mut found = Vec::new();
+        let mut candidate = 1;
+        while candidate * candidate <= n {
+            if n.is_multiple_of(candidate) {
+                found.push(candidate);
+                found.push(n / candidate);
+            }
+            candidate += 1;
+        }
+        found
+    }
+
+    /// How many integers `p` with `lo <= p < hi` are coprime to `q`, by
+    /// inclusion-exclusion over the squarefree divisors `e` of `q`:
+    /// `sum mu(e) (floor((hi - 1) / e) - floor((lo - 1) / e))`.
+    pub fn coprime_in(q: u64, lo: i128, hi: i128) -> i128 {
+        if hi <= lo {
+            return 0;
+        }
+        squarefree_divisors(q)
+            .iter()
+            .map(|(e, mu)| mu * ((hi - 1).div_euclid(*e) - (lo - 1).div_euclid(*e)))
+            .sum()
+    }
+
+    /// The distinct ticks of one span between the fractions `flo` and `fhi` (at
+    /// most 1): the reduced fractions whose denominator divides some available
+    /// division.
+    pub fn span_ticks(available: &[u64], flo: &BigRational, fhi: &BigRational) -> i128 {
+        let denominators: BTreeSet<u64> = available
+            .iter()
+            .flat_map(|division| divisors_of(*division))
+            .collect();
+        denominators
+            .into_iter()
+            .map(|q| {
+                let scale = int(i128::from(q));
+                coprime_in(
+                    q,
+                    to_i128(&(&scale * flo).ceil()),
+                    to_i128(&(&scale * fhi).ceil()),
+                )
+            })
+            .sum()
+    }
+
+    /// The ticks of the non-empty `[lo, hi)` (already cut to `[0, L)`) inside
+    /// one bar.
+    fn bar_ticks(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        bar: u64,
+        lo: &BigRational,
+        hi: &BigRational,
+    ) -> i128 {
+        let base = bar_start(tl, bar);
+        (0..tl.spans())
+            .map(|span| {
+                let length = &tl.model.lengths[span];
+                let start = &base + &tl.model.starts[span];
+                let from = lo.clone().max(start.clone());
+                let to = hi.clone().min(&start + length);
+                if from >= to {
+                    return 0;
+                }
+                span_ticks(
+                    &tl.available(divisions, span),
+                    &((&from - &start) / length),
+                    &((&to - &start) / length),
+                )
+            })
+            .sum()
+    }
+
+    /// The number of distinct ticks of `[lo, hi)` (already cut to `[0, L)`):
+    /// the bars the interval cuts are clipped, the whole bars between them are
+    /// counted once.
+    pub fn count_mobius(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        lo: &BigRational,
+        hi: &BigRational,
+    ) -> i128 {
+        if hi <= lo {
+            return 0;
+        }
+        let (first, last) = bars_overlapping(tl, lo, hi);
+        if first == last {
+            return bar_ticks(tl, divisions, first, lo, hi);
+        }
+        let whole = bar_ticks(tl, divisions, 1, &bar_start(tl, 1), &bar_start(tl, 2));
+        bar_ticks(tl, divisions, first, lo, &bar_start(tl, first + 1))
+            + bar_ticks(tl, divisions, last, &bar_start(tl, last), hi)
+            + i128::from(last - first - 1) * whole
+    }
+
+    /// The distinct ticks of a whole bar by Euler's phi formula (the grid
+    /// model's closed form): the sum over the spans of the distinct fractions.
+    pub fn whole_bar_ticks(tl: &Tl, divisions: &BTreeSet<u64>) -> i128 {
+        (0..tl.spans())
+            .map(|span| i128::from(distinct_fractions(&tl.available(divisions, span))))
+            .sum()
+    }
+
+    /// The count, checked against the enumeration where that is affordable and
+    /// against the phi formula for an interval of whole bars.
+    pub fn checked_count(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        lo: &BigRational,
+        hi: &BigRational,
+        budget: u128,
+    ) -> i128 {
+        let count = count_mobius(tl, divisions, lo, hi);
+        if brute_cost(tl, divisions, lo, hi) <= budget {
+            let found = i128::try_from(brute_ticks(tl, divisions, lo, hi).len()).expect("small");
+            assert!(
+                found == count,
+                "the enumeration finds {found} ticks in [{lo}, {hi}), the Moebius count {count}"
+            );
+        }
+        if hi > lo && (lo / tl.bar_length()).is_integer() && (hi / tl.bar_length()).is_integer() {
+            let bars = to_i128(&((hi - lo) / tl.bar_length()));
+            assert!(
+                count == bars * whole_bar_ticks(tl, divisions),
+                "the count of {bars} whole bars is not bars x the phi formula"
+            );
+        }
+        count
+    }
+
+    // -- unavailable spans ----------------------------------------------------------------------
+
+    /// The beat-span numbers (from 0) the interval overlaps in at least one bar.
+    pub fn touched(tl: &Tl, lo: &BigRational, hi: &BigRational) -> BTreeSet<usize> {
+        let mut spans = BTreeSet::new();
+        if hi <= lo {
+            return spans;
+        }
+        let (first, last) = bars_overlapping(tl, lo, hi);
+        // A third bar is always whole inside a longer interval, so it touches
+        // every span and nothing past it can add one.
+        for bar in first..=last.min(first + 2) {
+            let base = bar_start(tl, bar);
+            for span in 0..tl.spans() {
+                let start = &base + &tl.model.starts[span];
+                let end = &start + &tl.model.lengths[span];
+                if lo.clone().max(start) < hi.clone().min(end) {
+                    spans.insert(span);
+                }
+            }
+        }
+        spans
+    }
+
+    /// The requested divisions unavailable in the touched spans, by division
+    /// then span.
+    fn unavailable_touched(
+        tl: &Tl,
+        divisions: &BTreeSet<u64>,
+        touched: &BTreeSet<usize>,
+    ) -> Vec<String> {
+        let mut entries = Vec::new();
+        for &division in divisions {
+            for &span in touched {
+                let length = &tl.model.lengths[span];
+                if ratio(division, 1) > *length {
+                    entries.push(format!(
+                        "{{\"division\":{division},\"span\":{},\"reason\":\"step-shorter-than-one-frame\",\"framesPerStep\":{}}}",
+                        span + 1,
+                        fraction_text(&(length / ratio(division, 1)))
+                    ));
+                }
+            }
+        }
+        entries
+    }
+
+    // -- window and count -------------------------------------------------------------------------
+
+    /// A `window` or `count` query as plain values.
+    #[derive(Debug, Clone)]
+    pub struct WindowQuery {
+        pub first: i128,
+        pub end: i128,
+        pub divisions: BTreeSet<u64>,
+        pub nearest_assign: bool,
+        pub rounding: bool,
+    }
+
+    fn bounds_text(first: i128, end: i128) -> String {
+        format!(
+            "{{\"firstFrame\":\"{first}\",\"endFrameExclusive\":\"{end}\",\"frameCount\":\"{}\"}}",
+            end - first
+        )
+    }
+
+    /// The `window-result` text, or the first refusal: the end against the
+    /// endpoint, then the count against the cap (decided before any position is
+    /// built).
+    pub fn window_doc(
+        request: &RefRequest,
+        query: &WindowQuery,
+        budget: u128,
+    ) -> Result<String, Fault> {
+        let mut request = request.clone();
+        request.nearest = query.nearest_assign || query.rounding;
+        let tl = Tl::new(&request);
+        if query.end > endpoint(&tl, query.nearest_assign) {
+            return Err(Fault::End);
+        }
+        let (lo, hi) = interval(&tl, query.first, query.end, query.nearest_assign);
+        let count = checked_count(&tl, &query.divisions, &lo, &hi, budget);
+        if count > CAP {
+            return Err(Fault::Positions);
+        }
+        let found = ticks(&tl, &query.divisions, &lo, &hi, budget);
+        assert!(
+            i128::try_from(found.len()).expect("small") == count,
+            "the window holds {} ticks, the count says {count}",
+            found.len()
+        );
+        let mut positions = Vec::with_capacity(found.len());
+        for tick in &found {
+            let time = tl.time_at(tick.bar, tick.span, &tick.fraction);
+            positions.push(
+                point_text(
+                    &tl,
+                    &query.divisions,
+                    tick.bar,
+                    tick.span,
+                    &tick.fraction,
+                    &time,
+                )
+                .map_err(|_| Fault::TooWide)?,
+            );
+        }
+        let unavailable = unavailable_touched(&tl, &query.divisions, &touched(&tl, &lo, &hi));
+        Ok(format!(
+            "{{\"kind\":\"window-result\",\"version\":\"0.4\",\"window\":{},\"positions\":[{}],\"unavailableSpans\":[{}]}}",
+            bounds_text(query.first, query.end),
+            positions.join(","),
+            unavailable.join(",")
+        ))
+    }
+
+    /// The `count-result` text, or the refusal of an end past the endpoint.
+    pub fn count_doc(
+        request: &RefRequest,
+        query: &WindowQuery,
+        budget: u128,
+    ) -> Result<String, Fault> {
+        let tl = Tl::new(request);
+        if query.end > endpoint(&tl, query.nearest_assign) {
+            return Err(Fault::End);
+        }
+        let (lo, hi) = interval(&tl, query.first, query.end, query.nearest_assign);
+        let count = checked_count(&tl, &query.divisions, &lo, &hi, budget);
+        let unavailable = unavailable_touched(&tl, &query.divisions, &touched(&tl, &lo, &hi));
+        Ok(format!(
+            "{{\"kind\":\"count-result\",\"version\":\"0.4\",\"window\":{},\"count\":\"{count}\",\"unavailableSpans\":[{}]}}",
+            bounds_text(query.first, query.end),
+            unavailable.join(",")
+        ))
+    }
+
+    // -- cycles ----------------------------------------------------------------------------------------
+
+    /// A cycle length: an amount in a unit.
+    #[derive(Debug, Clone)]
+    pub struct Cycle {
+        pub amount: BigRational,
+        pub unit: Unit,
+    }
+
+    pub fn unit_of(text: &str) -> Unit {
+        match text {
+            "frames" => Unit::Frames,
+            "seconds" => Unit::Seconds,
+            "whole-notes" => Unit::WholeNotes,
+            "bars" => Unit::Bars,
+            "spans" => Unit::Spans,
+            other => panic!("not a unit: {other}"),
+        }
+    }
+
+    fn fraction_of(input: &FractionInput) -> BigRational {
+        rat(
+            parse(input.numerator.as_str()),
+            parse(input.denominator.as_str()),
+        )
+    }
+
+    pub fn cycle_of(input: &CycleLengthInput) -> Cycle {
+        Cycle {
+            amount: fraction_of(&input.amount),
+            unit: unit_of(&input.unit),
+        }
+    }
+
+    /// The time, in frames, of an instant.
+    pub fn instant_time(tl: &Tl, instant: &InstantInput) -> BigRational {
+        match instant {
+            InstantInput::Coordinate(coordinate) => {
+                let bar = coordinate.bar.to_u64().expect("a bar");
+                let span = coordinate.span.to_u64().expect("a span");
+                tl.time_at(
+                    bar,
+                    usize::try_from(span - 1).expect("a small span"),
+                    &fraction_of(&coordinate.fraction),
+                )
+            }
+            InstantInput::Frame { frame, remainder } => {
+                int(parse(frame.as_str())) + remainder.as_ref().map_or_else(|| int(0), fraction_of)
+            }
+            InstantInput::Seconds(seconds) => {
+                fraction_of(seconds) * ratio(tl.request.sample_rate, 1)
+            }
+        }
+    }
+
+    /// The length of one unit in frames; `None` for `spans`.
+    fn unit_frames(tl: &Tl, unit: Unit) -> Option<BigRational> {
+        match unit {
+            Unit::Frames => Some(int(1)),
+            Unit::Seconds => Some(ratio(tl.request.sample_rate, 1)),
+            Unit::WholeNotes => Some(tl.whole_note.clone()),
+            Unit::Bars => Some(tl.bar_length().clone()),
+            Unit::Spans => None,
+        }
+    }
+
+    fn equal_spans(tl: &Tl) -> bool {
+        tl.model
+            .lengths
+            .iter()
+            .all(|length| *length == tl.model.lengths[0])
+    }
+
+    /// The span count of a time: `(bar - 1) n + (span - 1) + fraction`.
+    fn span_count_of(tl: &Tl, time: &BigRational) -> BigRational {
+        let (bar, span, fraction) = tl.locate(time);
+        spans_in_bar(tl) * ratio(bar - 1, 1) + int(i128::try_from(span).expect("small")) + fraction
+    }
+
+    /// The cycle's length in frames, in the supported cases only: the unit is
+    /// not `spans`; or it is and every span is equal; or it is and the amount
+    /// is a whole multiple of the spans of a bar.
+    pub fn cycle_frames(tl: &Tl, cycle: &Cycle) -> Option<BigRational> {
+        if let Some(unit) = unit_frames(tl, cycle.unit) {
+            return Some(&cycle.amount * unit);
+        }
+        if equal_spans(tl) {
+            return Some(&cycle.amount * &tl.model.lengths[0]);
+        }
+        let bars = &cycle.amount / spans_in_bar(tl);
+        bars.is_integer().then(|| bars * tl.bar_length())
+    }
+
+    /// `"cycleFrames":...,"loopCycles":...,"loopFrames":...,` or nothing.
+    fn summary_text(tl: &Tl, cycle: &Cycle) -> Result<String, Fault> {
+        let Some(frames) = cycle_frames(tl, cycle) else {
+            return Ok(String::new());
+        };
+        if !fits(&frames) {
+            return Err(Fault::TooWide);
+        }
+        Ok(format!(
+            "\"cycleFrames\":{},\"loopCycles\":\"{}\",\"loopFrames\":\"{}\",",
+            fraction_text(&frames),
+            frames.denom(),
+            frames.numer()
+        ))
+    }
+
+    /// The position of a time in cycle units from the anchor.
+    fn cycle_position(
+        tl: &Tl,
+        cycle: &Cycle,
+        anchor: &BigRational,
+        time: &BigRational,
+    ) -> BigRational {
+        match unit_frames(tl, cycle.unit) {
+            Some(unit) => (time - anchor) / (&cycle.amount * unit),
+            None => (span_count_of(tl, time) - span_count_of(tl, anchor)) / &cycle.amount,
+        }
+    }
+
+    // -- phase -------------------------------------------------------------------------------------------------
+
+    /// The `phase-result` text for the instants `points` (their times), or the
+    /// first refusal.
+    pub fn phase_doc(
+        request: &RefRequest,
+        cycle: &Cycle,
+        anchor: &BigRational,
+        points: &[BigRational],
+    ) -> Result<String, Fault> {
+        let tl = Tl::new(request);
+        let summary = summary_text(&tl, cycle)?;
+        let mut entries = Vec::new();
+        for (index, time) in points.iter().enumerate() {
+            let (bar, span, fraction) = tl.locate(time);
+            if bar > BAR_LIMIT {
+                return Err(Fault::Bar(index));
+            }
+            let x = cycle_position(&tl, cycle, anchor, time);
+            let whole = x.floor();
+            let phase = &x - &whole;
+            if !(fits(&fraction) && fits(&whole) && fits(&phase)) {
+                return Err(Fault::TooWide);
+            }
+            entries.push(format!(
+                "{{\"coordinate\":{{\"bar\":{bar},\"span\":{},\"fraction\":{}}},\"cycle\":\"{}\",\"phase\":{}}}",
+                span + 1,
+                fraction_text(&fraction),
+                whole.to_integer(),
+                fraction_text(&phase)
+            ));
+        }
+        Ok(format!(
+            "{{\"kind\":\"phase-result\",\"version\":\"0.4\",{summary}\"points\":[{}]}}",
+            entries.join(",")
+        ))
+    }
+
+    // -- unphase ---------------------------------------------------------------------------------------------------
+
+    /// Where a position falls outside the timeline.
+    enum Placement {
+        BeforeOrigin,
+        Bar,
+    }
+
+    /// The target of `anchor + x cycles`: bar, span (from 0), fraction, time.
+    fn place(
+        tl: &Tl,
+        cycle: &Cycle,
+        anchor: &BigRational,
+        x: &BigRational,
+    ) -> Result<(u64, usize, BigRational, BigRational), Placement> {
+        match unit_frames(tl, cycle.unit) {
+            Some(unit) => {
+                let time = anchor + x * &cycle.amount * unit;
+                if time < int(0) {
+                    return Err(Placement::BeforeOrigin);
+                }
+                let (bar, span, fraction) = tl.locate(&time);
+                if bar > BAR_LIMIT {
+                    return Err(Placement::Bar);
+                }
+                Ok((bar, span, fraction, time))
+            }
+            None => {
+                let n = spans_in_bar(tl);
+                let count = span_count_of(tl, anchor) + x * &cycle.amount;
+                if count < int(0) {
+                    return Err(Placement::BeforeOrigin);
+                }
+                let bar = floor_u64(&(&count / &n)) + 1;
+                if bar > BAR_LIMIT {
+                    return Err(Placement::Bar);
+                }
+                let within = &count - count.floor();
+                let span = usize::try_from(floor_u64(&(&count - ratio(bar - 1, 1) * &n)))
+                    .expect("a small span");
+                let time = tl.time_at(bar, span, &within);
+                Ok((bar, span, within, time))
+            }
+        }
+    }
+
+    /// The `unphase-result` text for the items (cycle index, phase), or the
+    /// first refusal: the summary, then each item in order.
+    pub fn unphase_doc(
+        request: &RefRequest,
+        cycle: &Cycle,
+        anchor: &BigRational,
+        items: &[(i128, BigRational)],
+        divisions: &BTreeSet<u64>,
+    ) -> Result<String, Fault> {
+        let tl = Tl::new(request);
+        let summary = summary_text(&tl, cycle)?;
+        let mut points = Vec::new();
+        for (index, (index_of_cycle, phase)) in items.iter().enumerate() {
+            let x = int(*index_of_cycle) + phase;
+            let (bar, span, fraction, time) =
+                place(&tl, cycle, anchor, &x).map_err(|why| match why {
+                    Placement::BeforeOrigin => Fault::BeforeOrigin(index),
+                    Placement::Bar => Fault::Bar(index),
+                })?;
+            points.push(
+                point_text(&tl, divisions, bar, span, &fraction, &time)
+                    .map_err(|_| Fault::TooWide)?,
+            );
+        }
+        Ok(format!(
+            "{{\"kind\":\"unphase-result\",\"version\":\"0.4\",{summary}\"points\":[{}],\"unavailableSpans\":[{}]}}",
+            points.join(","),
+            unavailable_spans(&tl.model, divisions).join(",")
+        ))
+    }
+
+    // -- coincidence ---------------------------------------------------------------------------------------------------
+
+    fn gcd_of(a: &BigRational, b: &BigRational) -> BigRational {
+        let (mut a, mut b) = (a.clone(), b.clone());
+        while b != int(0) {
+            let rest = &a % &b;
+            a = b;
+            b = rest;
+        }
+        a
+    }
+
+    /// The least common multiple of positive fractions: `x y / gcd(x, y)`,
+    /// folded over the list.
+    pub fn period_formula(lengths: &[BigRational]) -> BigRational {
+        lengths
+            .iter()
+            .skip(1)
+            .fold(lengths[0].clone(), |period, length| {
+                &period * length / gcd_of(&period, length)
+            })
+    }
+
+    /// The least positive length that is a whole multiple of every length, by
+    /// trying the multiples of the first one, or `None` when none of the first
+    /// `limit` multiples is.
+    pub fn period_search(lengths: &[BigRational], limit: u64) -> Option<BigRational> {
+        (1..=limit).find_map(|multiple| {
+            let period = &lengths[0] * int(i128::from(multiple));
+            lengths
+                .iter()
+                .all(|length| (&period / length).is_integer())
+                .then_some(period)
+        })
+    }
+
+    /// The `coincidence-result` text: the period, then `count` points from the
+    /// anchor, or the first refusal.
+    pub fn coincidence_doc(
+        request: &RefRequest,
+        cycles: &[Cycle],
+        anchor: &BigRational,
+        count: u64,
+        divisions: &BTreeSet<u64>,
+    ) -> Result<String, Fault> {
+        let tl = Tl::new(request);
+        let all_spans = cycles.iter().all(|cycle| cycle.unit == Unit::Spans);
+        if !equal_spans(&tl) {
+            let first_is_spans = cycles[0].unit == Unit::Spans;
+            if let Some(index) = cycles
+                .iter()
+                .position(|cycle| (cycle.unit == Unit::Spans) != first_is_spans)
+            {
+                return Err(Fault::UnitMix(index));
+            }
+        }
+        // The lengths the period is found in: span counts when every cycle is
+        // in spans, frames otherwise.
+        let lengths: Vec<BigRational> = cycles
+            .iter()
+            .map(|cycle| match unit_frames(&tl, cycle.unit) {
+                Some(unit) => &cycle.amount * unit,
+                None if all_spans => cycle.amount.clone(),
+                None => &cycle.amount * &tl.model.lengths[0],
+            })
+            .collect();
+        let period = period_formula(&lengths);
+        let multiples = &period / &lengths[0];
+        if multiples <= int(20_000) {
+            assert!(
+                period_search(&lengths, 20_000).as_ref() == Some(&period),
+                "the brute-force period search disagrees with the formula {period}"
+            );
+        }
+        let (frames, spans) = if all_spans {
+            let frames = cycle_frames(
+                &tl,
+                &Cycle {
+                    amount: period.clone(),
+                    unit: Unit::Spans,
+                },
+            );
+            (frames, Some(period.clone()))
+        } else {
+            (Some(period.clone()), None)
+        };
+        let fields = [Some(&period), frames.as_ref(), spans.as_ref()];
+        if fields.iter().flatten().any(|value| !fits(value)) {
+            return Err(Fault::TooWide);
+        }
+        let mut period_text = String::new();
+        if let Some(frames) = &frames {
+            period_text.push_str(&format!(
+                "\"periodFrames\":{},\"periodSeconds\":{},",
+                fraction_text(frames),
+                fraction_text(&(frames / ratio(tl.request.sample_rate, 1)))
+            ));
+        }
+        if let Some(spans) = &spans {
+            period_text.push_str(&format!("\"periodSpans\":{},", fraction_text(spans)));
+        }
+        // The points: the anchor plus k periods, all or nothing.
+        let step = Cycle {
+            amount: period,
+            unit: if all_spans { Unit::Spans } else { Unit::Frames },
+        };
+        let mut points = Vec::new();
+        for k in 0..count {
+            let (bar, span, fraction, time) =
+                place(&tl, &step, anchor, &int(i128::from(k))).map_err(|_| Fault::CountBar)?;
+            points.push(
+                point_text(&tl, divisions, bar, span, &fraction, &time)
+                    .map_err(|_| Fault::TooWide)?,
+            );
+        }
+        Ok(format!(
+            "{{\"kind\":\"coincidence-result\",\"version\":\"0.4\",{period_text}\"points\":[{}],\"unavailableSpans\":[{}]}}",
+            points.join(","),
+            unavailable_spans(&tl.model, divisions).join(",")
+        ))
+    }
+
+    // -- a request of the wire --------------------------------------------------------------------------------------------
+
+    fn division_set(divisions: &[WholeNumber]) -> BTreeSet<u64> {
+        divisions
+            .iter()
+            .map(|division| division.to_u64().expect("a small division"))
+            .collect()
+    }
+
+    /// The model's expected document for a request text of one of the five
+    /// operations (every success fixture), or its refusal.
+    pub fn expected_text(request: &str) -> Result<String, Fault> {
+        expected_text_with(request, BRUTE_BUDGET)
+    }
+
+    /// `expected_text` with the brute force allowed up to `budget` candidate
+    /// ticks for a window or a count.
+    pub fn expected_text_with(request: &str, budget: u128) -> Result<String, Fault> {
+        let decoded = decode_any_request(request.as_bytes())
+            .unwrap_or_else(|error| panic!("not a request: {error:?}: {request}"));
+        match decoded {
+            AnyRequest::Window(r) => {
+                let base = ref_request(&r.tempo, &r.meter, &r.beat_grouping, &r.sample_rate);
+                window_doc(
+                    &base,
+                    &WindowQuery {
+                        first: parse(r.window.first_frame.as_str()),
+                        end: parse(r.window.end_frame_exclusive.as_str()),
+                        divisions: division_set(&r.divisions),
+                        nearest_assign: r.assign.as_deref() == Some("nearest-frame"),
+                        rounding: r.frame_rounding.as_deref() == Some("nearest"),
+                    },
+                    budget,
+                )
+            }
+            AnyRequest::Count(r) => {
+                let base = ref_request(&r.tempo, &r.meter, &r.beat_grouping, &r.sample_rate);
+                count_doc(
+                    &base,
+                    &WindowQuery {
+                        first: parse(r.window.first_frame.as_str()),
+                        end: parse(r.window.end_frame_exclusive.as_str()),
+                        divisions: division_set(&r.divisions),
+                        nearest_assign: r.assign.as_deref() == Some("nearest-frame"),
+                        rounding: false,
+                    },
+                    budget,
+                )
+            }
+            AnyRequest::Phase(r) => {
+                let base = ref_request(&r.tempo, &r.meter, &r.beat_grouping, &r.sample_rate);
+                let tl = Tl::new(&base);
+                let anchor = r
+                    .anchor
+                    .as_ref()
+                    .map_or_else(|| int(0), |anchor| instant_time(&tl, anchor));
+                let points: Vec<BigRational> = r
+                    .points
+                    .iter()
+                    .map(|point| instant_time(&tl, point))
+                    .collect();
+                phase_doc(&base, &cycle_of(&r.cycle_length), &anchor, &points)
+            }
+            AnyRequest::Unphase(r) => {
+                let mut base = ref_request(&r.tempo, &r.meter, &r.beat_grouping, &r.sample_rate);
+                base.nearest = r.frame_rounding.as_deref() == Some("nearest");
+                let tl = Tl::new(&base);
+                let anchor = r
+                    .anchor
+                    .as_ref()
+                    .map_or_else(|| int(0), |anchor| instant_time(&tl, anchor));
+                let items: Vec<(i128, BigRational)> = r
+                    .items
+                    .iter()
+                    .map(|item| (parse(&item.cycle.to_string()), fraction_of(&item.phase)))
+                    .collect();
+                unphase_doc(
+                    &base,
+                    &cycle_of(&r.cycle_length),
+                    &anchor,
+                    &items,
+                    &division_set(&r.divisions),
+                )
+            }
+            AnyRequest::Coincidence(r) => {
+                let mut base = ref_request(&r.tempo, &r.meter, &r.beat_grouping, &r.sample_rate);
+                base.nearest = r.frame_rounding.as_deref() == Some("nearest");
+                let tl = Tl::new(&base);
+                let anchor = r
+                    .anchor
+                    .as_ref()
+                    .map_or_else(|| int(0), |anchor| instant_time(&tl, anchor));
+                let cycles: Vec<Cycle> = r.cycle_lengths.iter().map(cycle_of).collect();
+                coincidence_doc(
+                    &base,
+                    &cycles,
+                    &anchor,
+                    r.count
+                        .as_ref()
+                        .map_or(3, |count| count.to_u64().expect("a small count")),
+                    &division_set(&r.divisions),
+                )
+            }
+            other => panic!("not an operation of the 0.4 model: {other:?}"),
+        }
+    }
+}
+
+// ===========================================================================
+// The 0.4 operations: the model against the committed files and the engine
+// ===========================================================================
+
+mod v04_checks {
+    //! The independent model of `window`, `count`, `phase`, `unphase` and
+    //! `coincidence` (`super::v04`) against the committed fixtures and the
+    //! engine, which is only the system under test here (through the public
+    //! `answer_any_encoded` entry).
+    //!
+    //! * the 73 success documents of `fixtures/window`, `count`, `phase`,
+    //!   `unphase` and `coincidence` were derived by the Python model under
+    //!   `fixtures/derivation/`. The Rust model reproduces each of them byte for
+    //!   byte (the compact text of the committed `expected`, white space
+    //!   removed) and **writes none**: a disagreement is a finding, reported
+    //!   and not edited away. The engine must give the same text;
+    //! * the raw cases whose refusal the model decides (the endpoints, the
+    //!   position limit, the unit mix, before the origin, the last bar);
+    //! * seeded deterministic properties, each compared with the model at run
+    //!   time. The small ones run in every test run; the larger ones are
+    //!   `#[ignore]`d like the existing model checks and run with `--ignored`.
+
+    use std::collections::BTreeSet;
+    use std::fs;
+
+    use num_rational::BigRational;
+    use timetravel_contract::fixtures::{RawInput, parse_operation_example, parse_raw_input_case};
+    use timetravel_contract::{Answer, ContractError, ErrorCode, Position, encode_answer};
+    use timetravel_engine::api::answer_any_encoded;
+
+    use super::model::{RefRequest, distinct_fractions, ratio};
+    use super::operations::{fraction_text, numbers, rat, rounding, timeline_fields};
+    use super::timing::{BAR_LIMIT, ItemIn, Rng, Tl, Unit, item_text, random_timeline};
+    use super::v04::{self, Cycle, Fault, WindowQuery};
+    use super::{cases, fixtures_directory, text_difference};
+
+    /// The most candidate ticks the model's brute force looks at in a seeded
+    /// case before it falls back to the clipped enumeration alone.
+    const SEEDED_BUDGET: u128 = 60_000;
+
+    /// The most positions a seeded window may hold.
+    const SEEDED_POSITIONS: i128 = 5_000;
+
+    // -- helpers ---------------------------------------------------------------------
+
+    fn timeline_of(
+        tempo: &str,
+        numerator: u64,
+        denominator: u64,
+        grouping: &[u64],
+        rate: u64,
+    ) -> RefRequest {
+        RefRequest {
+            tempo_text: tempo.to_owned(),
+            note: "quarter".to_owned(),
+            dotted: false,
+            numerator,
+            denominator,
+            grouping: grouping.to_vec(),
+            sample_rate: rate,
+            nearest: false,
+            ..cases::base()
+        }
+    }
+
+    /// 120 BPM, 4/4, 48 kHz.
+    fn ta() -> RefRequest {
+        timeline_of("120", 4, 4, &[1, 1, 1, 1], 48_000)
+    }
+
+    /// 128 BPM, 4/4, 44.1 kHz: a bar of 82,687.5 frames.
+    fn tb() -> RefRequest {
+        timeline_of("128", 4, 4, &[1, 1, 1, 1], 44_100)
+    }
+
+    /// 120 BPM, 7/8 as 2+2+3, 48 kHz.
+    fn tc() -> RefRequest {
+        timeline_of("120", 7, 8, &[2, 2, 3], 48_000)
+    }
+
+    /// 130 BPM, 4/4, 48 kHz: `L` is not a whole number.
+    fn tf() -> RefRequest {
+        timeline_of("130", 4, 4, &[1, 1, 1, 1], 48_000)
+    }
+
+    /// 120 BPM, 10/8 as 2+3+2+3, 48 kHz.
+    fn tg() -> RefRequest {
+        timeline_of("120", 10, 8, &[2, 3, 2, 3], 48_000)
+    }
+
+    /// 60 BPM, 4/4, 1,000,000 Hz: every span is 1,000,000 frames.
+    fn tw() -> RefRequest {
+        timeline_of("60", 4, 4, &[1, 1, 1, 1], 1_000_000)
+    }
+
+    fn set_of(divisions: &[u64]) -> BTreeSet<u64> {
+        divisions.iter().copied().collect()
+    }
+
+    fn model_count(
+        base: &RefRequest,
+        first: i128,
+        end: i128,
+        divisions: &[u64],
+        nearest: bool,
+    ) -> i128 {
+        let tl = Tl::new(base);
+        let (lo, hi) = v04::interval(&tl, first, end, nearest);
+        v04::count_mobius(&tl, &set_of(divisions), &lo, &hi)
+    }
+
+    fn request_text(
+        base: &RefRequest,
+        operation: &str,
+        first: i128,
+        end: i128,
+        divisions: &BTreeSet<u64>,
+        assign: Option<&str>,
+        frame_rounding: bool,
+    ) -> String {
+        let divisions = if divisions.is_empty() {
+            String::new()
+        } else {
+            let list: Vec<u64> = divisions.iter().copied().collect();
+            format!(",\"divisions\":{}", numbers(&list))
+        };
+        let assign = assign.map_or_else(String::new, |word| format!(",\"assign\":\"{word}\""));
+        let frame_rounding = if frame_rounding {
+            ",\"frameRounding\":\"nearest\""
+        } else {
+            ""
+        };
+        format!(
+            "{{\"version\":\"0.4\",\"operation\":\"{operation}\",{},\"window\":{{\"firstFrame\":\"{first}\",\"endFrameExclusive\":\"{end}\"}}{divisions}{assign}{frame_rounding}}}",
+            timeline_fields(base)
+        )
+    }
+
+    fn ask(text: &str) -> Result<Answer, ContractError> {
+        answer_any_encoded(text.as_bytes())
+    }
+
+    fn engine_positions(text: &str) -> Vec<Position> {
+        match ask(text) {
+            Ok(Answer::Window(result)) => result.positions,
+            other => panic!("a window result was expected: {other:?}\n{text}"),
+        }
+    }
+
+    fn engine_count(text: &str) -> i128 {
+        match ask(text) {
+            Ok(Answer::Count(result)) => result.count.parse().expect("a count"),
+            other => panic!("a count result was expected: {other:?}\n{text}"),
+        }
+    }
+
+    /// The exact time of a position: `frame + remainder`.
+    fn position_time(position: &Position) -> BigRational {
+        let part = |text: &str| -> i128 { text.parse().expect("a decimal number") };
+        rat(part(&position.time.frame), 1)
+            + rat(
+                part(&position.time.remainder.numerator),
+                part(&position.time.remainder.denominator),
+            )
+    }
+
+    type Key = (u64, u64, String, String);
+
+    /// A window of the cap test: label, timeline, divisions, first frame, end
+    /// frame and whether the assignment is `nearest-frame`.
+    type CapCase = (&'static str, RefRequest, Vec<u64>, i128, i128, bool);
+
+    fn engine_key(position: &Position) -> Key {
+        (
+            position.coordinate.bar,
+            position.coordinate.span,
+            position.coordinate.fraction.numerator.clone(),
+            position.coordinate.fraction.denominator.clone(),
+        )
+    }
+
+    fn model_key(tick: &v04::Tick) -> Key {
+        (
+            tick.bar,
+            u64::try_from(tick.span + 1).expect("a small span"),
+            tick.fraction.numer().to_string(),
+            tick.fraction.denom().to_string(),
+        )
+    }
+
+    /// What the engine's error must say for the model's refusal.
+    fn assert_error_is(label: &str, operation: &str, fault: Fault, error: &ContractError) {
+        let (code, rule, limit, field): (ErrorCode, Option<&str>, Option<&str>, Option<String>) =
+            match fault {
+                Fault::End => (
+                    ErrorCode::LimitExceeded,
+                    None,
+                    Some("bar-number"),
+                    Some("window.endFrameExclusive".to_owned()),
+                ),
+                Fault::Positions => (ErrorCode::LimitExceeded, None, Some("positions"), None),
+                Fault::UnitMix(index) => (
+                    ErrorCode::InvalidField,
+                    Some("unit-mix"),
+                    None,
+                    Some(format!("cycleLengths[{index}].unit")),
+                ),
+                Fault::BeforeOrigin(index) => (
+                    ErrorCode::InvalidField,
+                    Some("before-origin"),
+                    None,
+                    Some(format!("items[{index}].cycle")),
+                ),
+                Fault::Bar(index) => (
+                    ErrorCode::LimitExceeded,
+                    None,
+                    Some("bar-number"),
+                    Some(if operation == "unphase" {
+                        format!("items[{index}].cycle")
+                    } else {
+                        format!("points[{index}]")
+                    }),
+                ),
+                Fault::CountBar => (
+                    ErrorCode::LimitExceeded,
+                    None,
+                    Some("bar-number"),
+                    Some("count".to_owned()),
+                ),
+                Fault::TooWide => (ErrorCode::UnrepresentableValue, None, None, None),
+            };
+        assert_eq!(error.code, code, "{label}: {fault:?}: {error:?}");
+        if fault != Fault::TooWide {
+            assert_eq!(error.field, field, "{label}: {fault:?}");
+            assert_eq!(error.rule.as_deref(), rule, "{label}: {fault:?}");
+            assert_eq!(
+                error.limit.as_ref().map(|limit| limit.name.as_str()),
+                limit,
+                "{label}: {fault:?}"
+            );
+        }
+    }
+
+    /// The engine says what the model says: the same text, or the error the
+    /// model's refusal names. Returns whether it was an answer.
+    fn assert_engine_agrees(
+        label: &str,
+        operation: &str,
+        request: &str,
+        model: Result<String, Fault>,
+    ) -> bool {
+        match (model, ask(request)) {
+            (Ok(text), Ok(answer)) => {
+                let written = encode_answer(&answer);
+                assert!(
+                    written == text,
+                    "{label}: the engine and the model disagree: {}\n{request}",
+                    text_difference(&written, &text)
+                );
+                true
+            }
+            (Err(fault), Err(error)) => {
+                assert_error_is(label, operation, fault, &error);
+                false
+            }
+            (Ok(_), Err(error)) => {
+                panic!("{label}: the engine refuses what the model answers: {error:?}\n{request}")
+            }
+            (Err(fault), Ok(_)) => {
+                panic!("{label}: the engine answers what the model refuses ({fault:?})\n{request}")
+            }
+        }
+    }
+
+    // -- random inputs -------------------------------------------------------------------
+
+    /// Divisions that keep the brute force small, now and then one too fine for
+    /// most spans.
+    fn divisions_of(rng: &mut Rng) -> BTreeSet<u64> {
+        const POOL: [u64; 17] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 12, 16, 24, 32, 48, 60, 64, 100];
+        let count = rng.below(3) + 1;
+        let mut set: BTreeSet<u64> = (0..count).map(|_| rng.pick(&POOL)).collect();
+        match rng.below(10) {
+            0 => {
+                set.insert(1_000);
+            }
+            1 => {
+                set.insert(30_000);
+            }
+            _ => {}
+        }
+        set
+    }
+
+    fn random_bar(rng: &mut Rng) -> u64 {
+        match rng.below(8) {
+            0 => 1,
+            1 => BAR_LIMIT,
+            2 => 2,
+            _ => rng.below(3_000) + 1,
+        }
+    }
+
+    fn random_span(rng: &mut Rng, tl: &Tl) -> usize {
+        usize::try_from(rng.below(u64::try_from(tl.spans()).expect("small"))).expect("small")
+    }
+
+    fn random_fraction(rng: &mut Rng) -> BigRational {
+        let q = i128::from(rng.below(6)) + 1;
+        rat(i128::from(rng.below(u64::try_from(q).expect("small"))), q)
+    }
+
+    /// A whole-frame window `[first, end)`, often near a tick, a bar line or the
+    /// endpoint, never beyond the endpoint of its assignment.
+    fn random_frames(rng: &mut Rng, tl: &Tl, nearest: bool) -> (i128, i128) {
+        let endpoint = v04::endpoint(tl, nearest);
+        let near = v04::to_i128(
+            &tl.time_at(random_bar(rng), random_span(rng, tl), &random_fraction(rng))
+                .floor(),
+        );
+        let first = if rng.below(8) == 0 {
+            endpoint - i128::from(rng.below(3_000))
+        } else {
+            near + i128::from(rng.below(5)) - 2
+        }
+        .clamp(0, endpoint);
+        let length = i128::from(rng.pick(&[0_u64, 1, 2, 5, 40, 500, 5_000, 40_000]));
+        (first, (first + length).min(endpoint))
+    }
+
+    /// An instant as the request writes it, with its time in frames.
+    fn random_instant(rng: &mut Rng, tl: &Tl) -> (String, BigRational) {
+        let bar = random_bar(rng);
+        let span = random_span(rng, tl);
+        let fraction = random_fraction(rng);
+        let tick = tl.time_at(bar, span, &fraction);
+        match rng.below(3) {
+            0 => (
+                format!(
+                    "{{\"coordinate\":{{\"bar\":{bar},\"span\":{},\"fraction\":{}}}}}",
+                    span + 1,
+                    fraction_text(&fraction)
+                ),
+                tick,
+            ),
+            1 => {
+                let shift = if bar == BAR_LIMIT {
+                    v04::int(0)
+                } else {
+                    rat(i128::from(rng.below(5)), i128::from(rng.below(4)) + 1)
+                };
+                let time = tick + shift;
+                let frame = time.floor();
+                let rest = &time - &frame;
+                let json = if rest == v04::int(0) {
+                    format!("{{\"frame\":\"{}\"}}", frame.to_integer())
+                } else {
+                    format!(
+                        "{{\"frame\":\"{}\",\"remainder\":{}}}",
+                        frame.to_integer(),
+                        fraction_text(&rest)
+                    )
+                };
+                (json, time)
+            }
+            _ => {
+                let seconds = &tick / ratio(tl.request.sample_rate, 1);
+                (format!("{{\"seconds\":{}}}", fraction_text(&seconds)), tick)
+            }
+        }
+    }
+
+    fn random_cycle(rng: &mut Rng, units: &[Unit]) -> (String, Cycle) {
+        let unit = rng.pick(units);
+        let (numerator, denominator) = match unit {
+            Unit::Frames => (rng.below(9_000) + 1, rng.below(3) + 1),
+            _ => (rng.below(9) + 1, rng.below(4) + 1),
+        };
+        let amount = rat(i128::from(numerator), i128::from(denominator));
+        (
+            format!(
+                "{{\"amount\":{},\"unit\":\"{}\"}}",
+                fraction_text(&amount),
+                unit.word()
+            ),
+            Cycle { amount, unit },
+        )
+    }
+
+    fn anchor_member(anchor: Option<&str>) -> String {
+        anchor.map_or_else(String::new, |anchor| format!(",\"anchor\":{anchor}"))
+    }
+
+    /// A `phase`, `unphase` or `coincidence`-style request around one cycle.
+    fn cycle_request(
+        base: &RefRequest,
+        operation: &str,
+        cycle: &str,
+        anchor: Option<&str>,
+        tail: &str,
+    ) -> String {
+        format!(
+            "{{\"version\":\"0.4\",\"operation\":\"{operation}\",{},\"cycleLength\":{cycle}{}{tail}}}",
+            timeline_fields(base),
+            anchor_member(anchor)
+        )
+    }
+
+    fn coordinate_instant(position: &Position) -> String {
+        let coordinate = &position.coordinate;
+        format!(
+            "{{\"coordinate\":{{\"bar\":{},\"span\":{},\"fraction\":{{\"numerator\":\"{}\",\"denominator\":\"{}\"}}}}}}",
+            coordinate.bar,
+            coordinate.span,
+            coordinate.fraction.numerator,
+            coordinate.fraction.denominator
+        )
+    }
+
+    fn divisions_member(divisions: &BTreeSet<u64>) -> String {
+        if divisions.is_empty() {
+            String::new()
+        } else {
+            let list: Vec<u64> = divisions.iter().copied().collect();
+            format!(",\"divisions\":{}", numbers(&list))
+        }
+    }
+
+    // -- the committed files ---------------------------------------------------------------
+
+    /// The compact text of the `expected` member of a committed file.
+    fn committed_expected_text(text: &str) -> String {
+        let start = text.find("\"expected\":").expect("an expected member") + "\"expected\":".len();
+        let body = text[start..]
+            .trim_end()
+            .strip_suffix('}')
+            .expect("the fixture object closes after its expected member");
+        body.chars().filter(|c| !c.is_whitespace()).collect()
+    }
+
+    fn fixture_paths(folder: &str) -> Vec<std::path::PathBuf> {
+        let mut paths: Vec<std::path::PathBuf> = fs::read_dir(fixtures_directory().join(folder))
+            .unwrap_or_else(|error| panic!("{folder}: {error}"))
+            .map(|entry| entry.expect("a readable entry").path())
+            .filter(|path| {
+                path.extension()
+                    .is_some_and(|extension| extension == "json")
+            })
+            .collect();
+        paths.sort();
+        paths
+    }
+
+    /// The model, and the engine, reproduce every committed file of a folder.
+    fn reproduce(folder: &str, files: usize) {
+        reproduce_with(folder, files, v04::BRUTE_BUDGET);
+    }
+
+    fn reproduce_with(folder: &str, files: usize, budget: u128) {
+        let paths = fixture_paths(folder);
+        assert_eq!(paths.len(), files, "the files of fixtures/{folder}");
+        for path in paths {
+            let text = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let example = parse_operation_example(&text)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+            let committed = committed_expected_text(&text);
+            let model = v04::expected_text_with(&example.request, budget).unwrap_or_else(|fault| {
+                panic!(
+                    "{}: the model refuses a recorded success: {fault:?}",
+                    example.name
+                )
+            });
+            assert!(
+                model == committed,
+                "{}: the Rust model and the Python derivation disagree: {}",
+                example.name,
+                text_difference(&committed, &model)
+            );
+            let engine = ask(&example.request).unwrap_or_else(|error| {
+                panic!("{}: the engine refuses it: {error:?}", example.name)
+            });
+            let written = encode_answer(&engine);
+            assert!(
+                written == committed,
+                "{}: the engine and the committed file disagree: {}",
+                example.name,
+                text_difference(&committed, &written)
+            );
+        }
+    }
+
+    #[test]
+    fn v04_the_model_reproduces_every_committed_window_file() {
+        reproduce("window", 31);
+    }
+
+    #[test]
+    fn v04_the_model_reproduces_every_committed_count_file() {
+        reproduce("count", 13);
+    }
+
+    #[test]
+    fn v04_the_model_reproduces_every_committed_phase_file() {
+        reproduce("phase", 12);
+    }
+
+    #[test]
+    fn v04_the_model_reproduces_every_committed_unphase_file() {
+        reproduce("unphase", 6);
+    }
+
+    #[test]
+    fn v04_the_model_reproduces_every_committed_coincidence_file() {
+        reproduce("coincidence", 11);
+    }
+
+    #[test]
+    fn v04_the_model_refusals_are_the_errors_the_raw_cases_record() {
+        let cases: [(&str, &str, Fault); 12] = [
+            ("window-beyond-the-endpoint-time", "window", Fault::End),
+            (
+                "window-beyond-the-endpoint-nearest-frame",
+                "window",
+                Fault::End,
+            ),
+            (
+                "window-beyond-the-endpoint-fractional-end",
+                "window",
+                Fault::End,
+            ),
+            ("count-beyond-the-endpoint-time", "count", Fault::End),
+            (
+                "count-beyond-the-endpoint-nearest-frame",
+                "count",
+                Fault::End,
+            ),
+            ("window-5001-bars-over-the-cap", "window", Fault::Positions),
+            (
+                "window-one-beyond-the-positions-limit",
+                "window",
+                Fault::Positions,
+            ),
+            (
+                "coincidence-point-beyond-the-last-bar",
+                "coincidence",
+                Fault::CountBar,
+            ),
+            ("coincidence-unit-mix", "coincidence", Fault::UnitMix(1)),
+            ("unphase-before-origin", "unphase", Fault::BeforeOrigin(0)),
+            ("unphase-bar-beyond-the-limit", "unphase", Fault::Bar(0)),
+            ("phase-instant-beyond-the-last-bar", "phase", Fault::Bar(0)),
+        ];
+        for (name, operation, fault) in cases {
+            let path = fixtures_directory()
+                .join("raw")
+                .join(format!("{name}.json"));
+            let text = fs::read_to_string(&path)
+                .unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+            let case = parse_raw_input_case(&text)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+            let RawInput::Text(request) = &case.input else {
+                panic!("{name}: a text case");
+            };
+            assert_eq!(v04::expected_text(request), Err(fault), "{name}: the model");
+            assert_error_is(name, operation, fault, &case.expected);
+            let engine = ask(request).expect_err("the engine refuses it");
+            assert_error_is(name, operation, fault, &engine);
+        }
+    }
+
+    // -- hand-worked numbers -------------------------------------------------------------------
+
+    #[test]
+    fn v04_hand_worked_numbers_of_the_contract() {
+        // The endpoints: TA's L is a whole number, TF's is 89,501,538,461 + 7/13.
+        let (tl_a, tl_f) = (Tl::new(&ta()), Tl::new(&tf()));
+        assert_eq!(v04::endpoint(&tl_a, false), 96_960_000_000);
+        assert_eq!(v04::endpoint(&tl_a, true), 96_960_000_001);
+        assert_eq!(v04::end_of(&tl_f), rat(1_163_520_000_000, 13));
+        assert_eq!(v04::endpoint(&tl_f, false), 89_501_538_462);
+        assert_eq!(v04::endpoint(&tl_f, true), 89_501_538_463);
+        // 3.1: a bar, 8 bars, 32 bars and the cap, divisions 5 and 6.
+        let counts = |end: i128| model_count(&ta(), 0, end, &[5, 6], false);
+        assert_eq!(counts(96_000), 40);
+        assert_eq!(counts(768_000), 320);
+        assert_eq!(counts(3_072_000), 1_280);
+        assert_eq!(counts(480_000_000), 200_000);
+        assert_eq!(counts(480_096_000), 200_040);
+        // Eight divisions: 44,800 ticks a bar, so 4 bars are within the cap and 5 are not.
+        let dense = [1_000, 1_500, 2_000, 2_400, 3_000, 4_000, 4_800, 6_000];
+        assert_eq!(model_count(&ta(), 0, 96_000, &dense, false), 44_800);
+        assert_eq!(model_count(&ta(), 0, 384_000, &dense, false), 179_200);
+        assert_eq!(model_count(&ta(), 0, 480_000, &dense, false), 224_000);
+        // 12 divisions: 624 a bar.
+        let twelve = [5, 6, 7, 9, 10, 12, 16, 24, 32, 48, 60, 64];
+        assert_eq!(model_count(&ta(), 0, 96_000, &twelve, false), 624);
+        // CT2 and CT3 on the one-million-hertz timeline.
+        assert_eq!(
+            model_count(&tw(), 0, 4_000_000, &[250_000], false),
+            1_000_000
+        );
+        assert_eq!(
+            model_count(&tw(), 0, 4_000_000_000_000, &[1_000_000, 250_000, 3], false),
+            4_000_008_000_000
+        );
+        // Two ticks that round to one sample are two ticks.
+        assert_eq!(model_count(&ta(), 1, 2, &[24_000, 23_999], false), 2);
+    }
+
+    #[test]
+    fn v04_hand_worked_exact_sections_of_the_bar_line_at_82687_and_a_half() {
+        // 3.2 (2): TB, divisions [4]. Bar 1 is [0, 82,687.5); its covering window
+        // [0, 82,688) holds 17 ticks, the 17th being the bar-2 downbeat, which
+        // the exact filter drops: 16. Bar 2 is [82,687.5, 165,375); its covering
+        // window [82,687, 165,375) holds 16 and the filter drops none.
+        let tl = Tl::new(&tb());
+        let divisions = set_of(&[4]);
+        let (lo, hi) = v04::interval(&tl, 0, 82_688, false);
+        assert_eq!(v04::count_mobius(&tl, &divisions, &lo, &hi), 17);
+        let (lo, hi) = v04::interval(&tl, 82_687, 82_688, false);
+        assert_eq!(v04::count_mobius(&tl, &divisions, &lo, &hi), 1);
+        let bar_one = v04::brute_ticks(&tl, &divisions, &v04::int(0), &rat(165_375, 2));
+        assert_eq!(bar_one.len(), 16);
+        let (lo, hi) = v04::interval(&tl, 82_687, 165_375, false);
+        let covering = v04::brute_ticks(&tl, &divisions, &lo, &hi);
+        assert_eq!(covering.len(), 16);
+        assert_eq!(covering[0].bar, 2);
+        assert_eq!(covering[0].time_of(&tl), rat(165_375, 2));
+        let bar_two = v04::brute_ticks(&tl, &divisions, &rat(165_375, 2), &rat(165_375, 1));
+        assert_eq!(bar_two, covering);
+    }
+
+    #[test]
+    fn v04_the_high_divisor_count_workload_has_the_numbers_of_the_contract() {
+        const HIGH: [u64; 64] = [
+            332_640, 360_360, 393_120, 415_800, 443_520, 471_240, 480_480, 491_400, 498_960,
+            514_080, 524_160, 526_680, 540_540, 554_400, 556_920, 574_560, 582_120, 589_680,
+            600_600, 604_800, 617_760, 622_440, 628_320, 637_560, 642_600, 655_200, 665_280,
+            685_440, 687_960, 693_000, 695_520, 702_240, 706_860, 718_200, 720_720, 739_200,
+            742_560, 748_440, 753_480, 756_000, 766_080, 771_120, 772_200, 776_160, 785_400,
+            786_240, 790_020, 803_880, 807_840, 813_960, 831_600, 856_800, 861_840, 887_040,
+            900_900, 907_200, 917_280, 926_640, 942_480, 957_600, 960_960, 970_200, 982_800,
+            997_920,
+        ];
+        assert_eq!(set_of(&HIGH).len(), 64);
+        // One span: the Moebius count and the independent sum of Euler's phi.
+        assert_eq!(
+            v04::span_ticks(&HIGH, &v04::int(0), &v04::int(1)),
+            28_428_240
+        );
+        assert_eq!(i128::from(distinct_fractions(&HIGH)), 28_428_240);
+        // A bar and a million bars, by the model and by the engine.
+        for (end, ticks) in [
+            (4_000_000_i128, 113_712_960_i128),
+            (4_000_000_000_000, 113_712_960_000_000),
+        ] {
+            assert_eq!(model_count(&tw(), 0, end, &HIGH, false), ticks);
+            let text = request_text(&tw(), "count", 0, end, &set_of(&HIGH), None, false);
+            assert_eq!(engine_count(&text), ticks);
+        }
+    }
+
+    // -- the endpoints and the last tick ---------------------------------------------------------
+
+    #[test]
+    fn v04_the_endpoints_are_valid_one_frame_beyond_is_refused_and_the_last_tick_is_retrievable() {
+        for (name, base) in [
+            ("TA", ta()),
+            ("TF", tf()),
+            ("TG", tg()),
+            ("TC", tc()),
+            ("TB", tb()),
+        ] {
+            let tl = Tl::new(&base);
+            let divisions = set_of(&[7]);
+            for nearest in [false, true] {
+                let word = if nearest { "nearest-frame" } else { "time" };
+                let endpoint = v04::endpoint(&tl, nearest);
+                for (end, valid) in [(endpoint, true), (endpoint + 1, false)] {
+                    let label = format!("{name} {word} end {end}");
+                    let query = WindowQuery {
+                        first: endpoint - 3,
+                        end,
+                        divisions: divisions.clone(),
+                        nearest_assign: nearest,
+                        rounding: false,
+                    };
+                    for operation in ["window", "count"] {
+                        let text = request_text(
+                            &base,
+                            operation,
+                            endpoint - 3,
+                            end,
+                            &divisions,
+                            Some(word),
+                            false,
+                        );
+                        let model = if operation == "window" {
+                            v04::window_doc(&base, &query, v04::BRUTE_BUDGET)
+                        } else {
+                            v04::count_doc(&base, &query, v04::BRUTE_BUDGET)
+                        };
+                        assert_eq!(model.is_ok(), valid, "{label} {operation}");
+                        assert_engine_agrees(&label, operation, &text, model);
+                    }
+                }
+                // The last tick of the timeline is in its assigned bin, which is
+                // never beyond the endpoint.
+                let end_of = v04::end_of(&tl);
+                let last_bar = (&end_of - tl.bar_length().clone(), end_of);
+                let ticks = v04::brute_ticks(&tl, &divisions, &last_bar.0, &last_bar.1);
+                let last = ticks.last().expect("the last bar has ticks");
+                let time = last.time_of(&tl);
+                let shifted = if nearest {
+                    &time + rat(1, 2)
+                } else {
+                    time.clone()
+                };
+                let bin = v04::to_i128(&shifted.floor());
+                assert!(bin < endpoint, "{name} {word}: the bin of the last tick");
+                let text =
+                    request_text(&base, "window", bin, bin + 1, &divisions, Some(word), false);
+                let keys: Vec<Key> = engine_positions(&text).iter().map(engine_key).collect();
+                assert!(
+                    keys.contains(&model_key(last)),
+                    "{name} {word}: the last tick is not in its bin {bin}"
+                );
+            }
+        }
+    }
+
+    // -- seeded properties: window and count ---------------------------------------------------------
+
+    #[test]
+    fn v04_seeded_count_equals_the_window_length_and_the_model_in_both_assignments() {
+        let mut rng = Rng(0x0400_C0DE);
+        let (mut compared, mut with_positions) = (0_u32, 0_u32);
+        for case in 0..80_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let divisions = divisions_of(&mut rng);
+            let nearest_assign = case % 2 == 1;
+            let (first, end) = random_frames(&mut rng, &tl, nearest_assign);
+            let (lo, hi) = v04::interval(&tl, first, end, nearest_assign);
+            let count = v04::count_mobius(&tl, &divisions, &lo, &hi);
+            if count > SEEDED_POSITIONS {
+                continue;
+            }
+            let frame_rounding = rng.below(3) == 0;
+            let assign = if nearest_assign {
+                Some("nearest-frame")
+            } else if rng.below(2) == 0 {
+                Some("time")
+            } else {
+                None
+            };
+            let query = WindowQuery {
+                first,
+                end,
+                divisions: divisions.clone(),
+                nearest_assign,
+                rounding: frame_rounding,
+            };
+            let label = format!("case {case}");
+            let window = request_text(
+                &base,
+                "window",
+                first,
+                end,
+                &divisions,
+                assign,
+                frame_rounding,
+            );
+            let counted = request_text(&base, "count", first, end, &divisions, assign, false);
+            assert!(assert_engine_agrees(
+                &label,
+                "window",
+                &window,
+                v04::window_doc(&base, &query, SEEDED_BUDGET)
+            ));
+            assert!(assert_engine_agrees(
+                &label,
+                "count",
+                &counted,
+                v04::count_doc(&base, &query, SEEDED_BUDGET)
+            ));
+            // The engine's two answers agree with each other and with the model.
+            let positions = engine_positions(&window).len();
+            assert_eq!(i128::try_from(positions).expect("small"), count, "{label}");
+            assert_eq!(engine_count(&counted), count, "{label}");
+            compared += 1;
+            with_positions += u32::from(positions > 0);
+        }
+        assert!(compared >= 50, "{compared} windows compared");
+        assert!(with_positions >= 30, "{with_positions} windows held a tick");
+    }
+
+    #[test]
+    fn v04_seeded_adjacent_windows_tile_under_both_assignments_including_the_endpoint() {
+        let mut rng = Rng(0x0400_711E);
+        let (mut checked, mut at_endpoint, mut non_empty) = (0_u32, 0_u32, 0_u32);
+        for case in 0..90_u32 {
+            let nearest_assign = case % 2 == 1;
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let divisions = divisions_of(&mut rng);
+            let endpoint = v04::endpoint(&tl, nearest_assign);
+            let (a, c) = if case % 3 == 0 {
+                (
+                    (endpoint - 1 - i128::from(rng.below(2_500))).max(0),
+                    endpoint,
+                )
+            } else {
+                random_frames(&mut rng, &tl, nearest_assign)
+            };
+            let b = a + i128::from(rng.below(u64::try_from(c - a + 1).expect("small")));
+            let (lo, hi) = v04::interval(&tl, a, c, nearest_assign);
+            if v04::count_mobius(&tl, &divisions, &lo, &hi) > SEEDED_POSITIONS {
+                continue;
+            }
+            let word = Some(if nearest_assign {
+                "nearest-frame"
+            } else {
+                "time"
+            });
+            let first = engine_positions(&request_text(
+                &base, "window", a, b, &divisions, word, false,
+            ));
+            let second = engine_positions(&request_text(
+                &base, "window", b, c, &divisions, word, false,
+            ));
+            let whole = engine_positions(&request_text(
+                &base, "window", a, c, &divisions, word, false,
+            ));
+            let mut joined = first;
+            joined.extend(second);
+            assert_eq!(
+                joined, whole,
+                "case {case}: [{a}, {b}) and [{b}, {c}) tile [{a}, {c})"
+            );
+            // Each tick once, and exactly the model's ticks of [a, c).
+            let keys: Vec<Key> = whole.iter().map(engine_key).collect();
+            let unique: BTreeSet<&Key> = keys.iter().collect();
+            assert_eq!(unique.len(), keys.len(), "case {case}: no tick twice");
+            let ticks = v04::brute_ticks(&tl, &divisions, &lo, &hi);
+            let expected: Vec<Key> = ticks.iter().map(model_key).collect();
+            assert_eq!(keys, expected, "case {case}");
+            checked += 1;
+            at_endpoint += u32::from(c == endpoint);
+            non_empty += u32::from(!whole.is_empty());
+        }
+        assert!(checked >= 50, "{checked} tilings");
+        assert!(at_endpoint >= 15, "{at_endpoint} tilings to the endpoint");
+        assert!(non_empty >= 25, "{non_empty} tilings held a tick");
+    }
+
+    #[test]
+    fn v04_seeded_exact_sections_by_covering_window_equal_a_brute_force_exact_selection() {
+        let mut rng = Rng(0x0400_5EC7);
+        let (mut checked, mut dropped, mut kept_total) = (0_u32, 0_usize, 0_usize);
+        for case in 0..80_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let divisions = divisions_of(&mut rng);
+            let tick = tl.time_at(
+                random_bar(&mut rng),
+                random_span(&mut rng, &tl),
+                &random_fraction(&mut rng),
+            );
+            let a = (tick + rat(i128::from(rng.below(9)) - 4, i128::from(rng.below(4)) + 1))
+                .max(v04::int(0));
+            let b = (&a + rat(i128::from(rng.below(3_000)), i128::from(rng.below(5)) + 1))
+                .min(v04::end_of(&tl));
+            if b < a {
+                continue;
+            }
+            // The covering window [floor a, ceil b), assigned by time.
+            let first = v04::to_i128(&a.floor());
+            let end = v04::to_i128(&b.ceil());
+            let (lo, hi) = v04::interval(&tl, first, end, false);
+            if v04::count_mobius(&tl, &divisions, &lo, &hi) > SEEDED_POSITIONS {
+                continue;
+            }
+            let text = request_text(&base, "window", first, end, &divisions, Some("time"), false);
+            let covering = engine_positions(&text);
+            let kept: Vec<Key> = covering
+                .iter()
+                .filter(|position| {
+                    let time = position_time(position);
+                    a <= time && time < b
+                })
+                .map(engine_key)
+                .collect();
+            let exact: Vec<Key> = v04::brute_ticks(&tl, &divisions, &a, &b)
+                .iter()
+                .map(model_key)
+                .collect();
+            assert_eq!(kept, exact, "case {case}: the section [{a}, {b})");
+            dropped += covering.len() - kept.len();
+            kept_total += kept.len();
+            checked += 1;
+        }
+        assert!(checked >= 50, "{checked} sections");
+        assert!(dropped > 0, "the filter dropped a slack tick at least once");
+        assert!(kept_total > 50, "{kept_total} ticks kept");
+    }
+
+    #[test]
+    fn v04_the_positions_limit_is_decided_from_the_count_before_any_position_is_built() {
+        let dense: Vec<u64> = vec![1_000, 1_500, 2_000, 2_400, 3_000, 4_000, 4_800, 6_000];
+        let cases: Vec<CapCase> = vec![
+            ("TA a bar", ta(), vec![5, 6], 0, 96_000, false),
+            ("TA 5000 bars", ta(), vec![5, 6], 0, 480_000_000, false),
+            ("TA 5001 bars", ta(), vec![5, 6], 0, 480_096_000, false),
+            (
+                "TA 5001 bars nearest",
+                ta(),
+                vec![5, 6],
+                0,
+                480_096_000,
+                true,
+            ),
+            ("dense 4 bars", ta(), dense.clone(), 0, 384_000, false),
+            ("dense 5 bars", ta(), dense.clone(), 0, 480_000, false),
+            ("TW a bar", tw(), vec![250_000], 0, 4_000_000, false),
+            ("TW a bar nearest", tw(), vec![250_000], 1, 4_000_001, true),
+            (
+                "TW a million bars",
+                tw(),
+                vec![1_000_000, 250_000, 3],
+                0,
+                4_000_000_000_000,
+                false,
+            ),
+            (
+                "TA 200,001 of division 6",
+                ta(),
+                vec![6],
+                0,
+                800_000_001,
+                false,
+            ),
+            (
+                "TA 200,000 of division 6",
+                ta(),
+                vec![6],
+                0,
+                800_000_000,
+                false,
+            ),
+        ];
+        let mut refused = 0;
+        let mut answered = 0;
+        for (label, base, divisions, first, end, nearest) in &cases {
+            let divisions = set_of(divisions);
+            let word = Some(if *nearest { "nearest-frame" } else { "time" });
+            let count = {
+                let tl = Tl::new(base);
+                let (lo, hi) = v04::interval(&tl, *first, *end, *nearest);
+                v04::count_mobius(&tl, &divisions, &lo, &hi)
+            };
+            let counted = request_text(base, "count", *first, *end, &divisions, word, false);
+            assert_eq!(engine_count(&counted), count, "{label}: count");
+            let window = request_text(base, "window", *first, *end, &divisions, word, false);
+            if count > v04::CAP {
+                let error = ask(&window).expect_err("a window above the cap is refused");
+                assert_error_is(label, "window", Fault::Positions, &error);
+                assert_eq!(
+                    error.limit.as_ref().map(|l| l.value.as_str()),
+                    Some("200000")
+                );
+                refused += 1;
+            } else if count <= SEEDED_POSITIONS {
+                assert_eq!(
+                    i128::try_from(engine_positions(&window).len()).expect("small"),
+                    count,
+                    "{label}"
+                );
+                answered += 1;
+            }
+        }
+        assert!(refused >= 6, "{refused} refusals");
+        assert!(answered >= 1, "{answered} answered windows");
+
+        // At the threshold itself: the largest end whose count is within the cap
+        // is counted by the engine and the next frame is refused as a window.
+        let tl = Tl::new(&ta());
+        let divisions = set_of(&dense);
+        let count_at = |end: i128| {
+            let (lo, hi) = v04::interval(&tl, 0, end, false);
+            v04::count_mobius(&tl, &divisions, &lo, &hi)
+        };
+        let (mut low, mut high) = (0_i128, 480_000_i128);
+        assert!(count_at(low) <= v04::CAP && count_at(high) > v04::CAP);
+        while high - low > 1 {
+            let middle = (low + high) / 2;
+            if count_at(middle) <= v04::CAP {
+                low = middle;
+            } else {
+                high = middle;
+            }
+        }
+        assert!(count_at(low) <= v04::CAP && count_at(low + 1) > v04::CAP);
+        let at = request_text(&ta(), "count", 0, low, &divisions, None, false);
+        assert_eq!(engine_count(&at), count_at(low));
+        let beyond = request_text(&ta(), "count", 0, low + 1, &divisions, None, false);
+        assert_eq!(engine_count(&beyond), count_at(low + 1));
+        let refusal = ask(&request_text(
+            &ta(),
+            "window",
+            0,
+            low + 1,
+            &divisions,
+            None,
+            false,
+        ))
+        .expect_err("one frame above the cap");
+        assert_error_is("threshold", "window", Fault::Positions, &refusal);
+    }
+
+    #[test]
+    fn v04_seeded_long_windows_are_counted_by_the_engine_as_the_model_counts_them() {
+        let mut rng = Rng(0x0400_CA95);
+        let pool: [u64; 12] = [
+            1_000, 1_500, 2_000, 2_400, 3_000, 4_000, 4_800, 6_000, 5, 6, 24_000, 7,
+        ];
+        let (mut refused, mut small) = (0_u32, 0_u32);
+        for case in 0..40_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let nearest_assign = case % 2 == 0;
+            let divisions: BTreeSet<u64> = (0..rng.below(4) + 1).map(|_| rng.pick(&pool)).collect();
+            let endpoint = v04::endpoint(&tl, nearest_assign);
+            let first = v04::to_i128(&tl.time_at(random_bar(&mut rng), 0, &v04::int(0)).floor())
+                .min(endpoint);
+            let end = (first
+                + i128::from(rng.pick(&[3_u64, 3_000, 500_000, 5_000_000, 50_000_000])))
+            .min(endpoint);
+            let (lo, hi) = v04::interval(&tl, first, end, nearest_assign);
+            let count = v04::count_mobius(&tl, &divisions, &lo, &hi);
+            let word = Some(if nearest_assign {
+                "nearest-frame"
+            } else {
+                "time"
+            });
+            assert_eq!(
+                engine_count(&request_text(
+                    &base, "count", first, end, &divisions, word, false
+                )),
+                count,
+                "case {case}"
+            );
+            let window = request_text(&base, "window", first, end, &divisions, word, false);
+            if count > v04::CAP {
+                let error = ask(&window).expect_err("above the cap");
+                assert_error_is(&format!("case {case}"), "window", Fault::Positions, &error);
+                refused += 1;
+            } else if count <= 1_500 {
+                assert_eq!(
+                    i128::try_from(engine_positions(&window).len()).expect("small"),
+                    count,
+                    "case {case}"
+                );
+                small += 1;
+            }
+        }
+        assert!(refused >= 3, "{refused} windows above the cap");
+        assert!(small >= 10, "{small} small windows built");
+    }
+
+    // -- seeded properties: phase, unphase and coincidence -----------------------------------------------------
+
+    #[test]
+    fn v04_seeded_phase_and_unphase_are_exact_inverses_in_both_directions() {
+        let mut rng = Rng(0x0400_9A5E);
+        let (mut forward, mut backward, mut refused) = (0_u32, 0_u32, 0_u32);
+        for case in 0..80_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let (cycle_json, cycle) = random_cycle(&mut rng, &Unit::ALL);
+            let (anchor_json, anchor) = if rng.below(2) == 0 {
+                (None, v04::int(0))
+            } else {
+                let (json, time) = random_instant(&mut rng, &tl);
+                (Some(json), time)
+            };
+            let anchor_json = anchor_json.as_deref();
+            let label = format!("case {case}");
+
+            // Phase of random instants, then unphase of what it said: the same time.
+            let points: Vec<(String, BigRational)> =
+                (0..5).map(|_| random_instant(&mut rng, &tl)).collect();
+            let list: Vec<&str> = points.iter().map(|(json, _)| json.as_str()).collect();
+            let times: Vec<BigRational> = points.iter().map(|(_, time)| time.clone()).collect();
+            let phase_text = cycle_request(
+                &base,
+                "phase",
+                &cycle_json,
+                anchor_json,
+                &format!(",\"points\":[{}]", list.join(",")),
+            );
+            assert!(assert_engine_agrees(
+                &label,
+                "phase",
+                &phase_text,
+                v04::phase_doc(&base, &cycle, &anchor, &times)
+            ));
+            let Ok(Answer::Phase(phased)) = ask(&phase_text) else {
+                panic!("{label}: a phase result");
+            };
+            let items: Vec<String> = phased
+                .points
+                .iter()
+                .map(|point| {
+                    format!(
+                        "{{\"cycle\":\"{}\",\"phase\":{{\"numerator\":\"{}\",\"denominator\":\"{}\"}}}}",
+                        point.cycle, point.phase.numerator, point.phase.denominator
+                    )
+                })
+                .collect();
+            let unphase_text = cycle_request(
+                &base,
+                "unphase",
+                &cycle_json,
+                anchor_json,
+                &format!(",\"items\":[{}]{}", items.join(","), rounding(&base)),
+            );
+            let Ok(Answer::Unphase(unphased)) = ask(&unphase_text) else {
+                panic!("{label}: the unphase of what phase returned is refused: {unphase_text}");
+            };
+            for (position, time) in unphased.points.iter().zip(&times) {
+                assert_eq!(
+                    &position_time(position),
+                    time,
+                    "{label}: unphase(phase(t)) is t"
+                );
+            }
+            forward += 1;
+
+            // Unphase of random (cycle, phase) items; when it is within the timeline
+            // the phase of what it returned is the same cycle and phase.
+            let wanted: Vec<(i128, BigRational)> = (0..4)
+                .map(|_| {
+                    let q = i128::from(rng.below(7)) + 1;
+                    (
+                        i128::from(rng.below(8)) - 2,
+                        rat(i128::from(rng.below(u64::try_from(q).expect("small"))), q),
+                    )
+                })
+                .collect();
+            let written: Vec<String> = wanted
+                .iter()
+                .map(|(index, phase)| {
+                    format!(
+                        "{{\"cycle\":\"{index}\",\"phase\":{}}}",
+                        fraction_text(phase)
+                    )
+                })
+                .collect();
+            let divisions = set_of(&[2, 3]);
+            let request = cycle_request(
+                &base,
+                "unphase",
+                &cycle_json,
+                anchor_json,
+                &format!(
+                    ",\"items\":[{}]{}{}",
+                    written.join(","),
+                    divisions_member(&divisions),
+                    rounding(&base)
+                ),
+            );
+            let model = v04::unphase_doc(&base, &cycle, &anchor, &wanted, &divisions);
+            if !assert_engine_agrees(&label, "unphase", &request, model) {
+                refused += 1;
+                continue;
+            }
+            let Ok(Answer::Unphase(result)) = ask(&request) else {
+                panic!("{label}: an unphase result");
+            };
+            let instants: Vec<String> = result.points.iter().map(coordinate_instant).collect();
+            let back = cycle_request(
+                &base,
+                "phase",
+                &cycle_json,
+                anchor_json,
+                &format!(",\"points\":[{}]", instants.join(",")),
+            );
+            let Ok(Answer::Phase(again)) = ask(&back) else {
+                panic!("{label}: the phase of an unphased position is refused: {back}");
+            };
+            for (point, (index, phase)) in again.points.iter().zip(&wanted) {
+                assert_eq!(
+                    point.cycle,
+                    index.to_string(),
+                    "{label}: phase(unphase(c, p)) is c"
+                );
+                assert_eq!(point.phase.numerator, phase.numer().to_string(), "{label}");
+                assert_eq!(
+                    point.phase.denominator,
+                    phase.denom().to_string(),
+                    "{label}"
+                );
+            }
+            backward += 1;
+        }
+        assert_eq!(forward, 80);
+        assert!(backward >= 15, "{backward} backward round trips");
+        assert!(
+            refused >= 5,
+            "{refused} items before the origin or past the last bar"
+        );
+    }
+
+    #[test]
+    fn v04_seeded_unphase_is_offset_of_the_anchor_by_the_cycle_and_phase_times_the_length() {
+        let mut rng = Rng(0x0400_0FF5);
+        let (mut compared, mut refused) = (0_u32, 0_u32);
+        for case in 0..120_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let (cycle_json, cycle) = random_cycle(&mut rng, &Unit::ALL);
+            let bar = random_bar(&mut rng) % 2_000 + 1;
+            let span = random_span(&mut rng, &tl);
+            let fraction = random_fraction(&mut rng);
+            let anchor_json = format!(
+                "{{\"coordinate\":{{\"bar\":{bar},\"span\":{},\"fraction\":{}}}}}",
+                span + 1,
+                fraction_text(&fraction)
+            );
+            let anchor = tl.time_at(bar, span, &fraction);
+            let q = i128::from(rng.below(7)) + 1;
+            let phase = rat(i128::from(rng.below(u64::try_from(q).expect("small"))), q);
+            let index = i128::from(rng.below(9)) - 4;
+            let divisions = set_of(&[2, 3]);
+            let unphase = cycle_request(
+                &base,
+                "unphase",
+                &cycle_json,
+                Some(&anchor_json),
+                &format!(
+                    ",\"items\":[{{\"cycle\":\"{index}\",\"phase\":{}}}]{}{}",
+                    fraction_text(&phase),
+                    divisions_member(&divisions),
+                    rounding(&base)
+                ),
+            );
+            // offset: from the anchor's coordinate by (cycle + phase) x amount of the unit.
+            let from = (
+                bar,
+                u64::try_from(span + 1).expect("small"),
+                v04::parts(&fraction).0,
+                v04::parts(&fraction).1,
+            );
+            let amount = v04::parts(&((v04::int(index) + &phase) * &cycle.amount));
+            let offset_text = format!(
+                "{{\"version\":\"0.4\",\"operation\":\"offset\",{},\"items\":[{}]{}{}}}",
+                timeline_fields(&base),
+                item_text(&ItemIn {
+                    from,
+                    amount,
+                    unit: cycle.unit
+                }),
+                divisions_member(&divisions),
+                rounding(&base)
+            );
+            let label = format!("case {case}");
+            match (ask(&unphase), ask(&offset_text)) {
+                (Ok(Answer::Unphase(unphased)), Ok(Answer::Offset(offset))) => {
+                    assert_eq!(unphased.points, offset.points, "{label}: the position");
+                    assert_eq!(
+                        unphased.unavailable_spans, offset.unavailable_spans,
+                        "{label}"
+                    );
+                    // And the model's own unphase says the same.
+                    let model =
+                        v04::unphase_doc(&base, &cycle, &anchor, &[(index, phase)], &divisions);
+                    assert_eq!(
+                        model.as_deref().ok(),
+                        Some(encode_answer(&Answer::Unphase(unphased)).as_str()),
+                        "{label}"
+                    );
+                    compared += 1;
+                }
+                (Err(unphase_error), Err(_)) => {
+                    // Both refuse (before the origin or past the last bar), and the model says so.
+                    let model =
+                        v04::unphase_doc(&base, &cycle, &anchor, &[(index, phase)], &divisions);
+                    assert_error_is(
+                        &label,
+                        "unphase",
+                        model.expect_err("the model refuses it"),
+                        &unphase_error,
+                    );
+                    refused += 1;
+                }
+                (unphased, offset) => panic!(
+                    "{label}: unphase {unphased:?} but offset {offset:?}\n{unphase}\n{offset_text}"
+                ),
+            }
+        }
+        assert!(compared >= 40, "{compared} equal positions");
+        assert!(refused >= 5, "{refused} refusals");
+    }
+
+    #[test]
+    fn v04_seeded_coincidence_points_are_at_phase_zero_for_every_cycle() {
+        let mut rng = Rng(0x0400_C01C);
+        let time_units = [Unit::Frames, Unit::Seconds, Unit::WholeNotes, Unit::Bars];
+        let (mut answered, mut unit_mix, mut beyond, mut checked) = (0_u32, 0_u32, 0_u32, 0_u32);
+        for case in 0..120_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let units: &[Unit] = match rng.below(3) {
+                0 => &time_units,
+                1 => &[Unit::Spans],
+                _ => &Unit::ALL,
+            };
+            let cycles: Vec<(String, Cycle)> = (0..rng.below(4) + 1)
+                .map(|_| random_cycle(&mut rng, units))
+                .collect();
+            let (anchor_json, anchor) = if rng.below(2) == 0 {
+                (None, v04::int(0))
+            } else {
+                let (json, time) = random_instant(&mut rng, &tl);
+                (Some(json), time)
+            };
+            let count = if rng.below(3) == 0 {
+                None
+            } else {
+                Some(rng.below(7))
+            };
+            let divisions = if rng.below(3) == 0 {
+                set_of(&[2, 3])
+            } else {
+                BTreeSet::new()
+            };
+            let lengths: Vec<&str> = cycles.iter().map(|(json, _)| json.as_str()).collect();
+            let request = format!(
+                "{{\"version\":\"0.4\",\"operation\":\"coincidence\",{},\"cycleLengths\":[{}]{}{}{}{}}}",
+                timeline_fields(&base),
+                lengths.join(","),
+                anchor_member(anchor_json.as_deref()),
+                count.map_or_else(String::new, |count| format!(",\"count\":{count}")),
+                divisions_member(&divisions),
+                rounding(&base)
+            );
+            let label = format!("case {case}");
+            let plain: Vec<Cycle> = cycles.iter().map(|(_, cycle)| cycle.clone()).collect();
+            let model =
+                v04::coincidence_doc(&base, &plain, &anchor, count.unwrap_or(3), &divisions);
+            match &model {
+                Err(Fault::UnitMix(_)) => unit_mix += 1,
+                Err(Fault::CountBar) => beyond += 1,
+                _ => {}
+            }
+            if !assert_engine_agrees(&label, "coincidence", &request, model) {
+                continue;
+            }
+            answered += 1;
+            // Every cycle is at phase 0 at every point (checked with `phase`).
+            let Ok(Answer::Coincidence(result)) = ask(&request) else {
+                panic!("{label}: a coincidence result");
+            };
+            if result.points.is_empty() {
+                continue;
+            }
+            let instants: Vec<String> = result.points.iter().map(coordinate_instant).collect();
+            for (cycle_json, _) in &cycles {
+                let text = cycle_request(
+                    &base,
+                    "phase",
+                    cycle_json,
+                    anchor_json.as_deref(),
+                    &format!(",\"points\":[{}]", instants.join(",")),
+                );
+                let Ok(Answer::Phase(phased)) = ask(&text) else {
+                    panic!("{label}: phase of a coincidence point is refused: {text}");
+                };
+                for point in &phased.points {
+                    assert_eq!(
+                        point.phase.numerator, "0",
+                        "{label}: a cycle is not at phase 0 at a coincidence point"
+                    );
+                }
+                checked += 1;
+            }
+        }
+        assert!(answered >= 40, "{answered} answered");
+        assert!(unit_mix >= 3, "{unit_mix} unit mixes");
+        assert!(beyond >= 1, "{beyond} points beyond the last bar");
+        assert!(
+            checked >= 50,
+            "{checked} cycles checked at their coincidence points"
+        );
+    }
+
+    // -- the larger checks (ignored; run with --ignored) --------------------------------------------------------
+
+    #[test]
+    #[ignore = "larger: puts the two densest files (a million candidate ticks each) through the brute force too; run with `cargo test -p timetravel-engine --locked --test reference_model -- --ignored v04_`"]
+    fn v04_ignored_the_model_reproduces_the_window_and_count_files_by_brute_force_alone() {
+        reproduce_with("window", 31, v04::DENSE_BUDGET);
+        reproduce_with("count", 13, v04::DENSE_BUDGET);
+    }
+
+    #[test]
+    #[ignore = "larger: 3,000 random windows, the Moebius count against the enumeration and the engine; run with `cargo test -p timetravel-engine --locked --test reference_model -- --ignored v04_`"]
+    fn v04_ignored_the_moebius_count_equals_the_enumeration_on_3000_random_windows() {
+        let mut rng = Rng(0x0400_3000);
+        let mut with_ticks = 0_u32;
+        for case in 0..3_000_u32 {
+            let base = random_timeline(&mut rng);
+            let tl = Tl::new(&base);
+            let divisions = divisions_of(&mut rng);
+            let nearest_assign = case % 2 == 1;
+            let (first, end) = random_frames(&mut rng, &tl, nearest_assign);
+            let (lo, hi) = v04::interval(&tl, first, end, nearest_assign);
+            // `checked_count` compares the count with the enumeration and, for
+            // whole bars, with the phi formula; it panics on a difference.
+            let count = v04::checked_count(&tl, &divisions, &lo, &hi, SEEDED_BUDGET);
+            let word = Some(if nearest_assign {
+                "nearest-frame"
+            } else {
+                "time"
+            });
+            assert_eq!(
+                engine_count(&request_text(
+                    &base, "count", first, end, &divisions, word, false
+                )),
+                count,
+                "case {case}"
+            );
+            with_ticks += u32::from(count > 0);
+        }
+        assert!(with_ticks > 1_500, "{with_ticks} windows held a tick");
+    }
+
+    #[test]
+    #[ignore = "larger: the 200,000-position window (WI5b) and the 8- and 32-bar windows (WS1) against the model; run with `cargo test -p timetravel-engine --locked --test reference_model -- --ignored v04_`"]
+    fn v04_ignored_the_200000_position_window_and_the_8_and_32_bar_windows_equal_the_model() {
+        let base = ta();
+        let divisions = set_of(&[5, 6]);
+        // WI5b: 5,000 bars of 40 ticks, exactly 200,000 positions, built by the engine.
+        // WS1: 8 and 32 bars, and the four 8-bar tiles equal the 32-bar window.
+        let mut tiles = Vec::new();
+        for (first, end) in [
+            (0, 768_000),
+            (768_000, 1_536_000),
+            (1_536_000, 2_304_000),
+            (2_304_000, 3_072_000),
+        ] {
+            let text = request_text(&base, "window", first, end, &divisions, None, false);
+            let query = WindowQuery {
+                first,
+                end,
+                divisions: divisions.clone(),
+                nearest_assign: false,
+                rounding: false,
+            };
+            assert!(assert_engine_agrees(
+                "an 8-bar tile",
+                "window",
+                &text,
+                v04::window_doc(&base, &query, v04::BRUTE_BUDGET)
+            ));
+            tiles.extend(engine_positions(&text));
+        }
+        let whole_text = request_text(&base, "window", 0, 3_072_000, &divisions, None, false);
+        let query = WindowQuery {
+            first: 0,
+            end: 3_072_000,
+            divisions: divisions.clone(),
+            nearest_assign: false,
+            rounding: false,
+        };
+        assert!(assert_engine_agrees(
+            "32 bars",
+            "window",
+            &whole_text,
+            v04::window_doc(&base, &query, v04::BRUTE_BUDGET)
+        ));
+        assert_eq!(
+            tiles,
+            engine_positions(&whole_text),
+            "four 8-bar tiles are the 32-bar window"
+        );
+        assert_eq!(tiles.len(), 1_280);
+        for nearest_assign in [false, true] {
+            let word = Some(if nearest_assign {
+                "nearest-frame"
+            } else {
+                "time"
+            });
+            let text = request_text(&base, "window", 0, 480_000_000, &divisions, word, false);
+            let query = WindowQuery {
+                first: 0,
+                end: 480_000_000,
+                divisions: divisions.clone(),
+                nearest_assign,
+                rounding: false,
+            };
+            assert!(assert_engine_agrees(
+                "WI5b",
+                "window",
+                &text,
+                v04::window_doc(&base, &query, v04::BRUTE_BUDGET)
+            ));
+        }
+    }
+}

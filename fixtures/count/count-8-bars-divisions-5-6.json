@@ -1,0 +1,12 @@
+{
+  "name": "count-8-bars-divisions-5-6",
+  "description": "TA, divisions [5, 6], 8 bars: 40 distinct ticks a bar, span starts once.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"768000"},"divisions":[5,6]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"768000","frameCount":"768000"},
+    "count": "320",
+    "unavailableSpans": []
+  }
+}

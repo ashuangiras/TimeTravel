@@ -8,6 +8,7 @@ use std::cmp::Ordering;
 use num_rational::BigRational;
 use timetravel_engine::exact::{
     BarLayout, ExactError, ExactFraction, FramePosition, MAX_MAGNITUDE, Num, SplitTime,
+    coprime_count, distinct_prime_factors,
 };
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
@@ -1328,4 +1329,195 @@ fn exact_distance_between_two_wide_times_is_exact_and_symmetric() {
     assert_eq!(ok(a.distance(&a)), int(0));
     // A residual in frames: time minus tick, signed.
     assert_eq!(ok(b.minus(&a)), ok(int(0).minus(&expected)));
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.4: gcd and lcm of fractions, the ceiling, the coprime count, the
+// layout's spans. Written before the behaviour. Under the `force-wide` harness the
+// same tests run on the wide path.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn exact_num_lcm_and_gcd_of_fractions_follow_the_numerator_and_denominator_rules() {
+    // lcm(a/b, c/d) = lcm(a, c) / gcd(b, d); gcd(a/b, c/d) = gcd(a, c) / lcm(b, d).
+    assert_eq!(ok(num(1, 3).lcm(&num(1, 4))), int(1));
+    assert_eq!(ok(num(1, 3).gcd(&num(1, 4))), num(1, 12));
+    assert_eq!(ok(num(2, 3).lcm(&num(3, 4))), int(6));
+    assert_eq!(ok(num(496_125, 8).lcm(&num(165_375, 2))), num(496_125, 2));
+    assert_eq!(ok(num(8_000, 1).lcm(&num(12_000, 1))), int(24_000));
+    assert_eq!(ok(num(8_000, 1).gcd(&num(12_000, 1))), int(4_000));
+    assert_eq!(ok(num(5, 7).lcm(&num(5, 7))), num(5, 7));
+    assert_eq!(ok(num(5, 7).gcd(&num(5, 7))), num(5, 7));
+    // A whole number is a multiple of its half: lcm(1/2, 3) = 3.
+    assert_eq!(ok(num(1, 2).lcm(&int(3))), int(3));
+    // The order does not matter.
+    assert_eq!(ok(num(7, 6).lcm(&num(5, 4))), num(35, 2));
+    assert_eq!(ok(num(5, 4).lcm(&num(7, 6))), num(35, 2));
+}
+
+#[test]
+fn exact_num_lcm_and_gcd_refuse_a_value_that_is_not_positive() {
+    assert_eq!(int(0).lcm(&int(3)), Err(ExactError::DivisionByZero));
+    assert_eq!(int(3).gcd(&int(0)), Err(ExactError::DivisionByZero));
+    assert_eq!(num(-1, 2).lcm(&int(3)), Err(ExactError::Negative));
+    assert_eq!(int(3).gcd(&num(-1, 2)), Err(ExactError::Negative));
+}
+
+#[test]
+fn exact_num_lcm_keeps_a_result_beyond_the_bound_and_judges_only_an_output() {
+    // Two primes of about 10^20: the lcm, their product of about 10^40, is
+    // beyond 2^127 - 1 as a required output and exact as an intermediate.
+    let a = int(100_000_000_000_000_000_039);
+    let b = int(100_000_000_000_000_000_129);
+    let lcm = ok(a.lcm(&b));
+    assert_eq!(lcm.to_fraction(), Err(ExactError::Overflow));
+    assert_eq!(ok(lcm.divided_by(&a)), b);
+    assert_eq!(ok(lcm.divided_by(&b)), a);
+    assert_eq!(model_of(&lcm), model_of(&a) * model_of(&b));
+    // The gcd of the two is 1, and gcd x lcm = a x b whatever the size.
+    let gcd = ok(a.gcd(&b));
+    assert_eq!(gcd, int(1));
+    assert_eq!(ok(gcd.times(&lcm)), ok(a.times(&b)));
+    // A fold over sixteen such values stays exact (no step is refused for its size).
+    let mut folded = int(1);
+    for step in 0..16_i128 {
+        folded = ok(folded.lcm(&int(100_000_000_000_000_000_039 + step * 2)));
+    }
+    assert_ne!(folded, int(1));
+}
+
+#[test]
+fn exact_property_lcm_and_gcd_agree_with_an_independent_model() {
+    let mut state = 0x9E37_79B9_7F4A_7C15_u64;
+    let mut below = |bound: u64| {
+        state = state
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        i128::from((state >> 33) % bound)
+    };
+    for case in 0..300 {
+        let (a, b) = (
+            num(below(90) + 1, below(40) + 1),
+            num(below(90) + 1, below(40) + 1),
+        );
+        let (lcm, gcd) = (ok(a.lcm(&b)), ok(a.gcd(&b)));
+        let (ma, mb, ml, mg) = (model_of(&a), model_of(&b), model_of(&lcm), model_of(&gcd));
+        assert!(
+            (ml.clone() / ma.clone()).is_integer(),
+            "case {case}: lcm is a multiple of a"
+        );
+        assert!(
+            (ml.clone() / mb.clone()).is_integer(),
+            "case {case}: lcm is a multiple of b"
+        );
+        assert!(
+            (ma.clone() / mg.clone()).is_integer(),
+            "case {case}: gcd divides a"
+        );
+        assert!(
+            (mb.clone() / mg.clone()).is_integer(),
+            "case {case}: gcd divides b"
+        );
+        // The product of the gcd and the lcm is the product of the two.
+        assert_eq!(mg * ml, ma * mb, "case {case}");
+    }
+}
+
+#[test]
+fn exact_num_ceil_is_the_smallest_whole_number_not_below_the_value() {
+    assert_eq!(ok(num(7, 2).ceil()), int(4));
+    assert_eq!(ok(num(-1, 2).ceil()), int(0));
+    assert_eq!(ok(num(-3, 2).ceil()), int(-1));
+    assert_eq!(ok(int(5).ceil()), int(5));
+    assert_eq!(ok(int(0).ceil()), int(0));
+    // The half-open range rule (BR3.1): ceil(82687.5) = 82688.
+    assert_eq!(ok(num(165_375, 2).ceil()), int(82_688));
+    // A value whose single fraction is beyond the bound.
+    let big = ok(int(i128::MAX).times(&int(1_000)));
+    let wide = ok(big.plus(&num(1, 3)));
+    assert_eq!(wide.to_fraction(), Err(ExactError::Overflow));
+    assert_eq!(ok(wide.ceil()), ok(big.plus(&int(1))));
+    assert_eq!(ok(wide.floor()), big);
+    assert_eq!(ok(ok(wide.negated()).ceil()), ok(big.negated()));
+}
+
+#[test]
+fn exact_num_ceil_to_u64_saturates_and_never_wraps() {
+    assert_eq!(num(1, 2).ceil_u64(), Ok(1));
+    assert_eq!(int(0).ceil_u64(), Ok(0));
+    assert_eq!(int(41).ceil_u64(), Ok(41));
+    assert_eq!(num(-3, 2).ceil_u64(), Ok(0), "below zero is 0");
+    assert_eq!(
+        int(i128::MAX).ceil_u64(),
+        Ok(u64::MAX),
+        "beyond a u64 saturates"
+    );
+    let wide = ok(int(i128::MAX).times(&int(1_000)));
+    assert_eq!(wide.ceil_u64(), Ok(u64::MAX));
+    assert_eq!(int(i128::from(u64::MAX)).ceil_u64(), Ok(u64::MAX));
+}
+
+fn gcd_of(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd_of(b, a % b) }
+}
+
+#[test]
+fn exact_coprime_count_agrees_with_a_direct_count_for_every_range_of_small_denominators() {
+    for q in 1..=60_u64 {
+        for lo in 0..=q {
+            for hi in lo..=q {
+                let direct = (lo..hi).filter(|p| gcd_of(*p, q) == 1).count();
+                assert_eq!(
+                    coprime_count(q, lo, hi),
+                    Ok(u64::try_from(direct).expect("small")),
+                    "q = {q}, [{lo}, {hi})"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn exact_coprime_count_known_values_edges_and_the_largest_denominators() {
+    // The whole range [0, q) holds Euler's phi(q) numerators coprime to q.
+    assert_eq!(coprime_count(12, 0, 12), Ok(4));
+    assert_eq!(coprime_count(1, 0, 1), Ok(1), "the fraction 0/1");
+    assert_eq!(coprime_count(1, 1, 1), Ok(0));
+    assert_eq!(coprime_count(7, 1, 7), Ok(6));
+    assert_eq!(coprime_count(720_720, 0, 720_720), Ok(138_240));
+    assert_eq!(coprime_count(999_983, 0, 999_983), Ok(999_982), "a prime");
+    assert_eq!(coprime_count(1_000_000, 0, 1_000_000), Ok(400_000));
+    // An empty or reversed range holds none.
+    assert_eq!(coprime_count(12, 5, 5), Ok(0));
+    assert_eq!(coprime_count(12, 7, 3), Ok(0));
+    // No denominator of zero.
+    assert_eq!(coprime_count(0, 0, 1), Err(ExactError::DivisionByZero));
+}
+
+#[test]
+fn exact_distinct_prime_factors_are_ascending_and_without_repeats() {
+    assert_eq!(distinct_prime_factors(1), Vec::<u64>::new());
+    assert_eq!(distinct_prime_factors(0), Vec::<u64>::new());
+    assert_eq!(distinct_prime_factors(12), [2, 3]);
+    assert_eq!(distinct_prime_factors(64), [2]);
+    assert_eq!(distinct_prime_factors(720_720), [2, 3, 5, 7, 11, 13]);
+    assert_eq!(distinct_prime_factors(999_983), [999_983]);
+    assert_eq!(distinct_prime_factors(1_000_000), [2, 5]);
+    assert_eq!(
+        distinct_prime_factors(2 * 3 * 5 * 7 * 11 * 13 * 17),
+        [2, 3, 5, 7, 11, 13, 17]
+    );
+}
+
+#[test]
+fn exact_layout_exposes_the_length_of_a_bar_and_the_start_and_length_of_each_span() {
+    let layout = layout_te();
+    assert_eq!(layout.bar_length(), &num(1_157_625, 16));
+    assert_eq!(layout.span_start(0), Some(&int(0)));
+    assert_eq!(layout.span_start(1), Some(&num(165_375, 8)));
+    assert_eq!(layout.span_start(2), Some(&num(165_375, 4)));
+    assert_eq!(layout.span_length(2), Some(&num(496_125, 16)));
+    assert_eq!(layout.span_start(3), None);
+    assert_eq!(layout.span_length(3), None);
+    assert_eq!(layout_ta().span_count(), 4);
 }

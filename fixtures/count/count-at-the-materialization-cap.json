@@ -1,0 +1,12 @@
+{
+  "name": "count-at-the-materialization-cap",
+  "description": "TA, divisions [5, 6], 5,000 bars: exactly 200,000 ticks, the most a window can return.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"480000000"},"divisions":[5,6]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"480000000","frameCount":"480000000"},
+    "count": "200000",
+    "unavailableSpans": []
+  }
+}

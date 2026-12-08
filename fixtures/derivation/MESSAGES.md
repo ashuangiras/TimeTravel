@@ -1,0 +1,103 @@
+# Error wording chosen for contract 0.4
+
+The contract says the wording of 0.4 messages is illustrative. This file fixes it once, for the
+fixtures under `fixtures/raw/`, so that the contract implementation can adopt it **verbatim**.
+`check_model.py` checks that every message and suggestion in a raw fixture appears in this file.
+
+Style (as `crates/timetravel-contract/src/messages.rs` and the 0.2 and 0.3 raw fixtures): plain
+sentences; the field's label first and capitalised; a request path is shown as words
+(`items[0].phase.numerator` is "Items[0] phase numerator"); the wrong value is never echoed.
+
+## Labels for the new request paths
+
+| Path | Label |
+|---|---|
+| `window` | Window |
+| `window.firstFrame` | Window first frame |
+| `window.endFrameExclusive` | Window end frame |
+| `assign` | Assign |
+| `cycleLength` | Cycle length |
+| `cycleLength.amount` | Cycle length amount |
+| `cycleLength.amount.numerator` | Cycle length amount numerator |
+| `cycleLength.unit` | Cycle length unit |
+| `cycleLengths` | Cycle lengths |
+| `cycleLengths[1]`, `cycleLengths[1].unit` | Cycle lengths[1], Cycle lengths[1] unit |
+| `anchor`, `anchor.frame` | Anchor, Anchor frame |
+| `points[0]` | Points[0] (as in 0.2) |
+| `items[0]`, `items[0].cycle`, `items[0].phase`, `items[0].phase.numerator` | Items[0], Items[0] cycle, Items[0] phase, Items[0] phase numerator |
+| `count` | Count |
+
+## Messages in a fixture
+
+Keyed by (operation, field, rule or limit). `code` is `invalid-field` unless stated.
+
+| Operation | Field | Rule / limit | Message (verbatim) |
+|---|---|---|---|
+| window, count | `window.endFrameExclusive` | `allowed-range` | Window end frame must be at or after the first frame. |
+| window, count | `window.endFrameExclusive` | `limit-exceeded`, `bar-number` 1010000 | Window end frame is past the end of bar 1010000. |
+| window, count | `window.firstFrame` | `decimal-text` | Window first frame must be written as digits with no sign and no leading zeros, such as 3 or 0. |
+| window, count | `assign` | `allowed-value` | Assign must be one of time or nearest-frame. |
+| window | none | `limit-exceeded`, `positions` 200000 | This window would produce more than 200000 positions. |
+| window | none | suggestion of the line above | Use a shorter window, fewer divisions or a coarser division, or ask for the count. |
+| window | `startBar` | `unknown-field` | The request has a field the window operation does not define: startBar. |
+| count | `frameRounding` | `unknown-field` | The request has a field the count operation does not define: frameRounding. |
+| grid (0.4) | none | `limit-exceeded`, `positions` 200000 | This request would produce more than 200000 positions. (the grid's own message, unchanged) |
+| grid (0.4) | none | suggestion of the line above | Use a narrower range, fewer subdivision rows or a coarser division. (unchanged) |
+| grid (0.4) | `startBar` | `positive-whole-number` | Start bar must be a whole number of 1 or more. (unchanged) |
+| phase | `cycleLength.amount` | `greater-than-zero` | Cycle length amount must be greater than zero. |
+| phase | `cycleLength.amount.numerator` | `decimal-text` | Cycle length amount numerator must be written as digits with no sign and no leading zeros, such as 3 or 0. |
+| phase | `cycleLength.unit` | `allowed-value` | Cycle length unit must be one of frames, seconds, whole-notes, bars or spans. |
+| phase | `points[0]` | `item-form` | Points[0] must use one form: a coordinate, a frame with an optional remainder, or seconds. |
+| phase | `points[0]` | `limit-exceeded`, `bar-number` | Points[0] is in a bar above 1010000. |
+| phase, unphase, coincidence | the field named | `unrepresentable-value`, `exact-value-bound` | A required exact value is too large to represent. (unchanged) |
+| unphase | `items[0].phase` | `allowed-range` | Items[0] phase must be at least 0 and less than 1. |
+| unphase | `items[0].phase.numerator` | `decimal-text` | Items[0] phase numerator must be written as digits with no sign and no leading zeros, such as 3 or 0. |
+| unphase | `items[0].cycle` | `decimal-text` | Items[0] cycle must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3. |
+| unphase | `items[0].phase` | `required` | Items[0] is missing phase. |
+| unphase | `items[0].cycle` | `before-origin` | Items[0] cycle lands before the start of bar 1. |
+| unphase | `items[0].cycle` | `limit-exceeded`, `bar-number` | Items[0] cycle lands in a bar above 1010000. |
+| coincidence | `cycleLengths` | `allowed-range` | Cycle lengths must list at least one length. |
+| coincidence | `cycleLengths` | `limit-exceeded`, `cycles-per-request` 16 | The request lists more than 16 cycle lengths. |
+| coincidence | `count` | `limit-exceeded`, `coincidence-count` 1000 | Count is above the limit of 1000. |
+| coincidence | `count` | `allowed-range` | Count must be from 0 to 1000. |
+| coincidence | `cycleLengths[0].amount` | `greater-than-zero` | Cycle lengths[0] amount must be greater than zero. |
+| coincidence | `cycleLengths[1].unit` | `unit-mix` | Cycle lengths[1] unit cannot mix spans with another unit when the beat spans are not all equal. |
+| coincidence | `count` | `limit-exceeded`, `bar-number` | Count reaches a point in a bar above 1010000. |
+| any 0.4 | `operation` | `allowed-value` | Operation must be one of grid, resolve, reexpress, locate, offset, phase, unphase, coincidence, window or count. |
+| any 0.3 | `operation` | `allowed-value` | Operation must be one of grid, resolve, reexpress, locate or offset. (unchanged) |
+| any 0.2 | `operation` | `allowed-value` | Operation must be one of grid, resolve or reexpress. (unchanged) |
+| any 0.1 | `operation` | `unknown-field` | The request has a field this version does not define: operation. (unchanged) |
+
+### The version error (the two changed fixtures)
+
+`Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.`
+with `"supportedVersions":["0.1","0.2","0.3","0.4"]`. Envelope `version` stays `"0.1"` and
+`requestedVersion` is unchanged. (`fixtures/raw/version-99-0.json` and
+`fixtures/raw/unsupported-version-0-9.json`.)
+
+## Messages with no fixture (proposed, so the implementation has one wording for every rule)
+
+| Operation | Field | Rule | Message |
+|---|---|---|---|
+| any new operation | a field the operation does not define | `unknown-field` | The request has a field the {operation} operation does not define: {path}. |
+| count (coincidence) | `count` | `whole-number` | Count must be written as a whole number, such as 3. |
+| window, count | `window` | `required` | The request has no window. (the generic `required` wording) |
+| unphase | `items[0].cycle` | `required` | Items[0] is missing cycle. |
+| phase, unphase, coincidence | `cycleLength` | `required` | The request has no cycleLength. (generic) |
+| coincidence | `cycleLengths` | `required` | The request has no cycleLengths. (generic) |
+| phase, unphase, coincidence | `anchor` | `item-form` | Anchor must use one form: a coordinate, a frame with an optional remainder, or seconds. |
+| phase, unphase | `cycleLength` | `unrepresentable-value` | A required exact value is too large to represent. |
+| phase | `points` | `limit-exceeded`, `points-per-request` | The request lists more than 10000 points. (unchanged) |
+| unphase | `items` | `limit-exceeded`, `points-per-request` | The request lists more than 10000 entries. (as `offset`'s `items`) |
+
+## Decisions recorded here (accepted by the conductor, 2026-12-08)
+
+- The end-of-timeline message is "Window end frame is past the end of bar 1010000.", following the
+  pattern of the located-bar message ("Times[0] is in a bar above 1010000.") rather than the
+  "above the limit of N" pattern, which would misstate a bar number as a frame limit.
+- `unphase-missing-phase` uses "Items[0] is missing phase." (the pattern of the 0.3 "Items[0] is
+  missing by.").
+- The window refusal and the grid refusal are two different messages: the window one says "This
+  window", the grid one keeps its 0.1 wording (WI5c is a grid request).
+- The description of `unsupported-version-0-9.json` changes from "now including 0.3" to "now
+  including 0.4" (a description, not part of the expected answer).

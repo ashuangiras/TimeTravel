@@ -119,19 +119,19 @@ fn invalid_field(field: &str, rule: &str, message: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_supported_set_is_0_1_0_2_and_0_3_and_0_1_stays_the_error_version() {
-    assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3"]);
-    assert_eq!(LATEST_VERSION, "0.3");
+fn the_supported_set_is_0_1_to_0_4_and_0_1_stays_the_error_version() {
+    assert_eq!(SUPPORTED_VERSIONS.as_slice(), ["0.1", "0.2", "0.3", "0.4"]);
+    assert_eq!(LATEST_VERSION, "0.4");
     assert_eq!(timetravel_contract::CURRENT_VERSION, "0.1");
-    assert_eq!(ContractVersion::latest().as_str(), "0.3");
+    assert_eq!(ContractVersion::latest().as_str(), "0.4");
     assert_eq!(ContractVersion::current().as_str(), "0.1");
-    for supported in ["0.1", "0.2", "0.3"] {
+    for supported in ["0.1", "0.2", "0.3", "0.4"] {
         assert!(
             ContractVersion::parse(supported).is_some_and(|version| version.is_supported()),
             "{supported}"
         );
     }
-    for unsupported in ["0.4", "0.9", "0.03", "0.30", "1.0", "99.0"] {
+    for unsupported in ["0.5", "0.9", "0.03", "0.30", "1.0", "99.0"] {
         assert!(
             ContractVersion::parse(unsupported).is_some_and(|version| !version.is_supported()),
             "{unsupported}"
@@ -151,22 +151,38 @@ fn each_version_defines_its_own_set_of_operations() {
     };
     assert_eq!(names("0.1"), ["grid"]);
     assert_eq!(names("0.2"), ["grid", "resolve", "reexpress"]);
+    // 0.3 keeps its own five names: the five 0.4 operations do not exist in it.
     assert_eq!(
         names("0.3"),
         ["grid", "resolve", "reexpress", "locate", "offset"]
     );
+    assert_eq!(
+        names("0.4"),
+        [
+            "grid",
+            "resolve",
+            "reexpress",
+            "locate",
+            "offset",
+            "phase",
+            "unphase",
+            "coincidence",
+            "window",
+            "count"
+        ]
+    );
     assert!(
-        names("0.4").is_empty(),
+        names("0.5").is_empty(),
         "an unsupported version defines none"
     );
-    // The five names are read and written back, exactly.
-    assert_eq!(Operation::ALL.len(), 5);
+    // The ten names are read and written back, exactly.
+    assert_eq!(Operation::ALL.len(), 10);
     for operation in Operation::ALL {
         assert_eq!(Operation::from_name(operation.as_str()), Some(operation));
     }
     assert_eq!(Operation::from_name("locate"), Some(Operation::Locate));
     assert_eq!(Operation::from_name("offset"), Some(Operation::Offset));
-    for bad in ["phase", "Locate", "offset ", " locate", "", "coincidence"] {
+    for bad in ["Locate", "offset ", " locate", "", "Phase", "ramp"] {
         assert_eq!(Operation::from_name(bad), None, "{bad:?}");
     }
 }
@@ -1073,8 +1089,8 @@ fn an_error_found_before_the_version_is_identified_carries_0_1_and_so_does_the_f
             br#"{"version":"v3","operation":"locate"}"#.to_vec(),
         ),
         (
-            "unsupported 0.4",
-            br#"{"version":"0.4","operation":"locate"}"#.to_vec(),
+            "unsupported 0.5",
+            br#"{"version":"0.5","operation":"locate"}"#.to_vec(),
         ),
         (
             "unsupported 0.9",
@@ -1097,13 +1113,13 @@ fn an_error_found_before_the_version_is_identified_carries_0_1_and_so_does_the_f
 }
 
 #[test]
-fn every_unsupported_version_lists_the_three_supported_versions_with_the_envelope_version_0_1() {
-    for requested in ["99.0", "0.4", "0.9", "1.0", "0.10", "0.30", "0.03"] {
+fn every_unsupported_version_lists_the_four_supported_versions_with_the_envelope_version_0_1() {
+    for requested in ["99.0", "0.5", "0.9", "1.0", "0.10", "0.30", "0.03"] {
         let text = format!(r#"{{"version":"{requested}"}}"#);
         assert_eq!(
             error_text(&text),
             format!(
-                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}}"#
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
             ),
             "{requested}"
         );
@@ -1555,22 +1571,29 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_new_raw_
         raw_case("operation-offset-in-0-2-request").expected.message,
         THREE_NAMES
     );
-    // The one changed existing case lists the three versions.
+    // The one changed existing case lists the four versions.
     let case = raw_case("version-99-0");
     assert_eq!(
         case.expected.supported_versions.as_deref(),
-        Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..])
+        Some(
+            &[
+                "0.1".to_owned(),
+                "0.2".to_owned(),
+                "0.3".to_owned(),
+                "0.4".to_owned()
+            ][..]
+        )
     );
     assert_eq!(
         case.expected.message,
-        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3."
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4."
     );
     assert_eq!(case.expected.version, "0.1");
     assert_eq!(
         decode_any_request(&case.input.to_bytes()),
         Err(case.expected)
     );
-    // `0.9` is unsupported and stays so when 0.4 ships.
+    // `0.9` is unsupported and stays so now that 0.4 ships.
     assert_eq!(
         raw_case("unsupported-version-0-9")
             .expected

@@ -1,0 +1,15 @@
+{
+  "name": "window-adjacent-blocks-tile-whole",
+  "description": "TA, divisions [5, 6], frames [3600, 6000): adjacent blocks tile; the tick on the shared bound (frame 4,800) is in the later block only.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"3600","endFrameExclusive":"6000"},"divisions":[5,6]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"3600","endFrameExclusive":"6000","frameCount":"2400"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"6"}},"time":{"frame":"4000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"12"},"frames":["4000"],"divisions":[6]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"4800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"10"},"frames":["4800"],"divisions":[5]}
+    ],
+    "unavailableSpans": []
+  }
+}

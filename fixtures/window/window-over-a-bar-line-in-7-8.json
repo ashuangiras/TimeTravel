@@ -1,0 +1,14 @@
+{
+  "name": "window-over-a-bar-line-in-7-8",
+  "description": "TC, divisions [2, 3], frames [83000, 85000): only the start of bar 2 (frame 84,000) falls inside.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"window":{"firstFrame":"83000","endFrameExclusive":"85000"},"divisions":[2,3]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"83000","endFrameExclusive":"85000","frameCount":"2000"},
+    "positions": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"84000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"4"},"frames":["84000"],"divisions":[2,3]}
+    ],
+    "unavailableSpans": []
+  }
+}

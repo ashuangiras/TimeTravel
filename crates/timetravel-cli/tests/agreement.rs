@@ -38,6 +38,32 @@
 //! gating of the two new operations, and the 20 shared inverse pairs in the
 //! locate direction. Every Node case goes in the one batch.
 //!
+//! Contract 0.4 adds, on all four surfaces: the 73 `window`, `count`, `phase`,
+//! `unphase` and `coincidence` examples (`fixtures/window`, `count`, `phase`,
+//! `unphase`, `coincidence`), each equal to its committed `expected` member
+//! byte for byte (the file's layout removed) and also answered by the typed
+//! entry of its operation, the 38 raw cases 0.4 adds (each equal to its
+//! committed error; where the request decodes, the typed entry gives the same
+//! error), the two raw cases whose answer changed (`version-99-0` and
+//! `unsupported-version-0-9`, which now list four supported versions), and the
+//! version gating of the new operation names. The 0.4 expectations were derived
+//! by the independent Python model under `fixtures/derivation/`; the frozen-record
+//! and replay checks of 0.4 are `compat_0_4.rs` and the version-list checks that
+//! follow the 0.1, 0.2 and 0.3 records (plan Step 9). Every Node case goes in the
+//! one batch.
+//!
+//! Plan Step 9 adds, on all four surfaces, the 0.4 compatibility checks: the
+//! 0.3 record (`outcomes-0-3.tsv` with `generated-0-3.jsonl`, read here and never
+//! written) next to the 0.1 and 0.2 records; the unsupported-version lines, the
+//! only ones whose answer changes, checked apart (`version-99-0` in all three
+//! records, `unsupported-version-0-9` in the 0.3 record), each equal to its committed
+//! answer, which lists four versions, and every other unsupported version listing
+//! the same four; the replays under 0.4 (the light set with `operation` omitted and
+//! `grid`, the 0.2 record and the 0.3 record's own cases by the operation each
+//! names), giving the record's answer with only the version changed; the requests
+//! that name an operation 0.4 newly recognizes, excluded and pinned exactly; and the
+//! gating of the five new operation names by 0.1, 0.2, 0.3 and 0.4.
+//!
 //! Node and the WebAssembly toolchain are required test runners: if one is
 //! missing the Node step FAILS with the fix named. It is never skipped.
 
@@ -61,6 +87,10 @@ use timetravel_engine::api::{answer_any_encoded, answer_encoded};
 // reporter are shared with `process.rs` and `matrix.rs`.
 mod support;
 use support::{sha256_hex, workspace_root};
+
+// The typed entries of the five 0.4 operations, built from the decoded request.
+#[path = "support/typed_0_4.rs"]
+mod typed_0_4;
 
 // ---- the cases ------------------------------------------------------------
 
@@ -97,6 +127,51 @@ const RAW_ADDED_FOR_0_3: [&str; 20] = [
     "operation-offset-in-0-2-request",
     "quantize-tick-beyond-the-bar-limit",
     "unsupported-version-0-9",
+];
+
+/// The 38 raw cases that contract 0.4 adds to `fixtures/raw/` (contract section
+/// 6.4). The two cases whose answer 0.4 changed, `version-99-0` and
+/// `unsupported-version-0-9`, are not among them: they are older files with a new
+/// expected error, checked apart. Not part of the frozen baselines.
+const RAW_ADDED_FOR_0_4: [&str; 38] = [
+    "coincidence-count-negative",
+    "coincidence-count-over-limit",
+    "coincidence-no-cycles",
+    "coincidence-period-beyond-bound",
+    "coincidence-point-beyond-the-last-bar",
+    "coincidence-too-many-cycles",
+    "coincidence-unit-mix",
+    "coincidence-zero-cycle",
+    "count-beyond-the-endpoint-nearest-frame",
+    "count-beyond-the-endpoint-time",
+    "count-with-frame-rounding",
+    "grid-0-4-error-carries-0-4",
+    "operation-count-in-0-1-request",
+    "operation-not-in-0-4",
+    "operation-phase-in-0-2-request",
+    "operation-window-in-0-3-request",
+    "phase-cycle-index-beyond-bound",
+    "phase-instant-beyond-the-last-bar",
+    "phase-instant-item-form",
+    "phase-negative-cycle",
+    "phase-unit-not-allowed",
+    "phase-zero-cycle",
+    "unphase-bar-beyond-the-limit",
+    "unphase-before-origin",
+    "unphase-cycle-plus-sign",
+    "unphase-missing-phase",
+    "unphase-phase-negative",
+    "unphase-phase-one",
+    "window-5001-bars-over-the-cap",
+    "window-assign-not-allowed",
+    "window-beyond-the-endpoint-fractional-end",
+    "window-beyond-the-endpoint-nearest-frame",
+    "window-beyond-the-endpoint-time",
+    "window-control-grid-for-the-bar-is-refused",
+    "window-end-before-first",
+    "window-first-frame-sign",
+    "window-one-beyond-the-positions-limit",
+    "window-with-grid-field",
 ];
 
 impl Case {
@@ -203,6 +278,44 @@ fn timing_cases() -> Vec<Case> {
         .into_iter()
         .flat_map(|(folder, _, _)| operation_cases(folder))
         .collect()
+}
+
+/// The five folders of contract 0.4 examples, in order, with the number of
+/// examples each holds and the `kind` of its results.
+const WINDOW_FOLDERS: [(&str, usize, &str); 5] = [
+    ("window", 31, "window-result"),
+    ("count", 13, "count-result"),
+    ("phase", 12, "phase-result"),
+    ("unphase", 6, "unphase-result"),
+    ("coincidence", 11, "coincidence-result"),
+];
+
+/// The 73 examples of `fixtures/window`, `count`, `phase`, `unphase` and
+/// `coincidence`, named `<folder>/<example name>`.
+fn window_cases() -> Vec<Case> {
+    WINDOW_FOLDERS
+        .into_iter()
+        .flat_map(|(folder, _, _)| operation_cases(folder))
+        .collect()
+}
+
+/// The `expected` member of an example file as it is committed, with the layout
+/// (the whitespace outside the strings; these results have no whitespace inside
+/// a string) removed: the compact document the library must write, byte for
+/// byte. Unlike `Case::expected`, it never passes through the contract's parser
+/// and encoder, so it also pins the key order of the file.
+fn committed_expected_text(folder: &str, name: &str) -> String {
+    let path = workspace_root()
+        .join("fixtures")
+        .join(folder)
+        .join(format!("{name}.json"));
+    let text = fs::read_to_string(&path).expect("a readable example");
+    let start = text.find("\"expected\":").expect("an expected member") + "\"expected\":".len();
+    let body = text[start..]
+        .trim_end()
+        .strip_suffix('}')
+        .expect("the example object closes after its expected member");
+    body.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 /// A valid 0.2 `resolve` request with 10,001 identical minimal coordinates, one
@@ -325,6 +438,7 @@ fn all_cases() -> Vec<Case> {
     cases.extend(viewer_cases());
     cases.extend(all_operation_cases());
     cases.extend(timing_cases());
+    cases.extend(window_cases());
     cases.extend(raw_cases());
     cases.push(oversized_case());
     cases.push(tempo_121_case());
@@ -466,6 +580,7 @@ fn probes() -> Vec<Probe> {
         });
     }
     probes.extend(contract_0_3_probes());
+    probes.extend(contract_0_4_probes());
     probes
 }
 
@@ -672,11 +787,23 @@ fn answer_version(text: &str) -> (usize, &str) {
 /// to an identified 0.3 request carries 0.3; an error found before a version
 /// was identified carries 0.1 and is returned as it is.
 fn written_back(text: &str, identified: bool, baseline_version: &str, name: &str) -> String {
+    written_back_from(text, "0.3", identified, baseline_version, name)
+}
+
+/// The same for a request rewritten to `replayed` (0.3 or 0.4): an answer to an
+/// identified request carries `replayed`.
+fn written_back_from(
+    text: &str,
+    replayed: &str,
+    identified: bool,
+    baseline_version: &str,
+    name: &str,
+) -> String {
     let (at, carried) = answer_version(text);
     if identified {
         assert_eq!(
-            carried, "0.3",
-            "{name}: an answer to an identified 0.3 request carries 0.3"
+            carried, replayed,
+            "{name}: an answer to an identified {replayed} request carries {replayed}"
         );
         assert_eq!(baseline_version.len(), 3, "{name}");
         format!("{}{baseline_version}{}", &text[..at], &text[at + 3..])
@@ -774,7 +901,7 @@ fn gating_cases() -> Vec<GatingCase> {
 }
 
 /// The grid request of `version-99-0` with another version, and the exact error
-/// every surface must give: the 0.1 envelope, the version as named, the three
+/// every surface must give: the 0.1 envelope, the version as named, the four
 /// supported versions.
 fn unsupported_cases() -> Vec<GatingCase> {
     let committed = parse_raw_input_case(
@@ -783,7 +910,7 @@ fn unsupported_cases() -> Vec<GatingCase> {
     )
     .expect("a raw-input case");
     let base = String::from_utf8(committed.input.to_bytes()).expect("a text request");
-    ["99.0", "0.4", "0.9", "1.0", "0.0"]
+    ["99.0", "0.5", "0.9", "1.0", "0.0"]
         .into_iter()
         .map(|version| {
             let request = base.replacen(r#""version":"99.0""#, &format!(r#""version":"{version}""#), 1);
@@ -791,7 +918,7 @@ fn unsupported_cases() -> Vec<GatingCase> {
                 concat!(
                     r#"{{"kind":"error","version":"0.1","requestedVersion":"{version}","#,
                     r#""code":"unsupported-version","message":"Contract version {version} is not supported. "#,
-                    r#"Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}}"#
+                    r#"Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
                 ),
                 version = version
             );
@@ -1275,8 +1402,8 @@ fn prove_raw_case(case: &Case, committed: &ContractError) {
 fn agreement_every_raw_input_case_is_identical_on_every_surface_that_takes_it() {
     let paths = json_files("raw");
     // The 29 raw inputs of 0.1 (the frozen baseline holds exactly these), the
-    // 19 cases contract 0.2 adds and the 20 that 0.3 adds; the baseline is read
-    // below.
+    // 19 cases contract 0.2 adds, the 20 that 0.3 adds and the 38 that 0.4 adds;
+    // the baseline is read below.
     let baseline_raw = baseline()
         .keys()
         .filter(|label| label.starts_with("raw/"))
@@ -1284,7 +1411,7 @@ fn agreement_every_raw_input_case_is_identical_on_every_surface_that_takes_it() 
     assert_eq!(baseline_raw, 29, "the raw inputs of 0.1");
     assert_eq!(
         paths.len(),
-        baseline_raw + 19 + RAW_ADDED_FOR_0_3.len(),
+        baseline_raw + 19 + RAW_ADDED_FOR_0_3.len() + RAW_ADDED_FOR_0_4.len(),
         "{} raw cases",
         paths.len()
     );
@@ -1548,6 +1675,9 @@ fn agreement_the_nineteen_raw_cases_added_by_0_2_are_identical_and_equal_their_c
                 && !RAW_ADDED_FOR_0_3
                     .iter()
                     .any(|added| case.name == format!("raw/{added}"))
+                && !RAW_ADDED_FOR_0_4
+                    .iter()
+                    .any(|added| case.name == format!("raw/{added}"))
         })
         .collect();
     assert_eq!(added.len(), 19, "the raw cases the baseline does not hold");
@@ -1662,11 +1792,11 @@ fn agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface
         .expect("an error line holds its text");
     let (message_old, message_new) = (
         "Supported versions: 0.1.",
-        "Supported versions: 0.1, 0.2, 0.3.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
@@ -1696,11 +1826,14 @@ fn agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface
         assert_eq!(error.version, "0.1", "{surface}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..]),
+            Some(&FOUR_VERSIONS.map(str::to_owned)[..]),
             "{surface}"
         );
     }
 }
+
+/// The versions this build supports, as `supportedVersions` lists them.
+const FOUR_VERSIONS: [&str; 4] = ["0.1", "0.2", "0.3", "0.4"];
 
 // ---- contract 0.2: the resolve side of the shared inverse fixtures --------------
 
@@ -2088,8 +2221,8 @@ fn agreement_version_99_0_is_the_one_0_2_baseline_line_that_changes_on_every_sur
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
     let edited = old
-        .replace(message_old, "Supported versions: 0.1, 0.2, 0.3.")
-        .replace(list_old, r#""supportedVersions":["0.1","0.2","0.3"]"#);
+        .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4.")
+        .replace(list_old, r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#);
     assert_ne!(edited, old);
     let path = workspace_root().join("fixtures/raw/version-99-0.json");
     let committed = parse_raw_input_case(&fs::read_to_string(&path).expect("the fixture"))
@@ -2111,9 +2244,9 @@ fn agreement_version_99_0_is_the_one_0_2_baseline_line_that_changes_on_every_sur
 }
 
 #[test]
-fn agreement_every_other_unsupported_version_lists_the_three_supported_ones_on_every_surface() {
-    // `"99.0"`, `"0.4"`, `"0.9"`, `"1.0"` and `"0.0"`: well formed, not supported;
-    // the 0.1 envelope, the version as named, the three supported versions.
+fn agreement_every_other_unsupported_version_lists_the_four_supported_ones_on_every_surface() {
+    // `"99.0"`, `"0.5"`, `"0.9"`, `"1.0"` and `"0.0"`: well formed, not supported;
+    // the 0.1 envelope, the version as named, the four supported versions.
     let probes = probe_map();
     let cases = unsupported_cases();
     assert_eq!(cases.len(), 5);
@@ -2125,7 +2258,7 @@ fn agreement_every_other_unsupported_version_lists_the_three_supported_ones_on_e
         assert_eq!(error.version, "0.1", "{}", case.probe.name);
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..]),
+            Some(&FOUR_VERSIONS.map(str::to_owned)[..]),
             "{}",
             case.probe.name
         );
@@ -2362,4 +2495,940 @@ fn agreement_inverse_pairs_locate_exactly_and_resolve_back_on_every_surface() {
     assert_eq!(singles, 40, "20 pairs, from the time and from the seconds");
     assert_eq!(batched, 40, "the same 20 pairs in the batches, both ways");
     assert_eq!(distinct.len(), 20, "distinct pairs");
+}
+
+// ---- contract 0.4: window, count, phase, unphase and coincidence -------------------------------
+
+#[test]
+fn agreement_every_window_count_phase_unphase_and_coincidence_example_is_identical_on_every_surface_and_equals_its_record()
+ {
+    // The 73 examples: 31 `window`, 13 `count`, 12 `phase`, 6 `unphase` and 11
+    // `coincidence`. Each is a result whose `kind` names its operation and whose
+    // version is 0.4. The library (the dispatcher), the real program, the
+    // bridge's text entry and the compiled bridge in Node give exactly the
+    // committed `expected` member of the file, byte for byte, and the typed entry
+    // of the operation gives the same answer.
+    let mut compared = 0;
+    for (folder, count, kind) in WINDOW_FOLDERS {
+        let cases = operation_cases(folder);
+        assert_eq!(cases.len(), count, "fixtures/{folder}/");
+        let prefix = format!(r#"{{"kind":"{kind}","version":"0.4""#);
+        for case in &cases {
+            let example = case.name.strip_prefix(&format!("{folder}/")).expect("name");
+            let committed = committed_expected_text(folder, example);
+            assert_eq!(
+                case.expected, committed,
+                "{}: the parsed and re-encoded record is the file's expected member",
+                case.name
+            );
+            let texts = surface_texts(case);
+            assert_eq!(texts.len(), 4, "{}: the four surfaces", case.name);
+            for (surface, text) in &texts {
+                assert_eq!(
+                    text, &committed,
+                    "{}: {surface} differs from the committed result",
+                    case.name
+                );
+                assert!(text.starts_with(&prefix), "{}: {surface}", case.name);
+                match (kind, answer_of(text, surface)) {
+                    ("window-result", Answer::Window(_))
+                    | ("count-result", Answer::Count(_))
+                    | ("phase-result", Answer::Phase(_))
+                    | ("unphase-result", Answer::Unphase(_))
+                    | ("coincidence-result", Answer::Coincidence(_)) => {}
+                    (_, other) => panic!("{}: {surface}: {other:?}", case.name),
+                }
+            }
+            // The typed entry of the operation, built from the decoded request.
+            let request = case.text().expect("a text request");
+            assert!(
+                typed_0_4::is_0_4_operation_request(request),
+                "{}: a 0.4 operation request",
+                case.name
+            );
+            let typed = typed_0_4::answer_through_the_typed_entry(request)
+                .unwrap_or_else(|| panic!("{}: the typed request cannot be built", case.name))
+                .unwrap_or_else(|error| panic!("{} (typed): {error:?}", case.name));
+            assert_eq!(
+                encode_answer(&typed),
+                committed,
+                "{}: the typed entry differs from the committed result",
+                case.name
+            );
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 73);
+}
+
+/// The version each of the 38 raw cases' error carries: the version of the
+/// request once it was identified (0.4), and the older version for a request
+/// that named a 0.4 operation under 0.1, 0.2 or 0.3.
+fn raw_0_4_error_version(name: &str) -> &'static str {
+    match name {
+        "operation-count-in-0-1-request" => "0.1",
+        "operation-phase-in-0-2-request" => "0.2",
+        "operation-window-in-0-3-request" => "0.3",
+        _ => "0.4",
+    }
+}
+
+#[test]
+fn agreement_the_38_raw_cases_added_by_0_4_are_identical_and_equal_their_committed_errors() {
+    // Each case on the four surfaces equals its committed error (the raw-input
+    // test above proves the two-step comparison for every raw file; this one
+    // names the 38 cases of 0.4 and the version each error carries). Where the
+    // request decodes to one of the five new operations, the typed entry refuses
+    // it with the same error: its checks are the engine's, not the decoder's.
+    let cases = all_cases();
+    let mut distinct = BTreeSet::new();
+    let mut typed_checked = Vec::new();
+    for added in RAW_ADDED_FOR_0_4 {
+        assert!(distinct.insert(added), "{added} is listed twice");
+        let case = find(&cases, &format!("raw/{added}"));
+        assert_agreement(&case);
+        let error = error_of(&command_line(&case), &case.name);
+        assert_eq!(error.version, raw_0_4_error_version(added), "{added}");
+        assert_eq!(case.expected, encode_error(&error), "{added}");
+
+        let request = case.text().expect("a text request");
+        if let Some(typed) = typed_0_4::answer_through_the_typed_entry(request) {
+            assert_eq!(
+                typed.as_ref().err(),
+                Some(&error),
+                "{added}: the typed entry's answer"
+            );
+            typed_checked.push(added);
+        }
+    }
+    assert_eq!(distinct.len(), 38);
+    // The request-level refusals of the engine (limits, bounds, the terminal
+    // rule) decode and reach the typed entry; the decoder's own refusals do not,
+    // and a value beyond the typed request's bounded integers cannot be written
+    // as one (the typed API's own limit).
+    assert!(
+        typed_checked.contains(&"window-beyond-the-endpoint-time")
+            && typed_checked.contains(&"window-5001-bars-over-the-cap")
+            && typed_checked.contains(&"coincidence-point-beyond-the-last-bar"),
+        "{typed_checked:?}"
+    );
+}
+
+#[test]
+fn agreement_the_two_changed_raw_cases_list_the_four_supported_versions_on_every_surface() {
+    // `version-99-0` and `unsupported-version-0-9` are the only older raw files
+    // whose answer 0.4 changes: the supported list gains 0.4, in the message and
+    // in `supportedVersions`. The error is found before a version is identified,
+    // so it carries 0.1. The text is written out here, and is the committed
+    // expected error and the answer of every surface.
+    let cases = all_cases();
+    for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
+        let expected = format!(
+            concat!(
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","#,
+                r#""code":"unsupported-version","message":"Contract version {requested} is not supported. "#,
+                r#"Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
+            ),
+            requested = requested
+        );
+        let case = find(&cases, &format!("raw/{name}"));
+        assert_eq!(case.expected, expected, "{name}: the committed file");
+        let texts = surface_texts(&case);
+        assert_eq!(texts.len(), 4, "{name}");
+        for (surface, text) in &texts {
+            assert_eq!(text, &expected, "{name}: {surface}");
+            let error = error_of(text, surface);
+            assert_eq!(
+                error.code,
+                ErrorCode::UnsupportedVersion,
+                "{name}: {surface}"
+            );
+            assert_eq!(error.version, "0.1", "{name}: {surface}");
+            assert_eq!(
+                error.requested_version.as_deref(),
+                Some(requested),
+                "{name}: {surface}"
+            );
+            assert_eq!(
+                error.supported_versions.as_deref(),
+                Some(
+                    &[
+                        "0.1".to_owned(),
+                        "0.2".to_owned(),
+                        "0.3".to_owned(),
+                        "0.4".to_owned()
+                    ][..]
+                ),
+                "{name}: {surface}"
+            );
+        }
+    }
+}
+
+#[test]
+fn agreement_version_gating_of_the_0_4_operation_names_is_identical_on_every_surface() {
+    // Each older version that names a 0.4 operation gets its own version's error,
+    // and 0.4 naming an operation it does not define gets the ten-name message.
+    // The texts are written out here (contract section 5.1), not read from the
+    // files, and every surface gives them.
+    let cases = all_cases();
+    for (name, expected) in [
+        (
+            "operation-count-in-0-1-request",
+            r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"operation","rule":"unknown-field","message":"The request has a field this version does not define: operation."}"#,
+        ),
+        (
+            "operation-phase-in-0-2-request",
+            r#"{"kind":"error","version":"0.2","code":"invalid-field","field":"operation","rule":"allowed-value","message":"Operation must be one of grid, resolve or reexpress."}"#,
+        ),
+        (
+            "operation-window-in-0-3-request",
+            r#"{"kind":"error","version":"0.3","code":"invalid-field","field":"operation","rule":"allowed-value","message":"Operation must be one of grid, resolve, reexpress, locate or offset."}"#,
+        ),
+        (
+            "operation-not-in-0-4",
+            r#"{"kind":"error","version":"0.4","code":"invalid-field","field":"operation","rule":"allowed-value","message":"Operation must be one of grid, resolve, reexpress, locate, offset, phase, unphase, coincidence, window or count."}"#,
+        ),
+    ] {
+        let case = find(&cases, &format!("raw/{name}"));
+        let texts = surface_texts(&case);
+        assert_eq!(texts.len(), 4, "{name}");
+        for (surface, text) in &texts {
+            assert_eq!(text, expected, "{name}: {surface}");
+        }
+    }
+}
+
+#[test]
+fn agreement_the_program_and_the_compiled_bridge_run_the_0_4_dispatcher() {
+    // A 0.4 request of each new operation is refused by the grid-only entry
+    // (`answer_encoded`: `allowed-value` on `operation`). The real program and the
+    // one compiled module, which in the same Node batch also answers the 0.1 grid,
+    // the 0.2 `resolve` and the 0.3 `locate` examples, answer it with its result
+    // kind: both run the 0.4 dispatcher, with no new argument.
+    let cases = all_cases();
+    for (name, kind) in [
+        ("window/window-one-bar-divisions-5-6", "window-result"),
+        ("count/count-8-bars-divisions-5-6", "count-result"),
+        ("phase/phase-three-beat-cycle-in-4-4", "phase-result"),
+        (
+            "unphase/unphase-inverse-of-phase-three-beat",
+            "unphase-result",
+        ),
+        ("coincidence/coincidence-period-only", "coincidence-result"),
+    ] {
+        let case = find(&cases, name);
+        let refusal = answer_encoded(&case.bytes).expect_err("the grid-only entry refuses it");
+        assert_eq!(refusal.field.as_deref(), Some("operation"), "{name}");
+        assert_eq!(refusal.rule.as_deref(), Some("allowed-value"), "{name}");
+
+        let program = command_line(&case);
+        let compiled = node().outputs[&case.name].clone();
+        for (surface, text) in [
+            ("timetravel program", &program),
+            ("compiled bridge in Node", &compiled),
+        ] {
+            assert!(
+                text.starts_with(&format!(r#"{{"kind":"{kind}","version":"0.4""#)),
+                "{name}: {surface}: {}",
+                &text[..text.len().min(80)]
+            );
+            assert_eq!(text, &case.expected, "{name}: {surface}");
+        }
+    }
+    // The same compiled module answered the older operations in the same run.
+    for old in [
+        "grid/one-bar-divisions-5-6",
+        "resolve/resolve-unavailable-division",
+        "locate/quantize-5-6-ties-and-residuals",
+        "offset/offset-dotted-eighth-over-a-beat",
+    ] {
+        assert!(node().outputs.contains_key(old), "{old}");
+    }
+}
+
+// ---- contract 0.4: the three frozen records and the replays (plan step 9) -----------------------
+//
+// The dispatcher is the same on every surface. Every input below is a probe: it goes
+// to the library, the real program, the bridge's text entry and the compiled bridge,
+// the four texts must be identical, and the text must be the record's answer (the exact
+// text for an error, the byte length and SHA-256 for a result). The records are read,
+// never written: `outcomes-0-1.tsv` and `outcomes-0-2.tsv` by the tests above (and the
+// 821 matrix requests by `matrix.rs`), `outcomes-0-3.tsv` and `generated-0-3.jsonl`
+// here.
+
+/// The cases of the 0.3 record (21 operation fixtures, 21 raw cases, 46 inverse
+/// `locate` requests, 400 generated requests, and the 457 cases of the 0.2 record
+/// as the 0.3 build answered them, under the labels `0-2/...`).
+const CASES_0_3: usize = 21 + 21 + 46 + 400 + 457;
+
+/// The SHA-256 of `generated-0-3.jsonl`, as captured.
+const GENERATED_0_3_DIGEST: &str =
+    "24e6577fa559f795e0958719354945a160916063be81c74aa217378446969488";
+
+/// The start of a 0.3 request: the version first.
+const HEAD_0_3: &str = r#"{"version":"0.3","#;
+
+static BASELINE_0_3: OnceLock<BTreeMap<String, BaselineLine>> = OnceLock::new();
+
+/// The 0.3 baseline by label (`fixtures/compat/outcomes-0-3.tsv`, captured once from
+/// the unchanged 0.3 build at dc25b11): `op/<folder>/<name>`, `raw/<name>`,
+/// `inverse-locate/<case>/...`, `gen/locate/<n>`, `gen/offset/<n>` and the 0.2
+/// record's cases as `0-2/<label>`, 945 lines.
+fn baseline_0_3() -> &'static BTreeMap<String, BaselineLine> {
+    BASELINE_0_3.get_or_init(|| {
+        parse_baseline_file(
+            "fixtures/compat/outcomes-0-3.tsv",
+            CASES_0_3,
+            &[
+                "grid-result",
+                "resolve-result",
+                "reexpress-result",
+                "locate-result",
+                "offset-result",
+            ],
+        )
+    })
+}
+
+/// Requires `text` to be the 0.3 baseline's answer for `label`.
+fn assert_matches_baseline_0_3_line(label: &str, text: &str, surface: &str) {
+    let line = baseline_0_3()
+        .get(label)
+        .unwrap_or_else(|| panic!("the 0.3 baseline has no line {label}"));
+    assert_matches_line(line, label, text, surface);
+}
+
+/// The 400 generated requests the 0.3 record holds (`generated-0-3.jsonl`): 200
+/// `locate`, then 200 `offset`.
+fn generated_0_3_requests() -> Vec<String> {
+    let path = workspace_root().join("fixtures/compat/generated-0-3.jsonl");
+    let text =
+        fs::read_to_string(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()));
+    assert_eq!(
+        sha256_hex(text.as_bytes()),
+        GENERATED_0_3_DIGEST,
+        "generated-0-3.jsonl is a frozen file and has changed"
+    );
+    let lines: Vec<String> = text.lines().map(str::to_owned).collect();
+    assert_eq!(lines.len(), 400, "the generated requests of the 0.3 record");
+    lines
+}
+
+/// The request behind every label of the 0.3 record, 945 in all.
+fn baseline_0_3_inputs() -> Vec<(String, Vec<u8>)> {
+    let generated = generated_0_3_requests();
+    let cases = all_cases();
+    let inverse = inverse_cases();
+    let zero_two: HashMap<String, Vec<u8>> = baseline_0_2_inputs().into_iter().collect();
+    let mut inputs = Vec::new();
+    for label in baseline_0_3().keys() {
+        let bytes = if let Some(rest) = label.strip_prefix("0-2/") {
+            zero_two
+                .get(rest)
+                .unwrap_or_else(|| panic!("{label}: the 0.2 record has no {rest}"))
+                .clone()
+        } else if let Some(name) = label.strip_prefix("op/") {
+            find(&cases, name).bytes
+        } else if label.starts_with("raw/") {
+            find(&cases, label).bytes
+        } else if let Some(rest) = label.strip_prefix("inverse-locate/") {
+            inverse_locate_bytes(&inverse, label, rest)
+        } else if let Some(number) = label.strip_prefix("gen/locate/") {
+            let number: usize = number.parse().expect("a number");
+            generated[number - 1].clone().into_bytes()
+        } else if let Some(number) = label.strip_prefix("gen/offset/") {
+            let number: usize = number.parse().expect("a number");
+            generated[200 + number - 1].clone().into_bytes()
+        } else {
+            panic!("{label}: a label of no known kind");
+        };
+        inputs.push((label.clone(), bytes));
+    }
+    assert_eq!(inputs.len(), CASES_0_3, "the 0.3 record's inputs");
+    inputs
+}
+
+/// The `locate` request of an `inverse-locate/<case>/pair-<i>/<time|seconds>` or
+/// `inverse-locate/<case>/batch-<time|seconds>` label (`rest` is the label without
+/// its first part).
+fn inverse_locate_bytes(inverse: &[InverseCase], label: &str, rest: &str) -> Vec<u8> {
+    let (case, indexes, from_seconds) = if let Some((name, source)) = rest.rsplit_once("/batch-") {
+        let case = inverse
+            .iter()
+            .find(|case| case.name == name)
+            .unwrap_or_else(|| panic!("{label}: no inverse case {name}"));
+        (
+            case.clone(),
+            (0..case.pairs.len()).collect(),
+            source == "seconds",
+        )
+    } else {
+        let mut parts = rest.rsplitn(3, '/');
+        let source = parts.next().expect("a source");
+        let pair = parts.next().expect("a pair");
+        let name = parts.next().expect("a case name");
+        let case = inverse
+            .iter()
+            .find(|case| case.name == name)
+            .unwrap_or_else(|| panic!("{label}: no inverse case {name}"));
+        let index: usize = pair
+            .strip_prefix("pair-")
+            .and_then(|number| number.parse().ok())
+            .unwrap_or_else(|| panic!("{label}: pair-<n>"));
+        (case.clone(), vec![index], source == "seconds")
+    };
+    case.locate_request_text(&indexes, from_seconds)
+        .into_bytes()
+}
+
+fn baseline_0_3_probe_name(label: &str) -> String {
+    format!("baseline-0-3/{label}")
+}
+
+/// The unsupported-version lines the 0.3 record holds: `version-99-0` and
+/// `unsupported-version-0-9` of its own, and `version-99-0` of the 0.2 record it repeats.
+const CHANGED_0_3: [&str; 3] = [
+    "raw/unsupported-version-0-9",
+    "raw/version-99-0",
+    "0-2/raw/version-99-0",
+];
+
+/// One record's requests, split by what the 0.4 replay does with each: the label and
+/// the request with its leading version rewritten to 0.4.
+struct Replay04 {
+    /// Starts with the record's version and names no operation 0.4 newly recognizes.
+    replayed: Vec<(String, String)>,
+    /// Starts with the record's version and names an operation its own version did
+    /// not recognize and 0.4 does: excluded; the label, the request as written, and
+    /// the request rewritten to 0.4.
+    excluded: Vec<(String, String, String)>,
+    /// Does not start with the record's version: never rewritten.
+    left_alone: Vec<String>,
+}
+
+fn split_for_0_4(inputs: Vec<(String, Vec<u8>)>, head: &str, newly: &[&str]) -> Replay04 {
+    let mut split = Replay04 {
+        replayed: Vec::new(),
+        excluded: Vec::new(),
+        left_alone: Vec::new(),
+    };
+    for (label, bytes) in inputs {
+        let Some(text) = std::str::from_utf8(&bytes)
+            .ok()
+            .filter(|text| text.starts_with(head))
+        else {
+            split.left_alone.push(label);
+            continue;
+        };
+        let rewritten = format!(
+            r#"{{"version":"0.4",{}"#,
+            text.strip_prefix(head).expect("the record's head")
+        );
+        match operation_named(text) {
+            Some(operation) if newly.contains(&operation) => {
+                split.excluded.push((label, text.to_owned(), rewritten));
+            }
+            _ => split.replayed.push((label, rewritten)),
+        }
+    }
+    split
+}
+
+/// The operations the 0.2 build did not recognize and 0.4 does, and the same for 0.3.
+const NEW_SINCE_0_2: [&str; 7] = [
+    "locate",
+    "offset",
+    "phase",
+    "unphase",
+    "coincidence",
+    "window",
+    "count",
+];
+const NEW_SINCE_0_3: [&str; 5] = ["phase", "unphase", "coincidence", "window", "count"];
+
+fn split_0_2_record_for_0_4() -> Replay04 {
+    split_for_0_4(baseline_0_2_inputs(), HEAD_0_2, &NEW_SINCE_0_2)
+}
+
+/// The 0.3 record's own inputs (not the `0-2/` lines it repeats, which the 0.2
+/// record's replay covers).
+fn split_0_3_record_for_0_4() -> Replay04 {
+    let own = baseline_0_3_inputs()
+        .into_iter()
+        .filter(|(label, _)| !label.starts_with("0-2/"))
+        .collect();
+    split_for_0_4(own, HEAD_0_3, &NEW_SINCE_0_3)
+}
+
+fn replay_0_4_light_name(variant: &str, label: &str) -> String {
+    format!("replay-0-4/{variant}/{label}")
+}
+
+fn replay_0_4_record_name(record: &str, label: &str) -> String {
+    format!("replay-0-4/record-{record}/{label}")
+}
+
+/// The 0.2 record's requests the 0.4 replay leaves alone, those it excludes, and the
+/// 0.4 answer to each excluded request once its version is rewritten. 0.4 recognizes
+/// `locate`, and the request, which carries grid fields, is refused at its first field
+/// the operation does not define.
+const LEFT_ALONE_0_2_FOR_0_4: [&str; 2] = ["raw/operation-in-0-1-request", "raw/version-99-0"];
+const EXCLUDED_0_2_FOR_0_4: [(&str, &str); 1] = [(
+    "raw/operation-not-in-0-2",
+    r#"{"kind":"error","version":"0.4","code":"invalid-field","field":"startBar","rule":"unknown-field","message":"The request has a field the locate operation does not define: startBar."}"#,
+)];
+
+/// The 0.3 record's own requests the 0.4 replay leaves alone and excludes: the
+/// excluded one names `phase` with `times`, a field `phase` does not define.
+const LEFT_ALONE_0_3_FOR_0_4: [&str; 4] = [
+    "raw/operation-locate-in-0-1-request",
+    "raw/operation-offset-in-0-2-request",
+    "raw/unsupported-version-0-9",
+    "raw/version-99-0",
+];
+const EXCLUDED_0_3_FOR_0_4: [(&str, &str); 1] = [(
+    "raw/operation-not-in-0-3",
+    r#"{"kind":"error","version":"0.4","code":"invalid-field","field":"times","rule":"unknown-field","message":"The request has a field the phase operation does not define: times."}"#,
+)];
+
+/// The 0.1, 0.2 and 0.3 requests that name one of the five operations 0.4 adds, in
+/// every combination the gating rule decides: 0.1 `unknown-field`, 0.2 and 0.3 their
+/// own `allowed-value` message, and, for 0.4, a name it does not define.
+fn gating_0_4_cases() -> Vec<GatingCase> {
+    const BAR: &str = r#"{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"}"#;
+    let window = r#""window":{"firstFrame":"0","endFrameExclusive":"1"}"#.to_owned();
+    let cycle = format!(r#""cycleLength":{BAR}"#);
+    let operations: [(&str, String, &str); 5] = [
+        ("window", window.clone(), "window"),
+        ("count", window, "window"),
+        ("phase", format!(r#"{cycle},"points":[]"#), "cycleLength"),
+        ("unphase", format!(r#"{cycle},"items":[]"#), "cycleLength"),
+        (
+            "coincidence",
+            format!(r#""cycleLengths":[{BAR}]"#),
+            "cycleLengths",
+        ),
+    ];
+    let mut cases = Vec::new();
+    let mut add = |version: &str, operation: &str, own: Option<(&str, &str)>| {
+        let field_sets: Vec<(&str, &str, Option<&str>)> = vec![
+            (
+                "own fields",
+                own.map_or(GATING_GRID_FIELDS, |(_, text)| text),
+                own.map(|(name, _)| name),
+            ),
+            ("grid fields", GATING_GRID_FIELDS, None),
+            ("no fields", "", None),
+        ];
+        for (fields_label, fields, own_name) in field_sets {
+            for last in [false, true] {
+                let operation_member = format!(r#""operation":"{operation}""#);
+                let mut members = vec![format!(r#""version":"{version}""#)];
+                if !last {
+                    members.push(operation_member.clone());
+                }
+                members.push(GATING_TIMELINE.to_owned());
+                if !fields.is_empty() {
+                    members.push(fields.to_owned());
+                }
+                if last {
+                    members.push(operation_member);
+                }
+                let request = format!("{{{}}}", members.join(","));
+                let expected = match version {
+                    "0.1" => {
+                        // The first member 0.1 does not define, in document order:
+                        // the operation's own field when it comes before `operation`.
+                        let field = match (last, own_name) {
+                            (true, Some(name)) => name,
+                            _ => "operation",
+                        };
+                        format!(
+                            r#"{{"kind":"error","version":"0.1","code":"invalid-field","field":"{field}","rule":"unknown-field","message":"The request has a field this version does not define: {field}."}}"#
+                        )
+                    }
+                    "0.2" => NOT_IN_0_2.to_owned(),
+                    "0.3" => NOT_IN_0_3.to_owned(),
+                    _ => NOT_IN_0_4.to_owned(),
+                };
+                cases.push(GatingCase {
+                    probe: Probe {
+                        name: format!(
+                            "gating-0-4/{version}/{operation}/{fields_label}/{}",
+                            if last { "last" } else { "first" }
+                        ),
+                        bytes: request.into_bytes(),
+                    },
+                    expected,
+                });
+            }
+        }
+    };
+    for version in ["0.1", "0.2", "0.3"] {
+        for (operation, text, first) in &operations {
+            add(version, operation, Some((first, text)));
+        }
+    }
+    add("0.4", "ramp", None);
+    assert_eq!(cases.len(), (3 * 5 + 1) * 3 * 2, "the 0.4 gating cases");
+    cases
+}
+
+/// The exact 0.4 error for an operation 0.4 does not define.
+const NOT_IN_0_4: &str = r#"{"kind":"error","version":"0.4","code":"invalid-field","field":"operation","rule":"allowed-value","message":"Operation must be one of grid, resolve, reexpress, locate, offset, phase, unphase, coincidence, window or count."}"#;
+
+/// Every input of the 0.4 compatibility checks that has no recorded text of its own.
+fn contract_0_4_probes() -> Vec<Probe> {
+    let mut probes = Vec::new();
+
+    // The 0.3 record's own cases, each as the 0.3 build was asked it (the 0.2 record's
+    // cases it repeats are the `baseline-0-2/` probes).
+    for (label, bytes) in baseline_0_3_inputs() {
+        if !label.starts_with("0-2/") {
+            probes.push(Probe {
+                name: baseline_0_3_probe_name(&label),
+                bytes,
+            });
+        }
+    }
+
+    // The light set under 0.4, `operation` omitted and `grid`.
+    for (label, request) in light_set() {
+        for (variant, with_operation) in [("omitted", false), ("grid", true)] {
+            probes.push(Probe {
+                name: replay_0_4_light_name(variant, &label),
+                bytes: replay_text_at(&request, "0.4", with_operation).into_bytes(),
+            });
+        }
+    }
+
+    // The 0.2 record and the 0.3 record's own cases under 0.4; the excluded requests
+    // as rewritten (as written, they are the baseline probes).
+    for (record, split) in [
+        ("0-2", split_0_2_record_for_0_4()),
+        ("0-3", split_0_3_record_for_0_4()),
+    ] {
+        for (label, rewritten) in &split.replayed {
+            probes.push(Probe {
+                name: replay_0_4_record_name(record, label),
+                bytes: rewritten.clone().into_bytes(),
+            });
+        }
+        for (label, _, rewritten) in &split.excluded {
+            probes.push(Probe {
+                name: replay_0_4_record_name(record, label),
+                bytes: rewritten.clone().into_bytes(),
+            });
+        }
+    }
+
+    // The gating of the five new operations by the older versions.
+    probes.extend(gating_0_4_cases().into_iter().map(|case| case.probe));
+    probes
+}
+
+#[test]
+fn agreement_the_0_3_record_through_the_dispatcher_equals_the_frozen_baseline_on_every_surface() {
+    // The 21 `locate` and `offset` fixtures, the 20 raw cases 0.3 added and
+    // `version-99-0`, the 46 inverse `locate` requests and the 400 generated requests:
+    // each surface's text is the 0.3 baseline line (the exact text for an error, the
+    // byte length and SHA-256 for a result) and the four surfaces are identical. The
+    // two unsupported-version lines of the record's own cases change on purpose and
+    // are checked apart, below.
+    let probes = probe_map();
+    let inputs = baseline_0_3_inputs();
+    let own: Vec<&String> = inputs
+        .iter()
+        .map(|(label, _)| label)
+        .filter(|label| !label.starts_with("0-2/"))
+        .collect();
+    let count = |prefix: &str| own.iter().filter(|label| label.starts_with(prefix)).count();
+    assert_eq!(count("op/"), 21);
+    assert_eq!(
+        count("raw/"),
+        21,
+        "the 20 raw cases of 0.3 and version-99-0"
+    );
+    assert_eq!(count("inverse-locate/"), 46);
+    assert_eq!(count("gen/"), 400);
+
+    let mut compared = 0;
+    for label in own {
+        if CHANGED_0_3.contains(&label.as_str()) {
+            continue;
+        }
+        let name = baseline_0_3_probe_name(label);
+        let text = agreed_text(&probes[&name]);
+        assert_matches_baseline_0_3_line(label, &text, "the four surfaces");
+        compared += 1;
+    }
+    assert_eq!(compared, 488 - 2, "baseline lines compared");
+
+    // The 457 lines of the 0.2 record the 0.3 record repeats are the 0.2 record's
+    // own lines (so the surfaces' agreement with the 0.2 record, above, covers them).
+    let mut repeated = 0;
+    for (label, line) in baseline_0_2() {
+        let again = &baseline_0_3()[&format!("0-2/{label}")];
+        if label == "raw/version-99-0" {
+            continue;
+        }
+        assert_eq!(
+            (&line.kind, line.length, &line.digest, &line.text),
+            (&again.kind, again.length, &again.digest, &again.text),
+            "0-2/{label}"
+        );
+        repeated += 1;
+    }
+    assert_eq!(repeated, 456);
+}
+
+#[test]
+fn agreement_the_unsupported_version_lines_of_the_0_3_record_change_on_every_surface() {
+    // The unsupported-version lines of the 0.3 record are exactly `version-99-0` and
+    // `unsupported-version-0-9` (and the 0.2 record's `version-99-0` it repeats). Each
+    // record error with only the sentence's list and the supported list changed is the
+    // committed new answer, which every surface gives to the record's own input.
+    // (The map is ordered by label, so the lists are compared in label order.)
+    let mut expected_labels = CHANGED_0_3.to_vec();
+    expected_labels.sort_unstable();
+    assert_eq!(unsupported_baseline_labels(baseline_0_3()), expected_labels);
+    let probes = probe_map();
+    for (label, probe_name, fixture) in [
+        (
+            "raw/version-99-0",
+            baseline_0_3_probe_name("raw/version-99-0"),
+            "version-99-0",
+        ),
+        (
+            "raw/unsupported-version-0-9",
+            baseline_0_3_probe_name("raw/unsupported-version-0-9"),
+            "unsupported-version-0-9",
+        ),
+        (
+            "0-2/raw/version-99-0",
+            baseline_0_2_probe_name("raw/version-99-0"),
+            "version-99-0",
+        ),
+    ] {
+        let old = baseline_0_3()[label]
+            .text
+            .clone()
+            .expect("an error line holds its text");
+        let (message_old, list_old) = (
+            "Supported versions: 0.1, 0.2, 0.3.",
+            r#""supportedVersions":["0.1","0.2","0.3"]"#,
+        );
+        assert_eq!(old.matches(message_old).count(), 1, "{label}");
+        assert_eq!(old.matches(list_old).count(), 1, "{label}");
+        let edited = old
+            .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4.")
+            .replace(list_old, r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#);
+        assert_ne!(edited, old, "{label}");
+
+        let path = workspace_root().join(format!("fixtures/raw/{fixture}.json"));
+        let committed = parse_raw_input_case(&fs::read_to_string(&path).expect("the fixture"))
+            .expect("a raw-input case");
+        let committed_text = encode_error(&committed.expected);
+        assert_eq!(
+            edited, committed_text,
+            "{label}: the record with only the two edits"
+        );
+
+        let text = agreed_text(&probes[&probe_name]);
+        assert_eq!(text, committed_text, "{label}");
+        let error = error_of(&text, "the four surfaces");
+        assert_eq!(error.code, ErrorCode::UnsupportedVersion, "{label}");
+        assert_eq!(error.version, "0.1", "{label}: found before identification");
+        assert_eq!(
+            error.supported_versions.as_deref(),
+            Some(&FOUR_VERSIONS.map(str::to_owned)[..]),
+            "{label}"
+        );
+    }
+}
+
+#[test]
+fn agreement_the_light_set_replayed_under_0_4_gives_the_baseline_answers_with_only_the_version_changed()
+ {
+    // The 16 grid and 2 viewer requests with the leading version rewritten to 0.4,
+    // once with `operation` omitted and once with `"operation":"grid"` inserted right
+    // after the version. Each is a result, so each carries 0.4; with that version
+    // written back to 0.1 it is the 0.1 baseline line (byte length and SHA-256), and
+    // the four surfaces are identical.
+    let probes = probe_map();
+    let result_head = r#"{"kind":"grid-result","version":"0.4","#;
+    let mut checked = 0;
+    for (label, _) in light_set() {
+        for variant in ["omitted", "grid"] {
+            let name = replay_0_4_light_name(variant, &label);
+            let text = agreed_text(&probes[&name]);
+            assert!(
+                text.starts_with(result_head),
+                "{name}: not a 0.4 grid result: {}",
+                &text[..text.len().min(80)]
+            );
+            let restored = written_back_from(&text, "0.4", true, "0.1", &name);
+            assert_eq!(restored.len(), text.len(), "{name}");
+            assert_matches_baseline_line(&label, &restored, &name);
+            checked += 1;
+        }
+    }
+    assert_eq!(checked, 36, "18 requests, replayed twice");
+}
+
+/// Replays a record under 0.4 on the four surfaces and requires its baseline answer
+/// with only the version changed. Returns the labels whose error was found before a
+/// version was identified.
+fn replay_record_under_0_4(
+    record: &str,
+    split: &Replay04,
+    lines: &BTreeMap<String, BaselineLine>,
+    record_version: &str,
+) -> Vec<String> {
+    let probes = probe_map();
+    let mut before_identification = Vec::new();
+    for (label, _) in &split.replayed {
+        let line = &lines[label.as_str()];
+        // What the record's build carried: an error has its version in its text, and a
+        // result of a request of the record's version carries that version.
+        let baseline_version = match &line.text {
+            Some(text) => answer_version(text).1.to_owned(),
+            None => record_version.to_owned(),
+        };
+        let identified = baseline_version == record_version;
+        if !identified {
+            before_identification.push(label.clone());
+        }
+        let name = replay_0_4_record_name(record, label);
+        let text = agreed_text(&probes[&name]);
+        let restored = written_back_from(&text, "0.4", identified, &baseline_version, &name);
+        assert_eq!(restored.len(), text.len(), "{name}");
+        assert_matches_line(line, label, &restored, &name);
+    }
+    before_identification
+}
+
+#[test]
+fn agreement_the_0_2_record_replayed_under_0_4_gives_the_baseline_answers_with_only_the_version_changed()
+ {
+    // Every request of the 0.2 record that starts with the 0.2 version and names no
+    // operation 0.4 newly recognizes, rewritten to 0.4: the 0.2 answer with only the
+    // version changed (0.4 where the version was identified, 0.1 for an error found
+    // before), identical on the four surfaces.
+    let split = split_0_2_record_for_0_4();
+    assert_eq!(
+        split.replayed.len() + split.excluded.len() + split.left_alone.len(),
+        457
+    );
+    let left_alone: Vec<&str> = split.left_alone.iter().map(String::as_str).collect();
+    assert_eq!(left_alone, LEFT_ALONE_0_2_FOR_0_4, "never rewritten");
+    let before = replay_record_under_0_4("0-2", &split, baseline_0_2(), "0.2");
+    assert_eq!(before, ["raw/duplicate-key-before-version"]);
+    assert_eq!(
+        split.replayed.len(),
+        457 - LEFT_ALONE_0_2_FOR_0_4.len() - EXCLUDED_0_2_FOR_0_4.len(),
+        "requests replayed"
+    );
+}
+
+#[test]
+fn agreement_the_0_3_record_replayed_under_0_4_gives_the_baseline_answers_with_only_the_version_changed()
+ {
+    // The same for the 0.3 record's own cases that start with the 0.3 version: the 21
+    // `locate` and `offset` fixtures, 20 raw cases, 46 inverse `locate` requests and
+    // 400 generated requests, by the operation each names.
+    let split = split_0_3_record_for_0_4();
+    assert_eq!(
+        split.replayed.len() + split.excluded.len() + split.left_alone.len(),
+        CASES_0_3 - 457
+    );
+    let left_alone: Vec<&str> = split.left_alone.iter().map(String::as_str).collect();
+    assert_eq!(left_alone, LEFT_ALONE_0_3_FOR_0_4, "never rewritten");
+    let before = replay_record_under_0_4("0-3", &split, baseline_0_3(), "0.3");
+    assert!(before.is_empty(), "{before:?}");
+    assert_eq!(
+        split.replayed.len(),
+        (21 + 21 + 46 + 400) - LEFT_ALONE_0_3_FOR_0_4.len() - EXCLUDED_0_3_FOR_0_4.len(),
+        "requests replayed"
+    );
+}
+
+#[test]
+fn agreement_the_excluded_requests_are_exactly_those_naming_an_operation_0_4_newly_recognizes() {
+    // The requests of a record that name an operation its own version did not
+    // recognize and 0.4 does are excluded from the rewrite and listed. As written they
+    // are still the record's exact answer on every surface; rewritten to 0.4 the
+    // operation is recognized and the request is refused at its field validation.
+    let probes = probe_map();
+    let zero_three_own: Vec<(String, Vec<u8>)> = baseline_0_3_inputs()
+        .into_iter()
+        .filter(|(label, _)| !label.starts_with("0-2/"))
+        .collect();
+    for (record, split, inputs, expected, record_baseline, newly, own_probe) in [
+        (
+            "0-2",
+            split_0_2_record_for_0_4(),
+            baseline_0_2_inputs(),
+            EXCLUDED_0_2_FOR_0_4,
+            baseline_0_2(),
+            &NEW_SINCE_0_2[..],
+            baseline_0_2_probe_name as fn(&str) -> String,
+        ),
+        (
+            "0-3",
+            split_0_3_record_for_0_4(),
+            zero_three_own,
+            EXCLUDED_0_3_FOR_0_4,
+            baseline_0_3(),
+            &NEW_SINCE_0_3[..],
+            baseline_0_3_probe_name as fn(&str) -> String,
+        ),
+    ] {
+        let excluded: Vec<&str> = split
+            .excluded
+            .iter()
+            .map(|(label, _, _)| label.as_str())
+            .collect();
+        assert_eq!(
+            excluded,
+            expected.map(|(label, _)| label),
+            "{record}: the requests that name a newly recognized operation"
+        );
+        // No other request of the record names one anywhere in its text.
+        for (label, bytes) in &inputs {
+            if excluded.contains(&label.as_str()) {
+                continue;
+            }
+            let text = String::from_utf8_lossy(bytes);
+            for operation in newly {
+                assert!(
+                    !text.contains(&format!(r#""operation":"{operation}""#)),
+                    "{record} {label} names {operation}"
+                );
+            }
+        }
+        for ((label, _, _), (expected_label, under_0_4)) in split.excluded.iter().zip(expected) {
+            assert_eq!(label, expected_label);
+            let line = &record_baseline[label.as_str()];
+            let text = agreed_text(&probes[&own_probe(label)]);
+            assert_matches_line(line, label, &text, "the four surfaces, as written");
+            let text = agreed_text(&probes[&replay_0_4_record_name(record, label)]);
+            assert_eq!(text, under_0_4, "{record} {label}: rewritten to 0.4");
+        }
+    }
+}
+
+#[test]
+fn agreement_version_gating_of_the_five_new_operations_is_identical_on_every_surface() {
+    // 0.1 naming `window`, `count`, `phase`, `unphase` or `coincidence`, with and
+    // without that operation's fields: `unknown-field`, the 0.1 message. 0.2 and 0.3
+    // naming any of them: the exact `allowed-value` error of their own version, with its
+    // three- or five-name message. 0.4 naming `ramp`: `allowed-value` with the ten-name
+    // message. Every case on the four surfaces.
+    let probes = probe_map();
+    for case in gating_0_4_cases() {
+        let text = agreed_text(&probes[&case.probe.name]);
+        assert_eq!(text, case.expected, "{}", case.probe.name);
+    }
 }

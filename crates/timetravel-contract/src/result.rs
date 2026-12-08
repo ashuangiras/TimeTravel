@@ -327,14 +327,160 @@ pub struct OffsetResult {
     pub unavailable_spans: Vec<UnavailableSpan>,
 }
 
+/// The window a `window` or `count` result answers, as the request gave it
+/// (contract 0.4): `[firstFrame, endFrameExclusive)` in whole frames.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowBounds {
+    /// The first frame of the window, a canonical decimal string.
+    pub first_frame: String,
+    /// The first frame after the window, a canonical decimal string.
+    pub end_frame_exclusive: String,
+    /// `endFrameExclusive - firstFrame`, a canonical decimal string.
+    pub frame_count: String,
+}
+
+/// The answer to a `window` request (contract 0.4): the grid's positions that
+/// the window selects, each identical to the grid's position at the same
+/// coordinate, in the grid's order.
+///
+/// `nearest_frame` of a position is present when the request has
+/// `frameRounding: "nearest"` or `assign: "nearest-frame"`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WindowResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The window, with its frame count.
+    pub window: WindowBounds,
+    /// The distinct ticks of the window, in ascending exact musical order, at
+    /// most 200,000 (more is refused with `limit-exceeded`, limit `positions`).
+    pub positions: Vec<Position>,
+    /// The requested divisions that are unavailable in a beat-span number the
+    /// window touches (not the whole grid's list).
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
+/// The answer to a `count` request (contract 0.4): the number of distinct exact
+/// ticks the same `window` request would select, without building them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CountResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The window, with its frame count.
+    pub window: WindowBounds,
+    /// The number of distinct ticks, a canonical decimal string; `"0"` when no
+    /// tick is selected. It has no `positions` limit.
+    pub count: String,
+    /// The requested divisions that are unavailable in a beat-span number the
+    /// window touches, as for a [`WindowResult`].
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
+/// One instant of a `phase` answer (contract 0.4): where it is and how far
+/// through its cycle.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhasePoint {
+    /// The instant's coordinate, reduced (for a time given as a frame or as
+    /// seconds, the coordinate of that time).
+    pub coordinate: MusicalCoordinate,
+    /// The cycle index, a canonical signed decimal string: the floor of the
+    /// instant's position in cycle units, negative before the anchor.
+    pub cycle: String,
+    /// The exact fraction of the cycle, at least 0 and below 1, in lowest
+    /// terms. A cycle boundary is phase 0 of the later cycle; it is never 1.
+    pub phase: Fraction,
+}
+
+/// The answer to a `phase` request (contract 0.4): one entry for each point of
+/// the request, in the request's order, repeats kept.
+///
+/// The cycle summary (`cycle_frames`, `loop_cycles`, `loop_frames`) is present
+/// together or not at all, and only in the contract's supported cases (the
+/// unit is not `spans`; or it is `spans` and every beat span is equal; or it is
+/// `spans` and the amount is a whole number of bars). Its absence does not mean
+/// the cycle is irregular.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PhaseResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The cycle length in frames, a reduced fraction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_frames: Option<Fraction>,
+    /// The smallest number of cycles that last a whole number of frames: the
+    /// denominator of `cycle_frames`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_cycles: Option<String>,
+    /// That many cycles in frames: the numerator of `cycle_frames`. A
+    /// sample-aligned timing length; it says nothing about audible seams.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_frames: Option<String>,
+    /// Entry `i` answers `points[i]` of the request.
+    pub points: Vec<PhasePoint>,
+}
+
+/// The answer to an `unphase` request (contract 0.4): one point for each item
+/// of the request, in the request's order, repeats kept. It has the shape of an
+/// [`OffsetResult`] with the cycle summary of a [`PhaseResult`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UnphaseResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The cycle length in frames, as for a [`PhaseResult`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cycle_frames: Option<Fraction>,
+    /// The denominator of `cycle_frames`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_cycles: Option<String>,
+    /// The numerator of `cycle_frames`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub loop_frames: Option<String>,
+    /// Entry `i` answers `items[i]` of the request: a grid [`Position`].
+    pub points: Vec<Position>,
+    /// The divisions too fine for a beat group, as for `offset`.
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
+/// The answer to a `coincidence` request (contract 0.4): the period of cycles
+/// that share one anchor, and the first `count` coincidence points.
+///
+/// `period_frames` and `period_seconds` are present together, in the
+/// contract's supported cases (every cycle is in a time unit; or the beat spans
+/// are all equal; or every cycle is in `spans` and the period is a whole number
+/// of bars). `period_spans` is present when every cycle is in `spans`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoincidenceResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The period in frames, a reduced fraction.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_frames: Option<Fraction>,
+    /// The period in seconds: `period_frames` divided by the sample rate.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_seconds: Option<Fraction>,
+    /// The period in beat spans, when every cycle is in `spans`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_spans: Option<Fraction>,
+    /// The anchor plus `k` periods for `k` from 0 to `count` - 1: empty when
+    /// `count` is 0.
+    pub points: Vec<Position>,
+    /// The divisions too fine for a beat group, as for `offset`.
+    pub unavailable_spans: Vec<UnavailableSpan>,
+}
+
 /// The answer to a supported request of any operation, told apart by `kind`:
-/// `grid-result`, `resolve-result`, `reexpress-result`, and from contract 0.3
-/// `locate-result` and `offset-result`.
+/// `grid-result`, `resolve-result`, `reexpress-result`, from contract 0.3
+/// `locate-result` and `offset-result`, and from 0.4 `window-result`,
+/// `count-result`, `phase-result`, `unphase-result` and `coincidence-result`.
 ///
 /// `encode_answer` of an [`Answer::Grid`] is the text `encode_result` writes
 /// for that result, byte for byte.
 ///
-/// A consumer that matches on `Answer` exhaustively must handle the 0.3
+/// A consumer that matches on `Answer` exhaustively must handle the 0.4
 /// variants: the Rust API carries no stability promise.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind")]
@@ -354,6 +500,21 @@ pub enum Answer {
     /// An offset result (`kind: "offset-result"`, from 0.3).
     #[serde(rename = "offset-result")]
     Offset(OffsetResult),
+    /// A window result (`kind: "window-result"`, from 0.4).
+    #[serde(rename = "window-result")]
+    Window(WindowResult),
+    /// A count result (`kind: "count-result"`, from 0.4).
+    #[serde(rename = "count-result")]
+    Count(CountResult),
+    /// A phase result (`kind: "phase-result"`, from 0.4).
+    #[serde(rename = "phase-result")]
+    Phase(PhaseResult),
+    /// An unphase result (`kind: "unphase-result"`, from 0.4).
+    #[serde(rename = "unphase-result")]
+    Unphase(UnphaseResult),
+    /// A coincidence result (`kind: "coincidence-result"`, from 0.4).
+    #[serde(rename = "coincidence-result")]
+    Coincidence(CoincidenceResult),
 }
 
 impl From<GridResult> for Answer {
@@ -386,6 +547,36 @@ impl From<OffsetResult> for Answer {
     }
 }
 
+impl From<WindowResult> for Answer {
+    fn from(result: WindowResult) -> Self {
+        Self::Window(result)
+    }
+}
+
+impl From<CountResult> for Answer {
+    fn from(result: CountResult) -> Self {
+        Self::Count(result)
+    }
+}
+
+impl From<PhaseResult> for Answer {
+    fn from(result: PhaseResult) -> Self {
+        Self::Phase(result)
+    }
+}
+
+impl From<UnphaseResult> for Answer {
+    fn from(result: UnphaseResult) -> Self {
+        Self::Unphase(result)
+    }
+}
+
+impl From<CoincidenceResult> for Answer {
+    fn from(result: CoincidenceResult) -> Self {
+        Self::Coincidence(result)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 enum AnswerOutcomeWire {
@@ -399,6 +590,16 @@ enum AnswerOutcomeWire {
     Locate(LocateResult),
     #[serde(rename = "offset-result")]
     Offset(OffsetResult),
+    #[serde(rename = "window-result")]
+    Window(WindowResult),
+    #[serde(rename = "count-result")]
+    Count(CountResult),
+    #[serde(rename = "phase-result")]
+    Phase(PhaseResult),
+    #[serde(rename = "unphase-result")]
+    Unphase(UnphaseResult),
+    #[serde(rename = "coincidence-result")]
+    Coincidence(CoincidenceResult),
     #[serde(rename = "error")]
     Error(ContractError),
 }
@@ -408,6 +609,11 @@ enum AnswerOutcomeWire {
 /// ignores result fields it does not know.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(from = "AnswerOutcomeWire")]
+// The outcome of one request is read once, and callers match on it as
+// `AnswerOutcome::Answer(Answer::..)`; boxing the answer would break those
+// patterns for a size gap (the 0.4 results made `Answer` 216 bytes) that changes
+// no behaviour.
+#[allow(clippy::large_enum_variant)]
 pub enum AnswerOutcome {
     /// A result of any operation.
     Answer(Answer),
@@ -423,6 +629,11 @@ impl From<AnswerOutcomeWire> for AnswerOutcome {
             AnswerOutcomeWire::Reexpress(result) => Self::Answer(Answer::Reexpress(result)),
             AnswerOutcomeWire::Locate(result) => Self::Answer(Answer::Locate(result)),
             AnswerOutcomeWire::Offset(result) => Self::Answer(Answer::Offset(result)),
+            AnswerOutcomeWire::Window(result) => Self::Answer(Answer::Window(result)),
+            AnswerOutcomeWire::Count(result) => Self::Answer(Answer::Count(result)),
+            AnswerOutcomeWire::Phase(result) => Self::Answer(Answer::Phase(result)),
+            AnswerOutcomeWire::Unphase(result) => Self::Answer(Answer::Unphase(result)),
+            AnswerOutcomeWire::Coincidence(result) => Self::Answer(Answer::Coincidence(result)),
             AnswerOutcomeWire::Error(error) => Self::Error(error),
         }
     }

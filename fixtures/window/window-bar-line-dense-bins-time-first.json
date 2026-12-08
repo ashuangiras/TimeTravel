@@ -1,0 +1,17 @@
+{
+  "name": "window-bar-line-dense-bins-time-first",
+  "description": "TB, division 20,000 (a step a little over one frame), assign time, a four-frame bin next to the bar-2 line, which is at 82,687 + 1/2: the downbeat is in the bin of its nearest frame under nearest-frame and in the bin of its floor frame under time.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"window":{"firstFrame":"82684","endFrameExclusive":"82688"},"divisions":[20000],"assign":"time"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"82684","endFrameExclusive":"82688","frameCount":"4"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"19997","denominator":"20000"}},"time":{"frame":"82684","remainder":{"numerator":"511","denominator":"1280"}},"elapsedSeconds":{"numerator":"239991","denominator":"128000"},"frames":["82684","82685"],"divisions":[20000]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"9999","denominator":"10000"}},"time":{"frame":"82685","remainder":{"numerator":"277","denominator":"640"}},"elapsedSeconds":{"numerator":"119997","denominator":"64000"},"frames":["82685","82686"],"divisions":[20000]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"19999","denominator":"20000"}},"time":{"frame":"82686","remainder":{"numerator":"597","denominator":"1280"}},"elapsedSeconds":{"numerator":"239997","denominator":"128000"},"frames":["82686","82687"],"divisions":[20000]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"divisions":[20000]}
+    ],
+    "unavailableSpans": []
+  }
+}

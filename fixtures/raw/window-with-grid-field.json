@@ -1,0 +1,7 @@
+{
+  "name": "window-with-grid-field",
+  "description": "A window request carrying startBar, which belongs to grid.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"window\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"4800\"},\"divisions\":[5,6],\"startBar\":1}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "startBar", "rule": "unknown-field",
+                "message": "The request has a field the window operation does not define: startBar." }
+}

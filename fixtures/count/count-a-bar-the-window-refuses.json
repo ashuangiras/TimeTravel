@@ -1,0 +1,12 @@
+{
+  "name": "count-a-bar-the-window-refuses",
+  "description": "TW, division 250,000, one bar: the count is a million, though the window of this request is refused (positions limit).",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"60","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"window":{"firstFrame":"0","endFrameExclusive":"4000000"},"divisions":[250000]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"4000000","frameCount":"4000000"},
+    "count": "1000000",
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "window-assign-by-nearest-frame-nearest-frame-first",
+  "description": "TB, divisions [1], assign nearest-frame, frames [82176, 82688): bar 2 starts between frames, at 82,687 + 1/2; each window is empty or holds that one tick, never both, never neither.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"window":{"firstFrame":"82176","endFrameExclusive":"82688"},"divisions":[1],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"82176","endFrameExclusive":"82688","frameCount":"512"},
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

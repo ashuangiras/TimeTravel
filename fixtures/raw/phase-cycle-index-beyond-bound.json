@@ -1,0 +1,8 @@
+{
+  "name": "phase-cycle-index-beyond-bound",
+  "description": "TA, a cycle of 1/(2^127 - 1) frames: the cycle index of frame 96,000 is about 1.6 x 10^43, beyond the exact-value bound.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"170141183460469231731687303715884105727\"},\"unit\":\"frames\"},\"points\":[{\"frame\":\"96000\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "unrepresentable-value", "field": "points[0]", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

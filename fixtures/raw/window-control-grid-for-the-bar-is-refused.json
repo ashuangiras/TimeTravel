@@ -1,0 +1,9 @@
+{
+  "name": "window-control-grid-for-the-bar-is-refused",
+  "description": "TW, a 0.4 grid request (operation omitted) for the one bar that the window fixture window-inside-a-bar-too-dense-for-a-grid succeeds inside: the grid refuses the whole bar.",
+  "input": { "text": "{\"version\":\"0.4\",\"tempo\":{\"value\":\"60\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":1000000,\"startBar\":1,\"barCount\":1,\"divisions\":[250000]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded",
+                "limit": { "name": "positions", "value": "200000" },
+                "message": "This request would produce more than 200000 positions.",
+                "suggestion": "Use a narrower range, fewer subdivision rows or a coarser division." }
+}

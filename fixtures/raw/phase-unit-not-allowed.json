@@ -1,0 +1,7 @@
+{
+  "name": "phase-unit-not-allowed",
+  "description": "A cycle length unit that is not defined.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"beats\"},\"points\":[{\"frame\":\"0\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "cycleLength.unit", "rule": "allowed-value",
+                "message": "Cycle length unit must be one of frames, seconds, whole-notes, bars or spans." }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "phase-instant-beyond-the-last-bar",
+  "description": "TE: the first frame of bar 1,010,001 has no coordinate.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"phase\",\"tempo\":{\"value\":\"128\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[2,2,3],\"sampleRate\":44100,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"points\":[{\"frame\":\"73075078125\"}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "limit-exceeded", "field": "points[0]",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Points[0] is in a bar above 1010000." }
+}

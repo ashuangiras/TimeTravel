@@ -1,0 +1,12 @@
+{
+  "name": "count-two-ticks-in-one-sample",
+  "description": "TA, divisions [24000, 23999], frames [1, 2): two distinct exact ticks, one sample.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"1","endFrameExclusive":"2"},"divisions":[24000,23999]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"1","endFrameExclusive":"2","frameCount":"1"},
+    "count": "2",
+    "unavailableSpans": []
+  }
+}

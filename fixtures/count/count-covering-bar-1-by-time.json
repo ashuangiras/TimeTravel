@@ -1,0 +1,12 @@
+{
+  "name": "count-covering-bar-1-by-time",
+  "description": "TB, divisions [4], assign time, [0, 82688): the covering window counts the bar-2 downbeat too.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"window":{"firstFrame":"0","endFrameExclusive":"82688"},"divisions":[4],"assign":"time"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"82688","frameCount":"82688"},
+    "count": "17",
+    "unavailableSpans": []
+  }
+}

@@ -30,6 +30,16 @@
 //! them for a request that names version 0.3. They validate in the same order;
 //! the grid entries are unchanged and stay grid-only.
 //!
+//! Contract 0.4 adds [`answer_window`], [`answer_count`], [`answer_phase`],
+//! [`answer_unphase`] and [`answer_coincidence`] (a decoded request) and their
+//! typed forms [`answer_window_typed`], [`answer_count_typed`],
+//! [`answer_phase_typed`], [`answer_unphase_typed`] and
+//! [`answer_coincidence_typed`], with [`TypedWindowRequest`], [`TypedCountRequest`],
+//! [`TypedPhaseRequest`], [`TypedUnphaseRequest`] and [`TypedCoincidenceRequest`].
+//! The dispatcher answers them for a request that names version 0.4, and they
+//! validate in the same order: the timeline fields, the counts, the operation's
+//! own fields, then the derived values.
+//!
 //! It is the only place that knows both the contract's vocabulary and the
 //! engine's (ADR-002, BR6.6). Every request, whichever way it arrived, is the
 //! contract's exact-integer [`GridRequest`] by the time it is checked:
@@ -54,13 +64,20 @@
 //! error; no partial result is ever returned.
 
 use timetravel_contract::{
-    self as wire, Answer, AnyRequest, ContractError, ContractVersion, CoordinateInput,
-    DurationUnit, ExactText, FractionInput, GridRequest, GridResult, LocateRequest, LocateResult,
-    Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, ReexpressPoint, ReexpressRequest,
-    ReexpressResult, ResolveRequest, ResolveResult, SignedExactText, SignedFractionInput, Tempo,
-    TimeInput, WholeNumber, decode_any_request, decode_request, limits,
+    self as wire, Answer, AnyRequest, Assign, CoincidenceRequest, CoincidenceResult, ContractError,
+    ContractVersion, CoordinateInput, CountRequest, CountResult, CycleLengthInput, DurationUnit,
+    ExactText, FractionInput, GridRequest, GridResult, InstantInput, LocateRequest, LocateResult,
+    Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, PhaseRequest, PhaseResult,
+    ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest, ResolveResult,
+    SignedExactText, SignedFractionInput, Tempo, TimeInput, UnphaseItem, UnphaseRequest,
+    UnphaseResult, WholeNumber, WindowRequest, WindowResult, WindowSpec, decode_any_request,
+    decode_request, limits,
 };
 
+use crate::coincidence::{Coincidences, coincidences, unit_mix_at};
+use crate::cycle::{
+    CycleError, CycleLength, Instant, Phased, UnphaseInput, Unphased, phase_points, unphase_items,
+};
 use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 use crate::generator::{
     Division, FrameRounding, Grid, GridError, UnavailableSpan, check_divisions, plan as plan_grid,
@@ -80,6 +97,7 @@ use crate::timeline::{
 use crate::timing::{
     ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
 };
+use crate::window::{Assignment, Counted, Window, WindowError, count_ticks, window_positions};
 
 // ---------------------------------------------------------------------------
 // The typed request
@@ -1096,6 +1114,13 @@ pub fn answer_any(request: &AnyRequest) -> Result<Answer, ContractError> {
         AnyRequest::Reexpress(reexpress) => answer_reexpress(reexpress).map(Answer::Reexpress),
         AnyRequest::Locate(locate) => answer_locate(locate).map(Answer::Locate),
         AnyRequest::Offset(offset) => answer_offset(offset).map(Answer::Offset),
+        AnyRequest::Phase(phase) => answer_phase(phase).map(Answer::Phase),
+        AnyRequest::Unphase(unphase) => answer_unphase(unphase).map(Answer::Unphase),
+        AnyRequest::Coincidence(coincidence) => {
+            answer_coincidence(coincidence).map(Answer::Coincidence)
+        }
+        AnyRequest::Window(window) => answer_window(window).map(Answer::Window),
+        AnyRequest::Count(count) => answer_count(count).map(Answer::Count),
     }
 }
 
@@ -1790,13 +1815,14 @@ pub fn answer_offset_typed(request: &TypedOffsetRequest) -> Result<OffsetResult,
     answer_offset(&request.to_request()?)
 }
 
-/// Checks the version of a `locate` or `offset` request and that it defines the
-/// operation, then runs `body`; an error it returns carries the request's
-/// version (D2). The operations belong to 0.3: a request built with version 0.2
-/// is refused as a 0.2 request that names one is (`allowed-value` on
-/// `operation`, with the 0.2 wording) and one built with 0.1 with
-/// `unknown-field`.
-fn answer_from_0_3<T>(
+/// Checks the version of a request of a later operation (`locate` and `offset`
+/// from 0.3, `phase`, `unphase`, `coincidence`, `window` and `count` from 0.4)
+/// and that the version defines the operation, then runs `body`; an error it
+/// returns carries the request's version (D2). A request built with a version
+/// that does not define the operation is refused as a request of that version
+/// that names it is (`allowed-value` on `operation`, with that version's
+/// wording, or `unknown-field` for 0.1).
+fn answer_gated<T>(
     version: &ContractVersion,
     operation: Operation,
     body: impl FnOnce() -> Result<T, ContractError>,
@@ -1826,7 +1852,7 @@ fn answer_from_0_3<T>(
 /// `2^127 - 1` is `unrepresentable-value` at `times[i]`. Nothing is returned for
 /// any time (decision D5).
 pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractError> {
-    answer_from_0_3(&request.version, Operation::Locate, || {
+    answer_gated(&request.version, Operation::Locate, || {
         let timeline = validate_timeline(
             &request.tempo,
             &request.meter,
@@ -1857,7 +1883,7 @@ pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractEr
 /// `unrepresentable-value` at `items[i]`. The source `from` is a request
 /// component, not an output: it need not be a coordinate `resolve` could answer.
 pub fn answer_offset(request: &OffsetRequest) -> Result<OffsetResult, ContractError> {
-    answer_from_0_3(&request.version, Operation::Offset, || {
+    answer_gated(&request.version, Operation::Offset, || {
         let timeline = validate_timeline(
             &request.tempo,
             &request.meter,
@@ -2043,4 +2069,1113 @@ fn offset_text(version: &str, resolved: &Resolved) -> OffsetResult {
         points: resolved.points().iter().map(resolved_position).collect(),
         unavailable_spans: unavailable_text(resolved.unavailable_spans()),
     }
+}
+
+// ---------------------------------------------------------------------------
+// The 0.4 operations: `window`, `count`, `phase`, `unphase`, `coincidence`
+// ---------------------------------------------------------------------------
+
+/// The window of a typed `window` or `count` request: the half-open range of
+/// whole frames `[first_frame, end_frame_exclusive)`. Its parts are `u128`, so a
+/// value beyond `2^127 - 1` can be written and is refused at its own field path,
+/// as on the wire, never wrapped or narrowed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedWindow {
+    /// The first frame of the window.
+    pub first_frame: u128,
+    /// The first frame after the window: at or after `first_frame` (`invalid-field`,
+    /// rule `allowed-range` at `window.endFrameExclusive`) and at most the endpoint
+    /// of the timeline for the assignment (`limit-exceeded`, `bar-number`).
+    pub end_frame_exclusive: u128,
+}
+
+/// A `window` request in the Rust caller's form (contract 0.4): the timeline
+/// fields of [`TypedGridRequest`], the window, the divisions, how a tick is
+/// assigned to a window and the rounding. It means exactly what the wire request
+/// means and is checked by the same code. The operation exists from `"0.4"`
+/// only: an earlier version is refused as a request of that version that names it
+/// is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedWindowRequest {
+    /// The contract version the request names (`0.4`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The window.
+    pub window: TypedWindow,
+    /// The divisions, as supplied; an empty list is valid and gives no positions.
+    pub divisions: Vec<u64>,
+    /// How a tick is assigned to a window: by its exact time ([`Assign::Time`], the
+    /// wire default) or by its nearest frame ([`Assign::NearestFrame`], which also
+    /// puts `nearest_frame` on every position).
+    pub assign: Assign,
+    /// Whether every position carries the nearest whole frame.
+    pub frame_rounding: FrameRounding,
+}
+
+/// A `count` request in the Rust caller's form (contract 0.4): a
+/// [`TypedWindowRequest`] without a rounding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedCountRequest {
+    /// The contract version the request names (`0.4`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The window.
+    pub window: TypedWindow,
+    /// The divisions, as supplied.
+    pub divisions: Vec<u64>,
+    /// How a tick is assigned to a window.
+    pub assign: Assign,
+}
+
+/// An instant in a typed 0.4 request (the anchor and the points of `phase`, the
+/// anchor of `unphase` and `coincidence`): a coordinate, a frame or seconds. It is
+/// never negative.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TypedInstant {
+    /// The time of that coordinate, as `resolve` computes it.
+    Coordinate(TypedCoordinate),
+    /// `frame + remainder` frames from the origin.
+    Frame {
+        /// The whole frame (`unrepresentable-value` above `2^127 - 1`).
+        frame: u128,
+        /// The part of a frame after it, below 1; `None` is `0/1`.
+        remainder: Option<TypedFraction>,
+    },
+    /// `seconds x sample_rate` frames, exactly: any fraction of at least 0.
+    Seconds(TypedFraction),
+}
+
+/// A cycle length in a typed 0.4 request: an amount above zero in a unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedCycleLength {
+    /// The amount: above zero (`invalid-field`, rule `greater-than-zero`, at
+    /// `cycleLength.amount`), terms in any form.
+    pub amount: TypedFraction,
+    /// The unit the amount is in.
+    pub unit: DurationUnit,
+}
+
+/// A `phase` request in the Rust caller's form (contract 0.4): the timeline
+/// fields of [`TypedGridRequest`], the cycle length, the anchor and the instants
+/// to phase. Every field must be given: the typed request has no default, so the
+/// anchor is written (the origin is bar 1, span 1, fraction 0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedPhaseRequest {
+    /// The contract version the request names (`0.4`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The length of one cycle.
+    pub cycle_length: TypedCycleLength,
+    /// Where cycle 0 starts.
+    pub anchor: TypedInstant,
+    /// The instants, all of them, in order, with repeats: at most 10,000, counted
+    /// as supplied (`limit-exceeded`, `points-per-request`). An empty list is
+    /// valid.
+    pub points: Vec<TypedInstant>,
+}
+
+/// One item of a typed `unphase` request: a cycle index and a phase.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypedUnphaseItem {
+    /// The cycle index, negative before the anchor (`unrepresentable-value`
+    /// beyond a magnitude of `2^127 - 1`).
+    pub cycle: i128,
+    /// The phase: at least 0 and below 1 (`allowed-range` at `items[i].phase`).
+    pub phase: TypedFraction,
+}
+
+/// An `unphase` request in the Rust caller's form (contract 0.4), the inverse of
+/// `phase`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedUnphaseRequest {
+    /// The contract version the request names (`0.4`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The length of one cycle.
+    pub cycle_length: TypedCycleLength,
+    /// Where cycle 0 starts.
+    pub anchor: TypedInstant,
+    /// The items, all of them, in order, with repeats: at most 10,000.
+    pub items: Vec<TypedUnphaseItem>,
+    /// The divisions that decide each position's `divisions` and the unavailable
+    /// spans; they add no points.
+    pub divisions: Vec<u64>,
+    /// Whether every position carries the nearest whole frame.
+    pub frame_rounding: FrameRounding,
+}
+
+/// A `coincidence` request in the Rust caller's form (contract 0.4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedCoincidenceRequest {
+    /// The contract version the request names (`0.4`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The cycle lengths, 1 to 16, all starting at the one anchor.
+    pub cycle_lengths: Vec<TypedCycleLength>,
+    /// The one shared start.
+    pub anchor: TypedInstant,
+    /// How many coincidence points to list, 0 to 1,000; 0 lists none and returns
+    /// the period alone. On the wire an omitted `count` is 3.
+    pub count: u64,
+    /// The divisions that decide each point's `divisions` and the unavailable
+    /// spans.
+    pub divisions: Vec<u64>,
+    /// Whether every point carries the nearest whole frame.
+    pub frame_rounding: FrameRounding,
+}
+
+fn typed_window(window: TypedWindow) -> Result<WindowSpec, ContractError> {
+    Ok(WindowSpec {
+        first_frame: typed_exact(window.first_frame)?,
+        end_frame_exclusive: typed_exact(window.end_frame_exclusive)?,
+    })
+}
+
+fn typed_instant(instant: TypedInstant) -> Result<InstantInput, ContractError> {
+    Ok(match instant {
+        TypedInstant::Coordinate(coordinate) => {
+            InstantInput::Coordinate(typed_coordinate(coordinate)?)
+        }
+        TypedInstant::Frame { frame, remainder } => InstantInput::Frame {
+            frame: typed_exact(frame)?,
+            remainder: remainder.map(typed_fraction).transpose()?,
+        },
+        TypedInstant::Seconds(fraction) => InstantInput::Seconds(typed_fraction(fraction)?),
+    })
+}
+
+fn typed_cycle_length(cycle: TypedCycleLength) -> Result<CycleLengthInput, ContractError> {
+    Ok(CycleLengthInput {
+        amount: typed_fraction(cycle.amount)?,
+        unit: cycle.unit.as_str().to_owned(),
+    })
+}
+
+fn typed_unphase_item(item: TypedUnphaseItem) -> Result<UnphaseItem, ContractError> {
+    Ok(UnphaseItem {
+        cycle: SignedExactText::parse(&item.cycle.to_string())
+            .ok_or_else(ContractError::engine_failure)?,
+        phase: typed_fraction(item.phase)?,
+    })
+}
+
+impl TypedWindowRequest {
+    /// The one conversion into the internal form: the version first, then each
+    /// part in its wire form.
+    fn to_request(&self) -> Result<WindowRequest, ContractError> {
+        Ok(WindowRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            window: typed_window(self.window)?,
+            divisions: wire_numbers(&self.divisions),
+            assign: Some(self.assign.as_str().to_owned()),
+            frame_rounding: wire_rounding(self.frame_rounding),
+        })
+    }
+}
+
+impl TypedCountRequest {
+    /// The one conversion into the internal form.
+    fn to_request(&self) -> Result<CountRequest, ContractError> {
+        Ok(CountRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            window: typed_window(self.window)?,
+            divisions: wire_numbers(&self.divisions),
+            assign: Some(self.assign.as_str().to_owned()),
+        })
+    }
+}
+
+impl TypedPhaseRequest {
+    /// The one conversion into the internal form.
+    fn to_request(&self) -> Result<PhaseRequest, ContractError> {
+        Ok(PhaseRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            cycle_length: typed_cycle_length(self.cycle_length)?,
+            anchor: Some(typed_instant(self.anchor)?),
+            points: self
+                .points
+                .iter()
+                .copied()
+                .map(typed_instant)
+                .collect::<Result<_, _>>()?,
+        })
+    }
+}
+
+impl TypedUnphaseRequest {
+    /// The one conversion into the internal form.
+    fn to_request(&self) -> Result<UnphaseRequest, ContractError> {
+        Ok(UnphaseRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            cycle_length: typed_cycle_length(self.cycle_length)?,
+            anchor: Some(typed_instant(self.anchor)?),
+            items: self
+                .items
+                .iter()
+                .copied()
+                .map(typed_unphase_item)
+                .collect::<Result<_, _>>()?,
+            divisions: wire_numbers(&self.divisions),
+            frame_rounding: wire_rounding(self.frame_rounding),
+        })
+    }
+}
+
+impl TypedCoincidenceRequest {
+    /// The one conversion into the internal form.
+    fn to_request(&self) -> Result<CoincidenceRequest, ContractError> {
+        Ok(CoincidenceRequest {
+            version: typed_version(&self.version)?,
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            cycle_lengths: self
+                .cycle_lengths
+                .iter()
+                .copied()
+                .map(typed_cycle_length)
+                .collect::<Result<_, _>>()?,
+            anchor: Some(typed_instant(self.anchor)?),
+            count: Some(WholeNumber::from(self.count)),
+            divisions: wire_numbers(&self.divisions),
+            frame_rounding: wire_rounding(self.frame_rounding),
+        })
+    }
+}
+
+/// Answers a typed `window` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_window`]).
+///
+/// The positions are the grid's ticks whose exact time (or nearest frame, under
+/// [`Assign::NearestFrame`]) lies in the half-open window, restricted to the
+/// timeline `[0, L)`. This typed entry has no JSON, no byte cap and no encoded
+/// size: it is the path for a scheduler that prepares windows ahead of playback.
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_window`]; a malformed version is
+/// `version-format`, an unsupported one `unsupported-version`, and a version
+/// before `0.4` refuses the operation.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::Assign;
+/// use timetravel_engine::api::{
+///     TypedMeter, TypedTempo, TypedWindow, TypedWindowRequest, answer_window_typed,
+/// };
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // 120 quarter-note BPM, 4/4, 48 kHz, divisions 5 and 6, frames [3,600, 6,000):
+/// // the 1/6 tick at frame 4,000 and the 1/5 tick at frame 4,800
+/// // (`fixtures/window/window-adjacent-blocks-tile-whole.json`).
+/// let request = TypedWindowRequest {
+///     version: "0.4".to_owned(),
+///     tempo: TypedTempo {
+///         value: "120".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     window: TypedWindow {
+///         first_frame: 3_600,
+///         end_frame_exclusive: 6_000,
+///     },
+///     divisions: vec![5, 6],
+///     assign: Assign::Time,
+///     frame_rounding: FrameRounding::Off,
+/// };
+/// let Ok(result) = answer_window_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// assert_eq!(result.window.frame_count, "2400");
+/// assert_eq!(result.positions.len(), 2);
+/// assert_eq!(result.positions[0].time.frame, "4000");
+/// assert_eq!(result.positions[0].divisions, [6]);
+/// assert_eq!(result.positions[1].time.frame, "4800");
+/// assert_eq!(result.positions[1].divisions, [5]);
+/// ```
+pub fn answer_window_typed(request: &TypedWindowRequest) -> Result<WindowResult, ContractError> {
+    answer_window(&request.to_request()?)
+}
+
+/// Answers a typed `count` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_count`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_count`].
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::Assign;
+/// use timetravel_engine::api::{
+///     TypedCountRequest, TypedMeter, TypedTempo, TypedWindow, answer_count_typed,
+/// };
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // A million bars at 60 BPM and 1 MHz with divisions 1,000,000, 250,000 and 3
+/// // hold 4,000,008,000,000 ticks: counted, never built
+/// // (`fixtures/count/count-without-expanding.json`).
+/// let request = TypedCountRequest {
+///     version: "0.4".to_owned(),
+///     tempo: TypedTempo {
+///         value: "60".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 1_000_000,
+///     window: TypedWindow {
+///         first_frame: 0,
+///         end_frame_exclusive: 4_000_000_000_000,
+///     },
+///     divisions: vec![1_000_000, 250_000, 3],
+///     assign: Assign::Time,
+/// };
+/// let Ok(result) = answer_count_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// assert_eq!(result.count, "4000008000000");
+/// ```
+pub fn answer_count_typed(request: &TypedCountRequest) -> Result<CountResult, ContractError> {
+    answer_count(&request.to_request()?)
+}
+
+/// Answers a typed `phase` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_phase`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_phase`].
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::DurationUnit;
+/// use timetravel_engine::api::{
+///     TypedCoordinate, TypedCycleLength, TypedFraction, TypedInstant, TypedMeter,
+///     TypedPhaseRequest, TypedTempo, answer_phase_typed,
+/// };
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // A cycle of one bar at 128 BPM and 44.1 kHz is 82,687.5 frames: frame
+/// // 82,688 is 1/165,375 of the way through cycle 1
+/// // (`fixtures/phase/phase-loop-of-82687-and-a-half-frames.json`).
+/// let request = TypedPhaseRequest {
+///     version: "0.4".to_owned(),
+///     tempo: TypedTempo {
+///         value: "128".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 44_100,
+///     cycle_length: TypedCycleLength {
+///         amount: TypedFraction {
+///             numerator: 1,
+///             denominator: 1,
+///         },
+///         unit: DurationUnit::Bars,
+///     },
+///     anchor: TypedInstant::Coordinate(TypedCoordinate {
+///         bar: 1,
+///         span: 1,
+///         fraction: TypedFraction {
+///             numerator: 0,
+///             denominator: 1,
+///         },
+///     }),
+///     points: vec![TypedInstant::Frame {
+///         frame: 82_688,
+///         remainder: None,
+///     }],
+/// };
+/// let Ok(result) = answer_phase_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// assert_eq!(result.loop_cycles.as_deref(), Some("2"));
+/// assert_eq!(result.loop_frames.as_deref(), Some("165375"));
+/// assert_eq!(result.points[0].cycle, "1");
+/// assert_eq!(result.points[0].phase.numerator, "1");
+/// assert_eq!(result.points[0].phase.denominator, "165375");
+/// ```
+pub fn answer_phase_typed(request: &TypedPhaseRequest) -> Result<PhaseResult, ContractError> {
+    answer_phase(&request.to_request()?)
+}
+
+/// Answers a typed `unphase` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_unphase`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_unphase`].
+pub fn answer_unphase_typed(request: &TypedUnphaseRequest) -> Result<UnphaseResult, ContractError> {
+    answer_unphase(&request.to_request()?)
+}
+
+/// Answers a typed `coincidence` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_coincidence`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_coincidence`].
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::DurationUnit;
+/// use timetravel_engine::api::{
+///     TypedCoincidenceRequest, TypedCoordinate, TypedCycleLength, TypedFraction,
+///     TypedInstant, TypedMeter, TypedTempo, answer_coincidence_typed,
+/// };
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // Cycles of a third and a quarter of a bar meet every bar
+/// // (`fixtures/coincidence/coincidence-3-against-4.json`).
+/// let cycle = |denominator| TypedCycleLength {
+///     amount: TypedFraction {
+///         numerator: 1,
+///         denominator,
+///     },
+///     unit: DurationUnit::Bars,
+/// };
+/// let request = TypedCoincidenceRequest {
+///     version: "0.4".to_owned(),
+///     tempo: TypedTempo {
+///         value: "120".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     cycle_lengths: vec![cycle(3), cycle(4)],
+///     anchor: TypedInstant::Coordinate(TypedCoordinate {
+///         bar: 1,
+///         span: 1,
+///         fraction: TypedFraction {
+///             numerator: 0,
+///             denominator: 1,
+///         },
+///     }),
+///     count: 3,
+///     divisions: vec![],
+///     frame_rounding: FrameRounding::Off,
+/// };
+/// let Ok(result) = answer_coincidence_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// assert_eq!(result.period_frames.as_ref().map(|f| f.numerator.as_str()), Some("96000"));
+/// assert_eq!(result.points[2].time.frame, "192000");
+/// ```
+pub fn answer_coincidence_typed(
+    request: &TypedCoincidenceRequest,
+) -> Result<CoincidenceResult, ContractError> {
+    answer_coincidence(&request.to_request()?)
+}
+
+/// A request's window: the first frame and the end of the range. Both must be
+/// within `2^127 - 1` (judged as written, at their own paths), then the end must
+/// be at or after the first frame (`allowed-range` at `window.endFrameExclusive`).
+fn validate_window(window: &WindowSpec) -> Result<(i128, i128), ContractError> {
+    let first = exact_value(&window.first_frame, "window.firstFrame")?;
+    let end = exact_value(&window.end_frame_exclusive, "window.endFrameExclusive")?;
+    if end < first {
+        return Err(ContractError::window_end_before_first());
+    }
+    Ok((first, end))
+}
+
+/// The `assign` word: `time` when omitted, otherwise one of the two.
+fn validate_assign(word: Option<&str>) -> Result<Assignment, ContractError> {
+    match word.map(Assign::from_name) {
+        None | Some(Some(Assign::Time)) => Ok(Assignment::Time),
+        Some(Some(Assign::NearestFrame)) => Ok(Assignment::NearestFrame),
+        Some(None) => Err(ContractError::allowed_value("assign")),
+    }
+}
+
+/// Whether canonical exact text is zero.
+fn is_zero_text(text: &ExactText) -> bool {
+    text.as_str() == "0"
+}
+
+/// A cycle length at `path` (`cycleLength`, `cycleLengths[1]`), its checks in the
+/// order of contract 2.8, step 6: a denominator of 1 or more (`positive-whole-
+/// number` at `.amount.denominator`), an amount above zero (`greater-than-zero`
+/// at `.amount`), each component within `2^127 - 1` (`unrepresentable-value` at
+/// its own path, numerator then denominator), then the unit (`allowed-value`).
+fn validate_cycle_length(
+    path: &str,
+    cycle: &CycleLengthInput,
+) -> Result<CycleLength, ContractError> {
+    let amount_path = format!("{path}.amount");
+    let denominator_path = format!("{amount_path}.denominator");
+    if is_zero_text(&cycle.amount.denominator) {
+        return Err(ContractError::denominator_positive(&denominator_path));
+    }
+    if is_zero_text(&cycle.amount.numerator) {
+        return Err(ContractError::greater_than_zero_at(&amount_path));
+    }
+    let numerator = exact_value(&cycle.amount.numerator, &format!("{amount_path}.numerator"))?;
+    let denominator = exact_value(&cycle.amount.denominator, &denominator_path)?;
+    let unit = DurationUnit::from_name(&cycle.unit)
+        .ok_or_else(|| ContractError::allowed_value(&format!("{path}.unit")))?;
+    let amount =
+        ExactFraction::new(numerator, denominator).map_err(|_| ContractError::engine_failure())?;
+    Ok(CycleLength {
+        amount,
+        unit: offset_unit(unit),
+    })
+}
+
+/// An instant at `path` (`anchor`, `points[0]`): a coordinate (its bar, span and
+/// fraction, at `{path}.coordinate…`), a frame with its remainder, or seconds. The
+/// bar a frame or seconds reaches is a derived value, found with the instants.
+fn validate_instant(
+    path: &str,
+    instant: &InstantInput,
+    spans: usize,
+) -> Result<Instant, ContractError> {
+    match instant {
+        InstantInput::Coordinate(coordinate) => {
+            validate_coordinate(&format!("{path}.coordinate"), coordinate, spans)
+                .map(Instant::Coordinate)
+        }
+        InstantInput::Frame { frame, remainder } => {
+            let whole = exact_value(frame, &format!("{path}.frame"))?;
+            let remainder = match remainder {
+                Some(fraction) => validate_fraction(&format!("{path}.remainder"), fraction)?,
+                None => {
+                    ExactFraction::from_integer(0).map_err(|_| ContractError::engine_failure())?
+                }
+            };
+            SplitTime::new(whole, remainder)
+                .map(Instant::Frame)
+                .map_err(|_| ContractError::engine_failure())
+        }
+        InstantInput::Seconds(fraction) => {
+            validate_unranged_fraction(&format!("{path}.seconds"), fraction).map(Instant::Seconds)
+        }
+    }
+}
+
+/// The anchor: the instant given, or the origin (bar 1, span 1, fraction 0).
+fn validate_anchor(anchor: Option<&InstantInput>, spans: usize) -> Result<Instant, ContractError> {
+    match anchor {
+        Some(instant) => validate_instant("anchor", instant, spans),
+        None => Ok(Instant::Coordinate(Coordinate::new(
+            1,
+            1,
+            ExactFraction::from_integer(0).map_err(|_| ContractError::engine_failure())?,
+        ))),
+    }
+}
+
+/// The instants of a `phase` request, each in order.
+fn validate_instants(points: &[InstantInput], spans: usize) -> Result<Vec<Instant>, ContractError> {
+    points
+        .iter()
+        .enumerate()
+        .map(|(index, point)| validate_instant(&format!("points[{index}]"), point, spans))
+        .collect()
+}
+
+/// The items of an `unphase` request, each in order: the cycle index (judged
+/// against the bound at `items[i].cycle`) and the phase (its bound, a
+/// denominator of 1 or more and a value below 1, at `items[i].phase`).
+fn validate_unphase_items(items: &[UnphaseItem]) -> Result<Vec<UnphaseInput>, ContractError> {
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let cycle = signed_value(&item.cycle, &format!("items[{index}].cycle"))?;
+            let phase = validate_fraction(&format!("items[{index}].phase"), &item.phase)?;
+            Ok(UnphaseInput { cycle, phase })
+        })
+        .collect()
+}
+
+/// The `count` of a `coincidence` request: 3 when omitted, otherwise 0 to 1,000
+/// (below 0 is `allowed-range`, above is `limit-exceeded`).
+fn validate_coincidence_count(count: Option<&WholeNumber>) -> Result<u64, ContractError> {
+    let Some(count) = count else {
+        return Ok(3);
+    };
+    match whole_input(count) {
+        WholeInput::Negative => Err(ContractError::coincidence_count_range()),
+        WholeInput::TooLarge => Err(ContractError::coincidence_count_limit()),
+        WholeInput::Value(value) => {
+            if usize::try_from(value).is_ok_and(|value| value <= limits::COINCIDENCE_COUNT) {
+                Ok(value)
+            } else {
+                Err(ContractError::coincidence_count_limit())
+            }
+        }
+    }
+}
+
+/// Which operation a cycle error belongs to: it decides the field paths.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CycleOperation {
+    Phase,
+    Unphase,
+    Coincidence,
+}
+
+/// Maps a failed anchor, cycle summary, period or item to the contract's error.
+/// An anchor or a derived instant in a bar above 1,010,000 is `limit-exceeded`
+/// (`bar-number`); an `unphase` position before the origin is `before-origin` and
+/// one past the last bar a bar limit, both at `items[i].cycle`; a coincidence point
+/// past the last bar is a bar limit at `count`; an output beyond `2^127 - 1` is
+/// `unrepresentable-value` at the item (the cycle length, the cycle lengths for a
+/// period, or `count` for a coincidence point). Any other fault cannot be caused
+/// by a validated request and is an `internal-failure`.
+fn map_cycle_error(error: CycleError, operation: CycleOperation) -> ContractError {
+    match error {
+        CycleError::Timeline(exact) => map_exact_error(exact),
+        CycleError::Anchor(ItemFault::LocatedBar) => ContractError::located_bar_limit("anchor"),
+        CycleError::Anchor(ItemFault::Exact(ExactError::Overflow)) => {
+            ContractError::unrepresentable_at("anchor")
+        }
+        CycleError::Summary(ExactError::Overflow) => {
+            ContractError::unrepresentable_at(if operation == CycleOperation::Coincidence {
+                "cycleLengths"
+            } else {
+                "cycleLength"
+            })
+        }
+        CycleError::Item { index, fault } => match (operation, fault) {
+            (CycleOperation::Phase, ItemFault::LocatedBar) => {
+                ContractError::located_bar_limit(&format!("points[{index}]"))
+            }
+            (CycleOperation::Phase, ItemFault::Exact(ExactError::Overflow)) => {
+                ContractError::unrepresentable_at(&format!("points[{index}]"))
+            }
+            (CycleOperation::Unphase, ItemFault::BeforeOrigin) => {
+                ContractError::cycle_before_origin(&format!("items[{index}].cycle"))
+            }
+            (CycleOperation::Unphase, ItemFault::OffsetBar) => {
+                ContractError::cycle_bar_limit(&format!("items[{index}].cycle"))
+            }
+            (CycleOperation::Unphase, ItemFault::Exact(ExactError::Overflow)) => {
+                ContractError::unrepresentable_at(&format!("items[{index}]"))
+            }
+            (CycleOperation::Coincidence, ItemFault::OffsetBar) => {
+                ContractError::coincidence_point_bar_limit()
+            }
+            (CycleOperation::Coincidence, ItemFault::Exact(ExactError::Overflow)) => {
+                ContractError::unrepresentable_at("count")
+            }
+            _ => ContractError::engine_failure(),
+        },
+        CycleError::Anchor(_) | CycleError::Summary(_) => ContractError::engine_failure(),
+    }
+}
+
+/// Maps a failed window to the contract's error: past the endpoint is
+/// `limit-exceeded` (`bar-number`) at `window.endFrameExclusive`, more than
+/// 200,000 positions is `limit-exceeded` (`positions`), an output beyond
+/// `2^127 - 1` is `unrepresentable-value`, and any other fault cannot be caused
+/// by a validated request.
+fn map_window_error(error: WindowError) -> ContractError {
+    match error {
+        WindowError::Endpoint => ContractError::window_endpoint_limit(),
+        WindowError::TooManyPositions => ContractError::window_positions_limit(),
+        WindowError::Exact(exact) => map_exact_error(exact),
+    }
+}
+
+/// The window of a result, as the request gave it, with its frame count.
+fn window_bounds(window: (i128, i128)) -> wire::WindowBounds {
+    wire::WindowBounds {
+        first_frame: window.0.to_string(),
+        end_frame_exclusive: window.1.to_string(),
+        frame_count: window.1.saturating_sub(window.0).to_string(),
+    }
+}
+
+fn window_text(version: &str, window: (i128, i128), answered: &Window) -> WindowResult {
+    WindowResult {
+        version: version.to_owned(),
+        window: window_bounds(window),
+        positions: answered.positions().iter().map(resolved_position).collect(),
+        unavailable_spans: unavailable_text(answered.unavailable_spans()),
+    }
+}
+
+fn count_text(version: &str, window: (i128, i128), counted: &Counted) -> CountResult {
+    CountResult {
+        version: version.to_owned(),
+        window: window_bounds(window),
+        count: counted.count().to_string(),
+        unavailable_spans: unavailable_text(counted.unavailable_spans()),
+    }
+}
+
+/// The cycle summary a result carries in the supported cases: `cycleFrames`, and
+/// its denominator and numerator as `loopCycles` and `loopFrames`.
+fn summary_text(
+    frames: Option<ExactFraction>,
+) -> (Option<wire::Fraction>, Option<String>, Option<String>) {
+    match frames {
+        Some(frames) => (
+            Some(fraction_text(frames)),
+            Some(frames.denominator().to_string()),
+            Some(frames.numerator().to_string()),
+        ),
+        None => (None, None, None),
+    }
+}
+
+fn phase_text(version: &str, phased: &Phased) -> PhaseResult {
+    let (cycle_frames, loop_cycles, loop_frames) = summary_text(phased.cycle_frames());
+    PhaseResult {
+        version: version.to_owned(),
+        cycle_frames,
+        loop_cycles,
+        loop_frames,
+        points: phased
+            .points()
+            .iter()
+            .map(|point| wire::PhasePoint {
+                coordinate: wire::MusicalCoordinate {
+                    bar: point.coordinate().bar(),
+                    span: u64::from(point.coordinate().span()),
+                    fraction: fraction_text(point.coordinate().fraction()),
+                },
+                cycle: point.cycle().numerator().to_string(),
+                phase: fraction_text(point.phase()),
+            })
+            .collect(),
+    }
+}
+
+fn unphase_text(version: &str, unphased: &Unphased) -> UnphaseResult {
+    let (cycle_frames, loop_cycles, loop_frames) = summary_text(unphased.cycle_frames());
+    UnphaseResult {
+        version: version.to_owned(),
+        cycle_frames,
+        loop_cycles,
+        loop_frames,
+        points: unphased.points().iter().map(resolved_position).collect(),
+        unavailable_spans: unavailable_text(unphased.unavailable_spans()),
+    }
+}
+
+fn coincidence_text(version: &str, answered: &Coincidences) -> CoincidenceResult {
+    CoincidenceResult {
+        version: version.to_owned(),
+        period_frames: answered.period_frames().map(fraction_text),
+        period_seconds: answered.period_seconds().map(fraction_text),
+        period_spans: answered.period_spans().map(fraction_text),
+        points: answered.points().iter().map(resolved_position).collect(),
+        unavailable_spans: unavailable_text(answered.unavailable_spans()),
+    }
+}
+
+/// Checks the count of a list as supplied, before any entry: `points` of `phase`
+/// and `items` of `unphase` are bounded by `points-per-request`.
+fn check_entries(count: usize, field: &str) -> Result<(), ContractError> {
+    if count > limits::POINTS_PER_REQUEST {
+        return Err(if field == "points" {
+            ContractError::points_per_request()
+        } else {
+            ContractError::entries_per_request(field)
+        });
+    }
+    Ok(())
+}
+
+/// Answers a `window` request in its decoded form: the version, the timeline
+/// fields in their fixed order, then `window` (each frame within `2^127 - 1`,
+/// then the end at or after the first frame), `divisions`, `assign` and
+/// `frameRounding`, then the derived values: the end against the endpoint of the
+/// timeline (`ceil(L)` for `time`, `ceil(L + 1/2)` for `nearest-frame`), then the
+/// size of the window against 200,000 positions, which is decided from a count
+/// before any position is built.
+///
+/// # Errors
+/// One [`ContractError`]: the first problem found. A window past the endpoint is
+/// `limit-exceeded` (`bar-number`) at `window.endFrameExclusive`; one of more than
+/// 200,000 positions is `limit-exceeded` (`positions`) with a suggestion that
+/// names a shorter window, fewer divisions and the `count` operation. Nothing is
+/// returned for a refused window.
+pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractError> {
+    answer_gated(&request.version, Operation::Window, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let window = validate_window(&request.window)?;
+        let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
+        let assignment = validate_assign(request.assign.as_deref())?;
+        let rounding = validate_rounding(request.frame_rounding.as_deref())?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        // The nearest frame is always visible when it decides the assignment.
+        let rounding = if assignment == Assignment::NearestFrame {
+            FrameRounding::Nearest
+        } else {
+            rounding
+        };
+        let max_positions = u64::try_from(limits::POSITIONS).unwrap_or(u64::MAX);
+        let answered = window_positions(
+            &built,
+            window,
+            &divisions,
+            assignment,
+            rounding,
+            (limits::BAR_NUMBER, max_positions),
+        )
+        .map_err(map_window_error)?;
+        Ok(window_text(request.version.as_str(), window, &answered))
+    })
+}
+
+/// Answers a `count` request in its decoded form: the checks of
+/// [`answer_window`] without `frameRounding`, and no `positions` limit: the count
+/// is available above the 200,000 positions a window may hold.
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_window`] except the size.
+pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError> {
+    answer_gated(&request.version, Operation::Count, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let window = validate_window(&request.window)?;
+        let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
+        let assignment = validate_assign(request.assign.as_deref())?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let counted = count_ticks(&built, window, &divisions, assignment, limits::BAR_NUMBER)
+            .map_err(map_window_error)?;
+        Ok(count_text(request.version.as_str(), window, &counted))
+    })
+}
+
+/// Answers a `phase` request in its decoded form: the version, the timeline
+/// fields in their fixed order, then the count of `points` (as supplied, before
+/// any entry), `cycleLength`, `anchor` and each point in order, then the derived
+/// values: the anchor's bar, the cycle summary (the supported cases only), then
+/// each point's bar and required outputs, in order.
+///
+/// # Errors
+/// One [`ContractError`]: the first problem found. A point's own error names the
+/// field (`points[1].coordinate.span`); an instant in a bar above 1,010,000 is
+/// `limit-exceeded` (`bar-number`) at the instant, and a required output beyond
+/// `2^127 - 1` is `unrepresentable-value` at `points[i]`. Nothing is returned for
+/// any point (decision D5).
+pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError> {
+    answer_gated(&request.version, Operation::Phase, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let spans = timeline.beat_grouping.len();
+        check_entries(request.points.len(), "points")?;
+        let cycle = validate_cycle_length("cycleLength", &request.cycle_length)?;
+        let anchor = validate_anchor(request.anchor.as_ref(), spans)?;
+        let points = validate_instants(&request.points, spans)?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let phased = phase_points(&built, cycle, &anchor, &points, limits::BAR_NUMBER)
+            .map_err(|error| map_cycle_error(error, CycleOperation::Phase))?;
+        Ok(phase_text(request.version.as_str(), &phased))
+    })
+}
+
+/// Answers an `unphase` request in its decoded form: the checks of
+/// [`answer_phase`] for `cycleLength` and `anchor`, then `items` (the count first,
+/// then each entry's cycle index and phase), `divisions` and `frameRounding`, then
+/// the derived values item by item in request order.
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_phase`]. A phase of 1 or more is
+/// `allowed-range` at `items[i].phase`; a position before the start of bar 1 is
+/// `before-origin` and one in a bar above 1,010,000 `bar-number`, both at
+/// `items[i].cycle`; an output beyond `2^127 - 1` is `unrepresentable-value` at
+/// `items[i]`.
+pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, ContractError> {
+    answer_gated(&request.version, Operation::Unphase, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let spans = timeline.beat_grouping.len();
+        check_entries(request.items.len(), "items")?;
+        let cycle = validate_cycle_length("cycleLength", &request.cycle_length)?;
+        let anchor = validate_anchor(request.anchor.as_ref(), spans)?;
+        let items = validate_unphase_items(&request.items)?;
+        let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
+        let rounding = validate_rounding(request.frame_rounding.as_deref())?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let unphased = unphase_items(
+            &built,
+            cycle,
+            &anchor,
+            &items,
+            (&divisions, rounding),
+            limits::BAR_NUMBER,
+        )
+        .map_err(|error| map_cycle_error(error, CycleOperation::Unphase))?;
+        Ok(unphase_text(request.version.as_str(), &unphased))
+    })
+}
+
+/// Answers a `coincidence` request in its decoded form: the version, the timeline
+/// fields in their fixed order, then the counts (`cycleLengths` empty or above 16,
+/// then `count`), each cycle length in order, **`unit-mix`**, then `anchor`,
+/// `divisions` and `frameRounding`, then the derived values: the anchor's bar, the
+/// period, then each point in order.
+///
+/// `unit-mix` (spans mixed with another unit when the beat spans are not all
+/// equal) is a whole-list property of `cycleLengths` that needs the meter, so the
+/// engine raises it: after every entry has passed its own checks (an entry that is
+/// itself invalid is reported first, wherever it is) and before the anchor and the
+/// other fields are looked at, at the first entry whose kind differs from the
+/// first entry's. The contract's check order does not place it against the other
+/// value checks; this is the position that follows the field table (it is the
+/// last check on `cycleLengths`) and that every committed raw case needs.
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_phase`]. A period beyond `2^127 - 1` is
+/// `unrepresentable-value` at `cycleLengths`; a point in a bar above 1,010,000 is
+/// `limit-exceeded` (`bar-number`) at `count`, and a point output beyond
+/// `2^127 - 1` is `unrepresentable-value` at `count`. Nothing is returned for any
+/// point.
+pub fn answer_coincidence(
+    request: &CoincidenceRequest,
+) -> Result<CoincidenceResult, ContractError> {
+    answer_gated(&request.version, Operation::Coincidence, || {
+        let timeline = validate_timeline(
+            &request.tempo,
+            &request.meter,
+            &request.beat_grouping,
+            &request.sample_rate,
+        )?;
+        let spans = timeline.beat_grouping.len();
+        // The counts first: the list, then `count`.
+        if request.cycle_lengths.is_empty() {
+            return Err(ContractError::cycle_lengths_empty());
+        }
+        if request.cycle_lengths.len() > limits::CYCLES_PER_REQUEST {
+            return Err(ContractError::cycles_per_request());
+        }
+        let count = validate_coincidence_count(request.count.as_ref())?;
+        // Then each entry in order, then the one property of the whole list.
+        let cycles = request
+            .cycle_lengths
+            .iter()
+            .enumerate()
+            .map(|(index, cycle)| validate_cycle_length(&format!("cycleLengths[{index}]"), cycle))
+            .collect::<Result<Vec<_>, _>>()?;
+        let equal_spans = timeline
+            .beat_grouping
+            .first()
+            .is_none_or(|first| timeline.beat_grouping.iter().all(|entry| entry == first));
+        if let Some(index) = unit_mix_at(equal_spans, &cycles) {
+            return Err(ContractError::unit_mix(&format!(
+                "cycleLengths[{index}].unit"
+            )));
+        }
+        let anchor = validate_anchor(request.anchor.as_ref(), spans)?;
+        let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
+        let rounding = validate_rounding(request.frame_rounding.as_deref())?;
+        let built = timeline
+            .build()
+            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let answered = coincidences(
+            &built,
+            &cycles,
+            &anchor,
+            count,
+            (&divisions, rounding),
+            limits::BAR_NUMBER,
+        )
+        .map_err(|error| map_cycle_error(error, CycleOperation::Coincidence))?;
+        Ok(coincidence_text(request.version.as_str(), &answered))
+    })
 }

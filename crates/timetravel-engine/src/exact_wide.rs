@@ -78,6 +78,14 @@ fn gcd(left: &BigInt, right: &BigInt) -> Result<BigInt, ExactError> {
     Ok(a)
 }
 
+/// The least common multiple of two positive integers: the product divided by
+/// the greatest common divisor (divided first, so the product is the lcm).
+fn integer_lcm(left: &BigInt, right: &BigInt) -> Result<BigInt, ExactError> {
+    let divisor = gcd(left, right)?;
+    let quotient = present(left.checked_div(&divisor))?;
+    present(quotient.checked_mul(right))
+}
+
 /// Reduces `numerator / denominator` to lowest terms with a positive
 /// denominator, at any size.
 fn lowest_terms(numerator: BigInt, denominator: BigInt) -> Result<(BigInt, BigInt), ExactError> {
@@ -283,6 +291,24 @@ impl Big {
 
     pub(super) fn is_negative(&self) -> bool {
         self.numerator.sign() == Sign::Minus
+    }
+
+    /// The least common multiple of two positive values: `lcm(a, c) / gcd(b, d)`
+    /// for `a/b` and `c/d` in lowest terms.
+    pub(super) fn lcm(&self, other: &Self) -> Result<Self, ExactError> {
+        Self::from_ratio(
+            integer_lcm(&self.numerator, &other.numerator)?,
+            gcd(&self.denominator, &other.denominator)?,
+        )
+    }
+
+    /// The greatest common divisor of two positive values: `gcd(a, c) / lcm(b, d)`
+    /// for `a/b` and `c/d` in lowest terms.
+    pub(super) fn gcd(&self, other: &Self) -> Result<Self, ExactError> {
+        Self::from_ratio(
+            gcd(&self.numerator, &other.numerator)?,
+            integer_lcm(&self.denominator, &other.denominator)?,
+        )
     }
 
     /// Exact comparison by cross-multiplying. The products always exist (the

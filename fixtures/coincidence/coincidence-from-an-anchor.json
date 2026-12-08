@@ -1,0 +1,17 @@
+{
+  "name": "coincidence-from-an-anchor",
+  "description": "TA, cycles of 8,000 and 12,000 frames from the anchor (1,2,0): the anchor is the first occurrence.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"8000","denominator":"1"},"unit":"frames"},{"amount":{"numerator":"12000","denominator":"1"},"unit":"frames"}],"anchor":{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}}}},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodFrames": {"numerator":"24000","denominator":"1"},
+    "periodSeconds": {"numerator":"1","denominator":"2"},
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"},"frames":["48000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"72000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"2"},"frames":["72000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

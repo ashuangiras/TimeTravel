@@ -1,0 +1,17 @@
+{
+  "name": "count-no-division-available",
+  "description": "TA, division 24,001: the step is shorter than a frame in every span, so the count is 0 and unavailableSpans says why.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"96000"},"divisions":[24001]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"0","endFrameExclusive":"96000","frameCount":"96000"},
+    "count": "0",
+    "unavailableSpans": [
+      {"division":24001,"span":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}},
+      {"division":24001,"span":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}},
+      {"division":24001,"span":3,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}},
+      {"division":24001,"span":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"24000","denominator":"24001"}}
+    ]
+  }
+}

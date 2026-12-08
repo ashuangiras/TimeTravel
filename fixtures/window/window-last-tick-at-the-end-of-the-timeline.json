@@ -1,0 +1,15 @@
+{
+  "name": "window-last-tick-at-the-end-of-the-timeline",
+  "description": "TA, division 24,000, assign time, the last two frames of the timeline (the endpoint is the end of bar 1,010,000, a whole number): the last tick is one frame before the end.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"96959999998","endFrameExclusive":"96960000000"},"divisions":[24000],"assign":"time"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"96959999998","endFrameExclusive":"96960000000","frameCount":"2"},
+    "positions": [
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"11999","denominator":"12000"}},"time":{"frame":"96959999998","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"48479999999","denominator":"24000"},"frames":["96959999998"],"divisions":[24000]},
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"time":{"frame":"96959999999","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"96959999999","denominator":"48000"},"frames":["96959999999"],"divisions":[24000]}
+    ],
+    "unavailableSpans": []
+  }
+}

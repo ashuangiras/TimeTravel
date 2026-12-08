@@ -323,16 +323,21 @@ struct OperationExampleWire {
     expected: AnswerOutcome,
 }
 
-/// Reads an operation example file (contract 0.2, and from 0.3 the `locate` and
-/// `offset` examples).
+/// Reads an operation example file (contract 0.2, from 0.3 the `locate` and
+/// `offset` examples, and from 0.4 the `window`, `count`, `phase`, `unphase`
+/// and `coincidence` examples).
 ///
 /// # Errors
 /// A [`FixtureError`] when the text is not an operation example of the C4
 /// shape: an unknown or missing property, a request that is not a JSON object,
-/// or an expected outcome that is not a result of one of the five operations
+/// or an expected outcome that is not a result of one of the ten operations
 /// or an error. A `locate` entry that has a `nearestTick` without a `residual`,
 /// or a `residual` without a `nearestTick`, is refused too: the contract writes
-/// them together or not at all.
+/// them together or not at all. So is a 0.4 result whose cycle summary
+/// (`cycleFrames`, `loopCycles`, `loopFrames`) is partial or inconsistent
+/// (`loopCycles` is the denominator and `loopFrames` the numerator of
+/// `cycleFrames`), whose `periodFrames` and `periodSeconds` are not together,
+/// or that has a phase of 1 or more.
 pub fn parse_operation_example(text: &str) -> Result<OperationExample, FixtureError> {
     let wire: OperationExampleWire =
         serde_json::from_str(text).map_err(|error| fail(error.to_string()))?;
@@ -352,12 +357,98 @@ pub fn parse_operation_example(text: &str) -> Result<OperationExample, FixtureEr
             "located[{index}] must have nearestTick and residual together or neither"
         )));
     }
+    if let AnswerOutcome::Answer(answer) = &wire.expected {
+        check_0_4_result(answer)?;
+    }
     Ok(OperationExample {
         name: wire.name,
         description: wire.description,
         request: request.to_owned(),
         expected: wire.expected,
     })
+}
+
+/// The cycle summary of a `phase` or `unphase` result is written in full or not
+/// at all, and `loopCycles` and `loopFrames` are the denominator and the
+/// numerator of `cycleFrames`.
+fn check_cycle_summary(
+    frames: Option<&Fraction>,
+    cycles: Option<&String>,
+    loop_frames: Option<&String>,
+) -> Result<(), FixtureError> {
+    match (frames, cycles, loop_frames) {
+        (None, None, None) => Ok(()),
+        (Some(frames), Some(cycles), Some(loop_frames)) => {
+            if *cycles != frames.denominator {
+                return Err(fail("loopCycles must be the denominator of cycleFrames"));
+            }
+            if *loop_frames != frames.numerator {
+                return Err(fail("loopFrames must be the numerator of cycleFrames"));
+            }
+            Ok(())
+        }
+        _ => Err(fail(
+            "cycleFrames, loopCycles and loopFrames must come together or not at all",
+        )),
+    }
+}
+
+/// Whether a fraction of canonical decimal text is below 1.
+fn is_below_one(fraction: &Fraction) -> bool {
+    match (
+        ExactText::parse(&fraction.numerator),
+        ExactText::parse(&fraction.denominator),
+    ) {
+        (Some(numerator), Some(denominator)) => {
+            (numerator.as_str().len(), numerator.as_str())
+                < (denominator.as_str().len(), denominator.as_str())
+        }
+        _ => false,
+    }
+}
+
+/// What the format promises of a 0.4 result that the types do not: the cycle
+/// summary together or not at all, `periodFrames` and `periodSeconds` together,
+/// and a phase of at least 0 and below 1.
+fn check_0_4_result(answer: &Answer) -> Result<(), FixtureError> {
+    match answer {
+        Answer::Phase(result) => {
+            check_cycle_summary(
+                result.cycle_frames.as_ref(),
+                result.loop_cycles.as_ref(),
+                result.loop_frames.as_ref(),
+            )?;
+            match result
+                .points
+                .iter()
+                .position(|point| !is_below_one(&point.phase))
+            {
+                Some(index) => Err(fail(format!("points[{index}] phase must be below 1"))),
+                None => Ok(()),
+            }
+        }
+        Answer::Unphase(result) => check_cycle_summary(
+            result.cycle_frames.as_ref(),
+            result.loop_cycles.as_ref(),
+            result.loop_frames.as_ref(),
+        ),
+        Answer::Coincidence(result) => {
+            if result.period_frames.is_some() == result.period_seconds.is_some() {
+                Ok(())
+            } else {
+                Err(fail(
+                    "periodFrames and periodSeconds must come together or not at all",
+                ))
+            }
+        }
+        Answer::Grid(_)
+        | Answer::Resolve(_)
+        | Answer::Reexpress(_)
+        | Answer::Locate(_)
+        | Answer::Offset(_)
+        | Answer::Window(_)
+        | Answer::Count(_) => Ok(()),
+    }
 }
 
 #[derive(Deserialize)]

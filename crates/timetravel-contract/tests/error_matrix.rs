@@ -41,7 +41,10 @@ const RAW_CASES: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../fixtures/raw
 /// (a 10,001-entry request is over 130,000 bytes), and `before-origin` and the
 /// three new paths of `bar-number` have stored cases (`offset-before-origin`,
 /// `locate-bar-beyond-the-limit`, `quantize-tick-beyond-the-bar-limit`,
-/// `offset-bar-beyond-the-limit`).
+/// `offset-bar-beyond-the-limit`). From 0.4 it also counts the `points` of
+/// `phase` and the `items` of `unphase` (still generated, never stored); the
+/// rule `unit-mix` and the limits `cycles-per-request` and `coincidence-count`
+/// have stored raw cases, so none of the three is excluded.
 const NOT_REACHABLE_BY_A_REQUEST: [(&str, &str); 6] = [
     (
         "exact-integer-magnitude",
@@ -240,13 +243,17 @@ fn error_matrix_every_reachable_rule_and_limit_has_a_case_and_every_case_is_docu
 fn error_matrix_the_table_readers_find_the_whole_tables() {
     // A reader that found nothing would make the completeness check vacuous.
     let rules = documented_rules();
-    assert_eq!(rules.len(), 24, "{rules:?}");
+    assert_eq!(rules.len(), 25, "{rules:?}");
     let limits = documented_limits();
-    assert_eq!(limits.len(), 14, "{limits:?}");
+    assert_eq!(limits.len(), 16, "{limits:?}");
 
     let reachable = documented();
-    // 24 rules and 14 limits, less 6 no request reaches, plus unsupported-version.
-    assert_eq!(reachable.len(), 24 + 14 - 6 + 1, "{reachable:?}");
+    // 25 rules and 16 limits, less 6 no request reaches, plus unsupported-version.
+    // From 0.4 the new rule `unit-mix` and the two new limits are reachable by
+    // stored raw cases (`coincidence-unit-mix`, `coincidence-too-many-cycles`,
+    // `coincidence-count-over-limit`); the contract crate defines `unit-mix`,
+    // and the engine raises it, because it needs the meter.
+    assert_eq!(reachable.len(), 25 + 16 - 6 + 1, "{reachable:?}");
     for (code, name) in [
         ("malformed-request", "empty-input"),
         ("malformed-request", "duplicate-key"),
@@ -255,10 +262,13 @@ fn error_matrix_the_table_readers_find_the_whole_tables() {
         ("invalid-field", "decimal-text"),
         ("invalid-field", "item-form"),
         ("invalid-field", "before-origin"),
+        ("invalid-field", "unit-mix"),
         ("limit-exceeded", "request-bytes"),
         ("limit-exceeded", "positions"),
         ("limit-exceeded", "bar-number"),
         ("limit-exceeded", "sample-rates-per-request"),
+        ("limit-exceeded", "cycles-per-request"),
+        ("limit-exceeded", "coincidence-count"),
         ("unrepresentable-value", "exact-value-bound"),
         ("unsupported-version", ""),
     ] {

@@ -832,8 +832,8 @@ fn compat_0_3_version_99_0_is_the_one_line_of_each_baseline_that_changes() {
         assert_eq!(old.matches(message_old).count(), 1, "{record}");
         assert_eq!(old.matches(list_old).count(), 1, "{record}");
         let edited = old
-            .replace(message_old, "Supported versions: 0.1, 0.2, 0.3.")
-            .replace(list_old, r#""supportedVersions":["0.1","0.2","0.3"]"#);
+            .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4.")
+            .replace(list_old, r#""supportedVersions":["0.1","0.2","0.3","0.4"]"#);
         assert_ne!(edited, old, "{record}");
         assert_eq!(
             edited, committed,
@@ -863,16 +863,16 @@ fn grid_request_with_version(version: &str) -> String {
 }
 
 #[test]
-fn compat_0_3_every_still_unsupported_version_lists_the_three_supported_ones() {
+fn compat_0_3_every_still_unsupported_version_lists_the_four_supported_ones() {
     // The rule is general: any well-formed version this build does not support,
-    // `"0.4"` and `"0.9"` included, is `unsupported-version` in the 0.1 envelope,
-    // naming what was requested and the three supported versions.
-    for version in ["99.0", "0.4", "0.9", "1.0", "0.0"] {
+    // `"0.5"` and `"0.9"` included, is `unsupported-version` in the 0.1 envelope,
+    // naming what was requested and the four supported versions.
+    for version in ["99.0", "0.5", "0.9", "1.0", "0.0"] {
         let expected = format!(
             concat!(
                 r#"{{"kind":"error","version":"0.1","requestedVersion":"{version}","#,
                 r#""code":"unsupported-version","message":"Contract version {version} is not supported. "#,
-                r#"Supported versions: 0.1, 0.2, 0.3.","supportedVersions":["0.1","0.2","0.3"]}}"#
+                r#"Supported versions: 0.1, 0.2, 0.3, 0.4.","supportedVersions":["0.1","0.2","0.3","0.4"]}}"#
             ),
             version = version
         );

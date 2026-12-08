@@ -1,0 +1,14 @@
+{
+  "name": "window-512-frame-block",
+  "description": "TB, divisions [4], frameRounding nearest, frames [5120, 5632): one tick, (1,1,1/4), between frames.",
+  "request": {"version":"0.4","operation":"window","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"window":{"firstFrame":"5120","endFrameExclusive":"5632"},"divisions":[4],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.4",
+    "window": {"firstFrame":"5120","endFrameExclusive":"5632","frameCount":"512"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"4"}},"time":{"frame":"5167","remainder":{"numerator":"31","denominator":"32"}},"elapsedSeconds":{"numerator":"15","denominator":"128"},"frames":["5167","5168"],"nearestFrame":"5168","divisions":[4]}
+    ],
+    "unavailableSpans": []
+  }
+}

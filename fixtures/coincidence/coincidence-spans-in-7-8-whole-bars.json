@@ -1,0 +1,18 @@
+{
+  "name": "coincidence-spans-in-7-8-whole-bars",
+  "description": "TC (spans of different lengths), cycles of 2 and 3 spans, all in spans: the period is a whole number of bars, so it is also reported in frames.",
+  "request": {"version":"0.4","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"2","denominator":"1"},"unit":"spans"},{"amount":{"numerator":"3","denominator":"1"},"unit":"spans"}]},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.4",
+    "periodFrames": {"numerator":"168000","denominator":"1"},
+    "periodSeconds": {"numerator":"7","denominator":"2"},
+    "periodSpans": {"numerator":"6","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"168000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"2"},"frames":["168000"],"divisions":[]},
+      {"coordinate":{"bar":5,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"336000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"1"},"frames":["336000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

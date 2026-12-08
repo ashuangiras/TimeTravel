@@ -1,0 +1,12 @@
+{
+  "name": "count-terminal-nearest-whole",
+  "description": "TA, division 24,000, assign nearest-frame, to the endpoint.",
+  "request": {"version":"0.4","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"96959999998","endFrameExclusive":"96960000001"},"divisions":[24000],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.4",
+    "window": {"firstFrame":"96959999998","endFrameExclusive":"96960000001","frameCount":"3"},
+    "count": "2",
+    "unavailableSpans": []
+  }
+}

@@ -19,6 +19,13 @@ path = "src/compat_observe.rs"
 name = "cli_measure"
 path = "src/cli_measure.rs"
 
+# The scheduling-preparation measurement of contract 0.4 (`window` and `count`
+# through the typed entries, native, release profile). It is not part of
+# `scripts/check.sh`.
+[[bin]]
+name = "schedule_measure"
+path = "src/schedule_measure.rs"
+
 [dependencies]
 timetravel-contract = { path = "../timetravel-contract" }
 timetravel-engine = { path = "../timetravel-engine" }

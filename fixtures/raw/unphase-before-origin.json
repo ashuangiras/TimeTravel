@@ -1,0 +1,7 @@
+{
+  "name": "unphase-before-origin",
+  "description": "TA, 1-bar cycles from the origin: cycle -1, phase 1/2 is before the origin.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"unphase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"items\":[{\"cycle\":\"-1\",\"phase\":{\"numerator\":\"1\",\"denominator\":\"2\"}}]}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "items[0].cycle", "rule": "before-origin",
+                "message": "Items[0] cycle lands before the start of bar 1." }
+}

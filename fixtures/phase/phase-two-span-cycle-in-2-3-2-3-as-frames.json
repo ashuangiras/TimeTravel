@@ -1,0 +1,18 @@
+{
+  "name": "phase-two-span-cycle-in-2-3-2-3-as-frames",
+  "description": "The same instants with a cycle of 60,000 frames (a supported case): the cycle summary is present and the phases are elapsed-time phases, different from span progress at the same instants.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":10,"denominator":8},"beatGrouping":[2,3,2,3],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"60000","denominator":"1"},"unit":"frames"},"points":[{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"1","denominator":"2"}}},{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"60000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "60000",
+    "points": [
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"0","phase":{"numerator":"2","denominator":"5"}},
+      {"coordinate":{"bar":1,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"1","denominator":"2"}},"cycle":"1","phase":{"numerator":"7","denominator":"10"}},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"2","phase":{"numerator":"0","denominator":"1"}}
+    ]
+  }
+}

@@ -925,6 +925,206 @@ impl Num {
             Repr::Wide(value) => value.floor_u64(),
         }
     }
+
+    /// The smallest whole number not below the value.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no value can cause.
+    pub fn ceil(&self) -> Result<Self, ExactError> {
+        self.negated()?.floor()?.negated()
+    }
+
+    /// The smallest whole number not below the value as a `u64`, saturating as
+    /// [`Num::floor_u64`] does: 0 for a value at or below zero and `u64::MAX`
+    /// for one above the largest `u64`. A frame or a count of ticks inside a
+    /// bounded span is read this way.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no value can cause.
+    pub fn ceil_u64(&self) -> Result<u64, ExactError> {
+        if self.is_negative() {
+            return Ok(0);
+        }
+        Ok(self.ceil()?.floor_u64())
+    }
+
+    /// Both values must be above zero for a greatest common divisor or a least
+    /// common multiple.
+    fn require_positive(&self, other: &Self) -> Result<(), ExactError> {
+        if self.is_negative() || other.is_negative() {
+            return Err(ExactError::Negative);
+        }
+        if self.is_zero() || other.is_zero() {
+            return Err(ExactError::DivisionByZero);
+        }
+        Ok(())
+    }
+
+    /// The least common multiple of two positive fractions: the least positive
+    /// value that is a whole multiple of both. For `a/b` and `c/d` in lowest
+    /// terms it is `lcm(a, c) / gcd(b, d)`, which is again in lowest terms.
+    ///
+    /// Never refused for its size: a result beyond the 128-bit form is kept
+    /// exact on the wide path, and only a required output is judged against the
+    /// bound (contract 0.4, `coincidence`).
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a negative value and
+    /// [`ExactError::DivisionByZero`] for zero.
+    pub fn lcm(&self, other: &Self) -> Result<Self, ExactError> {
+        self.require_positive(other)?;
+        if !wide::forced()
+            && let (Repr::Small(left), Repr::Small(right)) = (&self.0, &other.0)
+            && let Some(value) = small_lcm(*left, *right)
+        {
+            return Ok(Self::from_fraction(value));
+        }
+        Ok(Self::from_big(self.widen().lcm(&other.widen())?))
+    }
+
+    /// The greatest common divisor of two positive fractions: the greatest
+    /// positive value of which both are whole multiples, `gcd(a, c) / lcm(b, d)`
+    /// for `a/b` and `c/d` in lowest terms.
+    ///
+    /// # Errors
+    /// [`ExactError::Negative`] for a negative value and
+    /// [`ExactError::DivisionByZero`] for zero.
+    pub fn gcd(&self, other: &Self) -> Result<Self, ExactError> {
+        self.require_positive(other)?;
+        if !wide::forced()
+            && let (Repr::Small(left), Repr::Small(right)) = (&self.0, &other.0)
+            && let Some(value) = small_gcd(*left, *right)
+        {
+            return Ok(Self::from_fraction(value));
+        }
+        Ok(Self::from_big(self.widen().gcd(&other.widen())?))
+    }
+}
+
+/// `lcm(left, right)` of two positive fractions on the checked 128-bit path, or
+/// `None` when a step of it overflows (the wide path then repeats it).
+fn small_lcm(left: ExactFraction, right: ExactFraction) -> Option<ExactFraction> {
+    let (a, c) = (
+        left.numerator.unsigned_abs(),
+        right.numerator.unsigned_abs(),
+    );
+    let (b, d) = (
+        left.denominator.unsigned_abs(),
+        right.denominator.unsigned_abs(),
+    );
+    let numerator = a.checked_div(gcd(a, c))?.checked_mul(c)?;
+    ExactFraction::new(
+        i128::try_from(numerator).ok()?,
+        i128::try_from(gcd(b, d)).ok()?,
+    )
+    .ok()
+}
+
+/// `gcd(left, right)` of two positive fractions on the checked 128-bit path, or
+/// `None` when a step of it overflows.
+fn small_gcd(left: ExactFraction, right: ExactFraction) -> Option<ExactFraction> {
+    let (a, c) = (
+        left.numerator.unsigned_abs(),
+        right.numerator.unsigned_abs(),
+    );
+    let (b, d) = (
+        left.denominator.unsigned_abs(),
+        right.denominator.unsigned_abs(),
+    );
+    let denominator = b.checked_div(gcd(b, d))?.checked_mul(d)?;
+    ExactFraction::new(
+        i128::try_from(gcd(a, c)).ok()?,
+        i128::try_from(denominator).ok()?,
+    )
+    .ok()
+}
+
+/// The distinct prime factors of `n`, ascending: 12 gives `[2, 3]`, and 0 and 1
+/// give none. Trial division, which is cheap for the denominators it serves (a
+/// division is at most 1,000,000, so at most 1,000 candidates).
+#[must_use]
+pub fn distinct_prime_factors(n: u64) -> Vec<u64> {
+    let mut primes = Vec::new();
+    let mut rest = n;
+    let mut candidate: u64 = 2;
+    while candidate
+        .checked_mul(candidate)
+        .is_some_and(|square| square <= rest)
+    {
+        if rest.checked_rem(candidate) == Some(0) {
+            primes.push(candidate);
+            while rest.checked_rem(candidate) == Some(0) {
+                rest = rest.checked_div(candidate).unwrap_or(1);
+            }
+        }
+        let step = if candidate == 2 { 1 } else { 2 };
+        candidate = candidate.saturating_add(step);
+    }
+    if rest > 1 {
+        primes.push(rest);
+    }
+    primes
+}
+
+/// How many whole numbers `p` in `[lo, hi)` have no prime factor in `primes`,
+/// as an alternating sum over the squarefree products `e` of the primes
+/// (Moebius): the sum of `mu(e) x (floor((hi - 1) / e) - floor((lo - 1) / e))`.
+/// For the distinct primes of a denominator `q` it is the number of numerators
+/// in the range that are coprime to `q`; `p = 0` counts only when there are no
+/// primes (`q = 1`, the fraction `0/1`). An empty or reversed range holds none.
+///
+/// # Errors
+/// [`ExactError::Overflow`] only for more primes than any `u64` has.
+pub fn coprime_count_by_primes(primes: &[u64], lo: u64, hi: u64) -> Result<u64, ExactError> {
+    if hi <= lo {
+        return Ok(0);
+    }
+    let upper = i128::from(hi).checked_sub(1).ok_or(ExactError::Overflow)?;
+    let lower = i128::from(lo).checked_sub(1).ok_or(ExactError::Overflow)?;
+    // The squarefree products of the primes, each with its sign (even count of
+    // primes: positive).
+    let mut products: Vec<(i128, bool)> = vec![(1, true)];
+    for prime in primes {
+        let prime = i128::from(*prime);
+        let mut extended = Vec::with_capacity(products.len().saturating_mul(2));
+        for (product, positive) in &products {
+            extended.push((
+                product.checked_mul(prime).ok_or(ExactError::Overflow)?,
+                !positive,
+            ));
+        }
+        products.extend(extended);
+    }
+    let mut total: i128 = 0;
+    for (product, positive) in products {
+        let above = upper
+            .checked_div_euclid(product)
+            .ok_or(ExactError::Overflow)?;
+        let below = lower
+            .checked_div_euclid(product)
+            .ok_or(ExactError::Overflow)?;
+        let term = above.checked_sub(below).ok_or(ExactError::Overflow)?;
+        total = if positive {
+            total.checked_add(term)
+        } else {
+            total.checked_sub(term)
+        }
+        .ok_or(ExactError::Overflow)?;
+    }
+    u64::try_from(total).map_err(|_| ExactError::Overflow)
+}
+
+/// How many numerators `p` in `[lo, hi)` are coprime to `denominator`: the
+/// number of fractions `p / denominator` in lowest terms in that range of
+/// numerators. `coprime_count(q, 0, q)` is Euler's totient of `q`.
+///
+/// # Errors
+/// [`ExactError::DivisionByZero`] for a denominator of 0.
+pub fn coprime_count(denominator: u64, lo: u64, hi: u64) -> Result<u64, ExactError> {
+    if denominator == 0 {
+        return Err(ExactError::DivisionByZero);
+    }
+    coprime_count_by_primes(&distinct_prime_factors(denominator), lo, hi)
 }
 
 /// One beat span of a bar, worked out once: where it starts and ends within the
@@ -1020,6 +1220,26 @@ impl BarLayout {
     #[must_use]
     pub fn span_count(&self) -> usize {
         self.spans.len()
+    }
+
+    /// The length of a bar, in frames.
+    #[must_use]
+    pub const fn bar_length(&self) -> &Num {
+        &self.bar_length
+    }
+
+    /// Where span `index` (counting from 0) starts within a bar, in frames, or
+    /// `None` for a span the bar does not have.
+    #[must_use]
+    pub fn span_start(&self, index: usize) -> Option<&Num> {
+        self.spans.get(index).map(|slot| &slot.start)
+    }
+
+    /// The length of span `index` (counting from 0), in frames, or `None` for a
+    /// span the bar does not have.
+    #[must_use]
+    pub fn span_length(&self, index: usize) -> Option<&Num> {
+        self.spans.get(index).map(|slot| &slot.length)
     }
 
     /// The time, in frames, of a bar (from 1), a span (from 0) and a fraction of

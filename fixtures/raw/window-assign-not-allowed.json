@@ -1,0 +1,7 @@
+{
+  "name": "window-assign-not-allowed",
+  "description": "An assign that is not time or nearest-frame.",
+  "input": { "text": "{\"version\":\"0.4\",\"operation\":\"window\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"4800\"},\"divisions\":[5,6],\"assign\":\"floor\"}" },
+  "expected": { "kind": "error", "version": "0.4", "code": "invalid-field", "field": "assign", "rule": "allowed-value",
+                "message": "Assign must be one of time or nearest-frame." }
+}

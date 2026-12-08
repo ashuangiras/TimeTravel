@@ -194,18 +194,25 @@ fn vocabulary_not_yet_supported_stays_reserved_in_the_vocabulary() {
 }
 
 #[test]
-fn vocabulary_the_supported_versions_are_exactly_0_1_0_2_and_0_3() {
-    assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3"]);
+fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_4() {
+    assert_eq!(SUPPORTED_VERSIONS.as_slice(), ["0.1", "0.2", "0.3", "0.4"]);
     let unsupported = ContractError::unsupported_version("99.0");
     assert_eq!(unsupported.version, "0.1");
     assert_eq!(unsupported.requested_version.as_deref(), Some("99.0"));
     assert_eq!(
         unsupported.supported_versions.as_deref(),
-        Some(&["0.1".to_owned(), "0.2".to_owned(), "0.3".to_owned()][..])
+        Some(
+            &[
+                "0.1".to_owned(),
+                "0.2".to_owned(),
+                "0.3".to_owned(),
+                "0.4".to_owned()
+            ][..]
+        )
     );
     assert_eq!(
         unsupported.message,
-        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3."
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4."
     );
     let malformed = ContractError::version_format("99");
     assert_eq!(malformed.version, "0.1");
@@ -445,6 +452,9 @@ fn vocabulary_every_documented_rule_can_be_produced_and_no_other_exists() {
     add(ContractError::decimal_text("points[0].fraction.numerator"));
     add(ContractError::item_form("points[0]"));
     add(ContractError::before_origin("items[0].by"));
+    // From 0.4: the contract crate defines `unit-mix` and its message; the
+    // engine raises it (it needs the meter to tell equal spans from unequal).
+    add(ContractError::unit_mix("cycleLengths[1].unit"));
     add(ContractError::unrepresentable_value());
     add(ContractError::not_yet_supported());
     add(ContractError::engine_failure());

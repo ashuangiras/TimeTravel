@@ -1,0 +1,17 @@
+{
+  "name": "phase-just-below-one-and-at-the-boundary",
+  "description": "TA, a cycle of 1 bar: the frame before the boundary has phase just below 1, the boundary is phase 0 of the next cycle; the phase is never 1.",
+  "request": {"version":"0.4","operation":"phase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"points":[{"frame":"95999"},{"frame":"96000"},{"frame":"96001"}]},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.4",
+    "cycleFrames": {"numerator":"96000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "96000",
+    "points": [
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"cycle":"0","phase":{"numerator":"95999","denominator":"96000"}},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"1","denominator":"24000"}},"cycle":"1","phase":{"numerator":"1","denominator":"96000"}}
+    ]
+  }
+}
