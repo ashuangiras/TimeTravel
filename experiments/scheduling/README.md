@@ -45,5 +45,24 @@ with Python fractions.
   from bar 3, under both `time` and `nearest-frame` assignment.
 - **C**: a 16-change map (a change at every bar from 2 to 17).
 
-Edit waits (a consequence of the next-bar rule) are reported apart from the
-native call timings.
+Edit waits and call timings are two separate measurements and are never added
+together:
+
+- **Edit wait**: frames between the commit horizon and the next bar start, where
+  an edit may take effect. It follows from the caller's next-bar rule and is
+  computed from the resolved bar start, not timed. A: 80,000 frames (1.667 s).
+  B: 111,999 3/7 frames (2.333 s).
+- **Call timings**: native time of one entry-point call (window, count,
+  resolve). Informational only; the 0.5 ms figure is a reference, not a gate.
+
+## Recorded results (informational)
+
+Apple M1 Pro, release build, 3,000 calls after 300 warm-up, three runs that
+agreed within a few percent. With 16 changes, `window` had a p95 of about 0.05
+ms (divisions [1]) and 0.07 ms (divisions [1, 2, 4]); resolving 99 bar starts
+for the edit-point search had a p95 of about 0.21 ms.
+
+One of the three runs recorded a 5.04 ms maximum for the 99-bar `resolve` (one
+call in about 9,000). It is a single outlier with an unknown cause: it was not
+reproduced in the other runs and was not investigated. It does not change the
+p50 or p95 figures.
