@@ -349,7 +349,7 @@ mod model {
         }
         Position {
             coordinate: MusicalCoordinate {
-                bar,
+                bar: i64::try_from(bar).expect("a bar"),
                 span: u64::try_from(span + 1).expect("small"),
                 fraction: fraction(&entry.fraction),
             },
@@ -384,7 +384,7 @@ mod model {
                     })
                     .collect();
                 Bar {
-                    bar,
+                    bar: i64::try_from(bar).expect("a bar"),
                     start: boundary(&bar_start, nearest),
                     end: boundary(&(&bar_start + &timeline.bar_length), nearest),
                     beat_spans,
@@ -399,7 +399,7 @@ mod model {
         let first = start.ceil();
         let last = end.ceil();
         Range {
-            start_bar: request.start_bar,
+            start_bar: i64::try_from(request.start_bar).expect("a bar"),
             bar_count: request.bar_count,
             first_frame: whole_text(&first),
             end_frame_exclusive: whole_text(&last),
@@ -1385,7 +1385,7 @@ fn typed(request: &RefRequest) -> TypedGridRequest {
         },
         beat_grouping: request.grouping.clone(),
         sample_rate: request.sample_rate,
-        start_bar: request.start_bar,
+        start_bar: i64::try_from(request.start_bar).expect("a bar"),
         bar_count: request.bar_count,
         divisions: request.divisions.clone(),
         frame_rounding: if request.nearest {
@@ -1499,7 +1499,7 @@ fn example(name: &str) -> RefRequest {
 
 fn find_position<'a>(
     result: &'a GridResult,
-    bar: u64,
+    bar: i64,
     span: u64,
     fraction: (&str, &str),
 ) -> &'a timetravel_contract::Position {
@@ -5067,7 +5067,10 @@ mod timing_checks {
                 "{time:?}"
             );
             let engine_tick = entry.nearest_tick.as_ref().expect("a tick");
-            assert_eq!(engine_tick.coordinate.bar, tick.bar);
+            assert_eq!(
+                engine_tick.coordinate.bar,
+                i64::try_from(tick.bar).expect("a bar")
+            );
             assert_eq!(
                 engine_tick.coordinate.span,
                 u64::try_from(tick.span + 1).expect("small")
@@ -5159,7 +5162,7 @@ mod timing_checks {
             let point = &located.located[0].point;
             let text = resolve_request(
                 &tl,
-                point.coordinate.bar,
+                u64::try_from(point.coordinate.bar).expect("a bar"),
                 point.coordinate.span,
                 &value_of(
                     &point.coordinate.fraction.numerator,
@@ -5202,7 +5205,11 @@ mod timing_checks {
             let result = locate_engine(&text).unwrap_or_else(|error| panic!("{label}: {error:?}"));
             let entry = &result.located[0];
             let found = entry.nearest_tick.as_ref().expect("a tick");
-            assert_eq!(found.coordinate.bar, tick.bar, "{label}");
+            assert_eq!(
+                found.coordinate.bar,
+                i64::try_from(tick.bar).expect("a bar"),
+                "{label}"
+            );
             assert_eq!(
                 found.coordinate.span,
                 u64::try_from(tick.span + 1).expect("s")
@@ -5237,7 +5244,11 @@ mod timing_checks {
                 *later_time,
                 "{label}: a tie goes later"
             );
-            assert_eq!(found.coordinate.bar, later.bar, "{label}");
+            assert_eq!(
+                found.coordinate.bar,
+                i64::try_from(later.bar).expect("a bar"),
+                "{label}"
+            );
             let residual = entry.residual.as_ref().expect("a residual");
             let expected = (earlier_time - later_time) / ratio(2, 1);
             assert_eq!(
@@ -5335,7 +5346,7 @@ mod timing_checks {
             assert_eq!(position_time(point), source_time, "{label}");
             assert_eq!(
                 (point.coordinate.bar, point.coordinate.span),
-                (item.from.0, item.from.1),
+                (i64::try_from(item.from.0).expect("a bar"), item.from.1),
                 "{label}"
             );
             assert_eq!(
@@ -5524,8 +5535,8 @@ mod v04 {
 
     use num_rational::BigRational;
     use timetravel_contract::{
-        AnyRequest, CycleLengthInput, FractionInput, InstantInput, Meter, Tempo, WholeNumber,
-        decode_any_request,
+        AnyRequest, CycleLengthInput, FractionInput, InstantInput, Meter, SignedFractionInput,
+        Tempo, WholeNumber, decode_any_request,
     };
 
     use super::model::{RefRequest, distinct_fractions, ratio};
@@ -6126,6 +6137,13 @@ mod v04 {
         )
     }
 
+    fn signed_fraction_of(input: &SignedFractionInput) -> BigRational {
+        rat(
+            parse(&input.numerator.to_string()),
+            parse(input.denominator.as_str()),
+        )
+    }
+
     pub fn cycle_of(input: &CycleLengthInput) -> Cycle {
         Cycle {
             amount: fraction_of(&input.amount),
@@ -6146,10 +6164,11 @@ mod v04 {
                 )
             }
             InstantInput::Frame { frame, remainder } => {
-                int(parse(frame.as_str())) + remainder.as_ref().map_or_else(|| int(0), fraction_of)
+                int(parse(&frame.to_string()))
+                    + remainder.as_ref().map_or_else(|| int(0), fraction_of)
             }
             InstantInput::Seconds(seconds) => {
-                fraction_of(seconds) * ratio(tl.request.sample_rate, 1)
+                signed_fraction_of(seconds) * ratio(tl.request.sample_rate, 1)
             }
         }
     }
@@ -6484,8 +6503,8 @@ mod v04 {
                 window_doc(
                     &base,
                     &WindowQuery {
-                        first: parse(r.window.first_frame.as_str()),
-                        end: parse(r.window.end_frame_exclusive.as_str()),
+                        first: parse(&r.window.first_frame.to_string()),
+                        end: parse(&r.window.end_frame_exclusive.to_string()),
                         divisions: division_set(&r.divisions),
                         nearest_assign: r.assign.as_deref() == Some("nearest-frame"),
                         rounding: r.frame_rounding.as_deref() == Some("nearest"),
@@ -6498,8 +6517,8 @@ mod v04 {
                 count_doc(
                     &base,
                     &WindowQuery {
-                        first: parse(r.window.first_frame.as_str()),
-                        end: parse(r.window.end_frame_exclusive.as_str()),
+                        first: parse(&r.window.first_frame.to_string()),
+                        end: parse(&r.window.end_frame_exclusive.to_string()),
                         divisions: division_set(&r.divisions),
                         nearest_assign: r.assign.as_deref() == Some("nearest-frame"),
                         rounding: false,
@@ -6732,7 +6751,7 @@ mod v04_checks {
             )
     }
 
-    type Key = (u64, u64, String, String);
+    type Key = (i64, u64, String, String);
 
     /// A window of the cap test: label, timeline, divisions, first frame, end
     /// frame and whether the assignment is `nearest-frame`.
@@ -6749,7 +6768,7 @@ mod v04_checks {
 
     fn model_key(tick: &v04::Tick) -> Key {
         (
-            tick.bar,
+            i64::try_from(tick.bar).expect("a bar"),
             u64::try_from(tick.span + 1).expect("a small span"),
             tick.fraction.numer().to_string(),
             tick.fraction.denom().to_string(),

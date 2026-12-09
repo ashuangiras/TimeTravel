@@ -1,0 +1,7 @@
+{
+  "name": "phase-anchor-frame-minus-zero",
+  "description": "The phase anchor frame \"-0\".",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"anchor\":{\"frame\":\"-0\"},\"points\":[{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "invalid-field", "field": "anchor.frame", "rule": "decimal-text",
+                "message": "Anchor frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3." }
+}

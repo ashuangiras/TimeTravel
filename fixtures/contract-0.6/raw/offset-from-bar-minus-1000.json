@@ -1,0 +1,8 @@
+{
+  "name": "offset-from-bar-minus-1000",
+  "description": "An offset source in bar -1000 is refused at the source's bar.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"offset\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"items\":[{\"from\":{\"bar\":-1000,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"by\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "items[0].from.bar",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Items[0] from bar is more than 1000 bars before bar 1." }
+}

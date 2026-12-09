@@ -46,7 +46,7 @@ MESSAGES = {
     "whole": "Tempo has more than 6 digits before the decimal point.",
     "decimals": "Tempo has more than 6 digits after the decimal point.",
 }
-SUPPORTED = ["0.1", "0.2", "0.3", "0.4", "0.5"]
+SUPPORTED = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
 
 FIXTURES = []
 _names = set()
@@ -396,10 +396,10 @@ def build_raw():
         "A zero ratio denominator and a bad meter numerator: the tempo is judged first.", bad_meter,
         rule_error(VERSION, "tempo-ratio-denominator", MESSAGES["zero-denominator"]))
     add("raw", "tempo-ratio-at-0-6",
-        "A ratio tempo in a request that names 0.6: unsupported-version, found before any field.",
-        grid_text("0.6", "400/3"),
-        G.error("0.1", "unsupported-version", requested="0.6",
-                message="Contract version 0.6 is not supported. Supported versions: " + ", ".join(SUPPORTED) + ".",
+        "A ratio tempo in a request that names 0.7 (the probe named 0.6 until contract 0.6 made it a supported version; the 0.6 build's answer to the original request is contract-0.6/grid/tempo-ratio-original-probe-at-0-6): unsupported-version, found before any field.",
+        grid_text("0.7", "400/3"),
+        G.error("0.1", "unsupported-version", requested="0.7",
+                message="Contract version 0.7 is not supported. Supported versions: " + ", ".join(SUPPORTED) + ".",
                 supported=SUPPORTED))
     too_big = str(D127 + 1)
     for op in ("window", "count"):

@@ -310,6 +310,15 @@ impl SignedExactText {
     }
 }
 
+impl From<ExactText> for SignedExactText {
+    fn from(magnitude: ExactText) -> Self {
+        Self {
+            negative: false,
+            magnitude,
+        }
+    }
+}
+
 impl std::fmt::Display for SignedExactText {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         if self.negative {
@@ -351,7 +360,7 @@ pub enum ReexpressPoint {
     /// `sampleRate`. A missing `remainder` is `0/1`.
     Frame {
         /// The whole frame.
-        frame: ExactText,
+        frame: SignedExactText,
         /// The part of a frame after it, as written; `None` when omitted.
         remainder: Option<FractionInput>,
     },
@@ -419,12 +428,12 @@ pub enum TimeInput {
     /// the request's `sampleRate`. A missing `remainder` is `0/1`.
     Frame {
         /// The whole frame.
-        frame: ExactText,
+        frame: SignedExactText,
         /// The part of a frame after it, as written; `None` when omitted.
         remainder: Option<FractionInput>,
     },
     /// `{ "seconds": {...} }`: `seconds × sampleRate` frames, exactly.
-    Seconds(FractionInput),
+    Seconds(SignedFractionInput),
 }
 
 /// The duration of an `offset` item (contract 0.3): a signed amount in a unit.
@@ -495,7 +504,8 @@ pub struct OffsetRequest {
 /// value that has none of them, or more than one, or a `remainder` without a
 /// `frame`, is `item-form`, so the decoder never builds one.
 ///
-/// An instant is never negative: every number in it is unsigned text.
+/// Before 0.6 an instant is never negative: the decoder reads every number in it as
+/// unsigned text. From 0.6 a `frame` and the numerator of `seconds` may be negative.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum InstantInput {
     /// `{ "coordinate": {...} }`: the time of that coordinate, as `resolve`
@@ -505,12 +515,12 @@ pub enum InstantInput {
     /// from the origin. A missing `remainder` is `0/1`.
     Frame {
         /// The whole frame.
-        frame: ExactText,
+        frame: SignedExactText,
         /// The part of a frame after it, as written; `None` when omitted.
         remainder: Option<FractionInput>,
     },
     /// `{ "seconds": {...} }`: `seconds × sampleRate` frames, exactly.
-    Seconds(FractionInput),
+    Seconds(SignedFractionInput),
 }
 
 /// A cycle length of a 0.4 request (`cycleLength`, and each entry of
@@ -531,9 +541,9 @@ pub struct CycleLengthInput {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowSpec {
     /// The first frame of the window.
-    pub first_frame: ExactText,
+    pub first_frame: SignedExactText,
     /// The first frame after the window.
-    pub end_frame_exclusive: ExactText,
+    pub end_frame_exclusive: SignedExactText,
 }
 
 /// A `window` request: the grid's ticks inside a half-open frame range

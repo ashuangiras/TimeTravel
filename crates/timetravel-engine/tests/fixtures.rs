@@ -15,9 +15,9 @@ use timetravel_contract::fixtures::{
 };
 use timetravel_contract::{
     Answer, AnswerOutcome, AnyRequest, Assign, ContractError, CoordinateInput, CycleLengthInput,
-    DurationUnit, ErrorCode, FractionInput, InstantInput, Meter, Outcome, ReexpressPoint, Tempo,
-    TimeInput, WholeNumber, decode_any_request, decode_request, encode_answer,
-    encode_answer_outcome, encode_error, limits,
+    DurationUnit, ErrorCode, FractionInput, InstantInput, Meter, Outcome, ReexpressPoint,
+    SignedFractionInput, Tempo, TimeInput, WholeNumber, decode_any_request, decode_request,
+    encode_answer, encode_answer_outcome, encode_error, limits,
 };
 use timetravel_engine::api::{
     TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedDuration,
@@ -536,9 +536,20 @@ fn typed_fraction(fraction: &FractionInput) -> TypedFraction {
     }
 }
 
+fn typed_signed_fraction(fraction: &SignedFractionInput) -> TypedSignedFraction {
+    TypedSignedFraction {
+        numerator: fraction.numerator.to_string().parse().expect("a numerator"),
+        denominator: fraction
+            .denominator
+            .as_str()
+            .parse()
+            .expect("a denominator"),
+    }
+}
+
 fn typed_coordinate(coordinate: &CoordinateInput) -> TypedCoordinate {
     TypedCoordinate {
-        bar: coordinate.bar.to_u64().expect("a bar"),
+        bar: i64::try_from(coordinate.bar.to_i128().expect("a bar")).expect("a bar"),
         span: coordinate.span.to_u64().expect("a span"),
         fraction: typed_fraction(&coordinate.fraction),
     }
@@ -550,10 +561,10 @@ fn typed_instant(instant: &InstantInput) -> TypedInstant {
             TypedInstant::Coordinate(typed_coordinate(coordinate))
         }
         InstantInput::Frame { frame, remainder } => TypedInstant::Frame {
-            frame: frame.as_str().parse().expect("a frame"),
+            frame: frame.to_string().parse().expect("a frame"),
             remainder: remainder.as_ref().map(typed_fraction),
         },
-        InstantInput::Seconds(seconds) => TypedInstant::Seconds(typed_fraction(seconds)),
+        InstantInput::Seconds(seconds) => TypedInstant::Seconds(typed_signed_fraction(seconds)),
     }
 }
 
@@ -614,8 +625,8 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
             beat_grouping: numbers(&window.beat_grouping),
             sample_rate: window.sample_rate.to_u64().expect("a rate"),
             window: typed_window(
-                window.window.first_frame.as_str(),
-                window.window.end_frame_exclusive.as_str(),
+                &window.window.first_frame.to_string(),
+                &window.window.end_frame_exclusive.to_string(),
             ),
             divisions: numbers(&window.divisions),
             assign: typed_assign(window.assign.as_deref()),
@@ -629,8 +640,8 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
             beat_grouping: numbers(&count.beat_grouping),
             sample_rate: count.sample_rate.to_u64().expect("a rate"),
             window: typed_window(
-                count.window.first_frame.as_str(),
-                count.window.end_frame_exclusive.as_str(),
+                &count.window.first_frame.to_string(),
+                &count.window.end_frame_exclusive.to_string(),
             ),
             divisions: numbers(&count.divisions),
             assign: typed_assign(count.assign.as_deref()),
@@ -691,7 +702,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
             meter: typed_meter(&grid.meter),
             beat_grouping: numbers(&grid.beat_grouping),
             sample_rate: grid.sample_rate.to_u64().expect("a rate"),
-            start_bar: grid.start_bar.to_u64().expect("a bar"),
+            start_bar: i64::try_from(grid.start_bar.to_i128().expect("a bar")).expect("a bar"),
             bar_count: grid.bar_count.to_u64().expect("a count"),
             divisions: numbers(&grid.divisions),
             frame_rounding: typed_rounding(grid.frame_rounding.as_deref()),
@@ -722,7 +733,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
                         TypedPoint::Coordinate(typed_coordinate(coordinate))
                     }
                     ReexpressPoint::Frame { frame, remainder } => TypedPoint::Frame {
-                        frame: frame.as_str().parse().expect("a frame"),
+                        frame: frame.to_string().parse().expect("a frame"),
                         remainder: remainder.as_ref().map(typed_fraction),
                     },
                 })
@@ -742,10 +753,12 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
                 .iter()
                 .map(|time| match time {
                     TimeInput::Frame { frame, remainder } => TypedTime::Frame {
-                        frame: frame.as_str().parse().expect("a frame"),
+                        frame: frame.to_string().parse().expect("a frame"),
                         remainder: remainder.as_ref().map(typed_fraction),
                     },
-                    TimeInput::Seconds(seconds) => TypedTime::Seconds(typed_fraction(seconds)),
+                    TimeInput::Seconds(seconds) => {
+                        TypedTime::Seconds(typed_signed_fraction(seconds))
+                    }
                 })
                 .collect(),
             divisions: numbers(&locate.divisions),
@@ -1146,7 +1159,7 @@ fn fixtures_raw_the_38_cases_of_contract_0_4_have_the_errors_the_contract_table_
 }
 
 #[test]
-fn fixtures_raw_the_two_changed_cases_list_the_five_supported_versions() {
+fn fixtures_raw_the_two_changed_cases_list_the_six_supported_versions() {
     for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
         let (_, case) = raw_cases()
             .into_iter()
@@ -1163,14 +1176,15 @@ fn fixtures_raw_the_two_changed_cases_list_the_five_supported_versions() {
                     "0.2".to_owned(),
                     "0.3".to_owned(),
                     "0.4".to_owned(),
-                    "0.5".to_owned()
+                    "0.5".to_owned(),
+                    "0.6".to_owned()
                 ][..]
             )
         );
         assert_eq!(
             case.expected.message,
             format!(
-                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5."
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6."
             )
         );
         let error = answer_any_encoded(&case.input.to_bytes()).expect_err("unsupported");
@@ -1257,6 +1271,100 @@ fn contract_0_5_every_operation_fixture_gives_its_recorded_outcome() {
 fn contract_0_5_every_raw_case_gives_its_recorded_error() {
     let paths = files("contract-0.5/raw");
     assert_eq!(paths.len(), 39);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let case = parse_raw_input_case(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), case.name);
+        let outcome = answer_any_encoded(&case.input.to_bytes());
+        assert_eq!(
+            outcome.as_ref().err(),
+            Some(&case.expected),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            encode_answer_outcome(&outcome),
+            encode_error(&case.expected),
+            "{}",
+            case.name
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.6: the pre-roll and signed-position fixtures under `fixtures/contract-0.6/`
+//
+// Derived by the Python model in `fixtures/derivation/` (`model_0_6.py`) before
+// the engine read a position before bar 1. Each file is answered by the decoded
+// entry and by the typed entry of its operation, which carries the signs.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn contract_0_6_every_grid_fixture_gives_its_recorded_result() {
+    let paths = files("contract-0.6/grid");
+    assert_eq!(paths.len(), 7);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable fixture");
+        let fixture = parse_grid_fixture(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), fixture.name);
+        let Outcome::GridResult(expected) = &fixture.expected else {
+            panic!("{}: a success fixture expects a result", path.display());
+        };
+        let decoded = answer_encoded(fixture.request.as_bytes());
+        assert_eq!(decoded.as_ref(), Ok(expected), "{}", fixture.name);
+        let typed = answer_through_the_typed_entry(&fixture.request)
+            .unwrap_or_else(|error| panic!("{} (typed): {error:?}", fixture.name));
+        assert_eq!(
+            typed,
+            Answer::Grid(expected.clone()),
+            "{} (typed)",
+            fixture.name
+        );
+    }
+}
+
+#[test]
+fn contract_0_6_every_operation_fixture_gives_its_recorded_outcome() {
+    let mut count = 0;
+    for path in files("contract-0.6/ops") {
+        let text = fs::read_to_string(&path).expect("a readable example");
+        let example = parse_operation_example(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), example.name);
+        let decoded = answer_any_encoded(example.request.as_bytes());
+        let typed = answer_through_the_typed_entry(&example.request);
+        match &example.expected {
+            AnswerOutcome::Answer(expected) => {
+                assert_eq!(decoded.as_ref(), Ok(expected), "{}", example.name);
+                assert_eq!(typed.as_ref(), Ok(expected), "{} (typed)", example.name);
+                assert_eq!(
+                    encode_answer(expected),
+                    committed_expected_text(&path),
+                    "{}",
+                    example.name
+                );
+            }
+            AnswerOutcome::Error(expected) => {
+                assert_eq!(decoded.as_ref().err(), Some(expected), "{}", example.name);
+                assert_eq!(
+                    typed.as_ref().err(),
+                    Some(expected),
+                    "{} (typed)",
+                    example.name
+                );
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, 56);
+}
+
+#[test]
+fn contract_0_6_every_raw_case_gives_its_recorded_error() {
+    let paths = files("contract-0.6/raw");
+    assert_eq!(paths.len(), 32);
     for path in paths {
         let text = fs::read_to_string(&path).expect("a readable case");
         let case = parse_raw_input_case(&text)

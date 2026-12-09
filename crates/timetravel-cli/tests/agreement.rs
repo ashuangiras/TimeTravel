@@ -386,6 +386,24 @@ fn contract_0_5_cases() -> Vec<Case> {
     cases
 }
 
+/// The 7 grid fixtures, 56 operation examples and 32 raw cases of contract 0.6
+/// (`fixtures/contract-0.6/`, pre-roll and signed positions), named
+/// `contract-0.6/<folder>/<name>`.
+fn contract_0_6_cases() -> Vec<Case> {
+    let mut cases = grid_shaped_cases("contract-0.6/grid", "contract-0.6/grid");
+    cases.extend(operation_cases("contract-0.6/ops"));
+    cases.extend(json_files("contract-0.6/raw").into_iter().map(|path| {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let case = parse_raw_input_case(&text).expect("a raw-input case");
+        Case {
+            name: format!("contract-0.6/raw/{}", case.name),
+            bytes: case.input.to_bytes(),
+            expected: encode_error(&case.expected),
+        }
+    }));
+    cases
+}
+
 /// One byte over the cap, generated and never stored (NFR10.7).
 fn oversized_case() -> Case {
     let mut bytes = br#"{"version":"0.1"}"#.to_vec();
@@ -458,6 +476,7 @@ fn all_cases() -> Vec<Case> {
     cases.extend(window_cases());
     cases.extend(raw_cases());
     cases.extend(contract_0_5_cases());
+    cases.extend(contract_0_6_cases());
     cases.push(oversized_case());
     cases.push(tempo_121_case());
     cases.push(exact_cap_case());
@@ -928,7 +947,7 @@ fn unsupported_cases() -> Vec<GatingCase> {
     )
     .expect("a raw-input case");
     let base = String::from_utf8(committed.input.to_bytes()).expect("a text request");
-    ["99.0", "0.6", "0.9", "1.0", "0.0"]
+    ["99.0", "0.7", "0.9", "1.0", "0.0"]
         .into_iter()
         .map(|version| {
             let request = base.replacen(r#""version":"99.0""#, &format!(r#""version":"{version}""#), 1);
@@ -936,7 +955,7 @@ fn unsupported_cases() -> Vec<GatingCase> {
                 concat!(
                     r#"{{"kind":"error","version":"0.1","requestedVersion":"{version}","#,
                     r#""code":"unsupported-version","message":"Contract version {version} is not supported. "#,
-                    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}}"#
+                    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}}"#
                 ),
                 version = version
             );
@@ -1810,11 +1829,11 @@ fn agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface
         .expect("an error line holds its text");
     let (message_old, message_new) = (
         "Supported versions: 0.1.",
-        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
@@ -1844,14 +1863,14 @@ fn agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface
         assert_eq!(error.version, "0.1", "{surface}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&FIVE_VERSIONS.map(str::to_owned)[..]),
+            Some(&SIX_VERSIONS.map(str::to_owned)[..]),
             "{surface}"
         );
     }
 }
 
 /// The versions this build supports, as `supportedVersions` lists them.
-const FIVE_VERSIONS: [&str; 5] = ["0.1", "0.2", "0.3", "0.4", "0.5"];
+const SIX_VERSIONS: [&str; 6] = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"];
 
 // ---- contract 0.2: the resolve side of the shared inverse fixtures --------------
 
@@ -2239,10 +2258,13 @@ fn agreement_version_99_0_is_the_one_0_2_baseline_line_that_changes_on_every_sur
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
     let edited = old
-        .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.")
+        .replace(
+            message_old,
+            "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
+        )
         .replace(
             list_old,
-            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
         );
     assert_ne!(edited, old);
     let path = workspace_root().join("fixtures/raw/version-99-0.json");
@@ -2265,9 +2287,9 @@ fn agreement_version_99_0_is_the_one_0_2_baseline_line_that_changes_on_every_sur
 }
 
 #[test]
-fn agreement_every_other_unsupported_version_lists_the_five_supported_ones_on_every_surface() {
-    // `"99.0"`, `"0.6"`, `"0.9"`, `"1.0"` and `"0.0"`: well formed, not supported;
-    // the 0.1 envelope, the version as named, the five supported versions.
+fn agreement_every_other_unsupported_version_lists_the_six_supported_ones_on_every_surface() {
+    // `"99.0"`, `"0.7"`, `"0.9"`, `"1.0"` and `"0.0"`: well formed, not supported;
+    // the 0.1 envelope, the version as named, the six supported versions.
     let probes = probe_map();
     let cases = unsupported_cases();
     assert_eq!(cases.len(), 5);
@@ -2279,7 +2301,7 @@ fn agreement_every_other_unsupported_version_lists_the_five_supported_ones_on_ev
         assert_eq!(error.version, "0.1", "{}", case.probe.name);
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&FIVE_VERSIONS.map(str::to_owned)[..]),
+            Some(&SIX_VERSIONS.map(str::to_owned)[..]),
             "{}",
             case.probe.name
         );
@@ -2636,7 +2658,7 @@ fn agreement_the_38_raw_cases_added_by_0_4_are_identical_and_equal_their_committ
 }
 
 #[test]
-fn agreement_the_two_changed_raw_cases_list_the_five_supported_versions_on_every_surface() {
+fn agreement_the_two_changed_raw_cases_list_the_six_supported_versions_on_every_surface() {
     // `version-99-0` and `unsupported-version-0-9` are the only older raw files
     // whose answer 0.5 changes: the supported list gains 0.5, in the message and
     // in `supportedVersions`. The error is found before a version is identified,
@@ -2648,7 +2670,7 @@ fn agreement_the_two_changed_raw_cases_list_the_five_supported_versions_on_every
             concat!(
                 r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","#,
                 r#""code":"unsupported-version","message":"Contract version {requested} is not supported. "#,
-                r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}}"#
+                r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}}"#
             ),
             requested = requested
         );
@@ -2678,7 +2700,8 @@ fn agreement_the_two_changed_raw_cases_list_the_five_supported_versions_on_every
                         "0.2".to_owned(),
                         "0.3".to_owned(),
                         "0.4".to_owned(),
-                        "0.5".to_owned()
+                        "0.5".to_owned(),
+                        "0.6".to_owned()
                     ][..]
                 ),
                 "{name}: {surface}"
@@ -3244,10 +3267,13 @@ fn agreement_the_unsupported_version_lines_of_the_0_3_record_change_on_every_sur
         assert_eq!(old.matches(message_old).count(), 1, "{label}");
         assert_eq!(old.matches(list_old).count(), 1, "{label}");
         let edited = old
-            .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.")
+            .replace(
+                message_old,
+                "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
+            )
             .replace(
                 list_old,
-                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
             );
         assert_ne!(edited, old, "{label}");
 
@@ -3267,7 +3293,7 @@ fn agreement_the_unsupported_version_lines_of_the_0_3_record_change_on_every_sur
         assert_eq!(error.version, "0.1", "{label}: found before identification");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&FIVE_VERSIONS.map(str::to_owned)[..]),
+            Some(&SIX_VERSIONS.map(str::to_owned)[..]),
             "{label}"
         );
     }
@@ -3466,6 +3492,18 @@ fn agreement_the_contract_0_5_fixtures_are_identical_on_every_surface_and_equal_
     // give the committed result or error.
     let cases = contract_0_5_cases();
     assert_eq!(cases.len(), 13 + 41 + 39);
+    for case in &cases {
+        assert_agreement(case);
+    }
+}
+
+#[test]
+fn agreement_the_contract_0_6_fixtures_are_identical_on_every_surface_and_equal_their_record() {
+    // 7 grid fixtures, 56 operation examples and 32 raw cases of pre-roll and signed
+    // positions: the library, the real program, the bridge's text entry and the compiled
+    // bridge in Node give the committed result or error, byte for byte.
+    let cases = contract_0_6_cases();
+    assert_eq!(cases.len(), 7 + 56 + 32);
     for case in &cases {
         assert_agreement(case);
     }

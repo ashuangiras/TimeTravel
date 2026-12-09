@@ -1,0 +1,58 @@
+# The expected 0.6 answer of every recorded refusal of the position domain (E3): found by scanning the
+# recorded error answers of the four frozen records and the 0.5 baseline. Derived by model_0_6.py; the
+# request is the recorded one with its version replaced by 0.6. Columns: record:label, kind, byte length
+# of the response text, SHA-256 of it, and for an error the full text.
+0-1:raw/start-bar-zero	grid-result	10810	5a2fe71d53f38400f3fce30d53cd980520dfeeb5fc5c00ef0d3a146377f3eaf4
+0-2:raw/grid-0-2-error-carries-0-2	grid-result	10810	5a2fe71d53f38400f3fce30d53cd980520dfeeb5fc5c00ef0d3a146377f3eaf4
+0-3:raw/grid-0-3-error-carries-0-3	grid-result	10810	5a2fe71d53f38400f3fce30d53cd980520dfeeb5fc5c00ef0d3a146377f3eaf4
+0-3:raw/locate-negative-frame	locate-result	332	4886b04af677fa3412e4e241584108f00d50aa29144f4a010b8813f02fc9ebc7
+0-3:raw/offset-before-origin	offset-result	317	9252a127c22689bc03023f98ae26929785e986c0498ad208620ea33325c3c127
+0-3:0-2/raw/grid-0-2-error-carries-0-2	grid-result	10810	5a2fe71d53f38400f3fce30d53cd980520dfeeb5fc5c00ef0d3a146377f3eaf4
+0-4:raw/grid-0-4-error-carries-0-4	grid-result	10810	5a2fe71d53f38400f3fce30d53cd980520dfeeb5fc5c00ef0d3a146377f3eaf4
+0-4:raw/unphase-before-origin	unphase-result	410	5d0dc65a17bb64ab86656c4768b8588e0cb9f550e1e0b373ba23a3ce2228c37a
+0-4:raw/window-first-frame-sign	window-result	629	60befb6ee451f7739e7066dd3c7156787b75306fb85d5c448f3589e415e20129
+0-5:probe/grid-start-bar-0	grid-result	5685	7188c5ba211e69575838a986884a746d9366ae57ad9ff8c60916095605568146
+0-5:probe/grid-start-bar-minus-1	grid-result	5768	a1a39ddc0b605a67852aa9b612264e6c21740e9d3e226f09e02c924dc5a3be51
+0-5:probe/grid-start-bar-minus-999	grid-result	1042	a2cd783a492c840a2af6fa05205da86e39daaa28d67ac002f120fb0b633c3d4a
+0-5:probe/resolve-bar-0	resolve-result	318	d2982448987319abdf68164e15cca51377fe455206694ca81607b60d721abd76
+0-5:probe/resolve-bar-minus-1	resolve-result	321	faab43ccd70cd9f0ad40091248f86aa7bdd7f73f1b41234250c0bdc1584307cd
+0-5:probe/reexpress-coordinate-bar-0	reexpress-result	237	d315a013829863784e51733376d99021da76d1d7c000b42c9ffcb0e54676f2b8
+0-5:probe/offset-from-bar-0	offset-result	332	b95023296b069390fb8e41d6b59bb7c5bd71d26e9181f91e421198da3e3b0b43
+0-5:probe/phase-point-bar-0	phase-result	280	33b8a54fd21e9783e833d5946c20f8c1d1805a437ab8eef18359d18b5f71bcb0
+0-5:probe/phase-anchor-bar-0	phase-result	279	4cbe9155220d01ffd6bd3c4ae357a94e8a692cb8673b78ee6e074f35b4e9bf94
+0-5:probe/unphase-anchor-bar-0	unphase-result	407	c8bd65553fd0dbf17234cf1bf8d0eff15d527dcd977f53fe72c8d26c59980810
+0-5:probe/coincidence-anchor-bar-0	coincidence-result	919	2f8fde4f569a6236260ca8b16efb7d658ddda26f9825a16a5e1ec6f250cf3f43
+0-5:probe/reexpress-frame-minus-1	reexpress-result	240	58802ca13a7033cedf71ffef2959ea58b420f84d1cb00cd25976a12d8107f56c
+0-5:probe/reexpress-frame-minus-24000-remainder	reexpress-result	258	977b7b9449b2116d362a7cebfe892cd42bef867f1f7fd34cdaaef9ca975accf7
+0-5:probe/locate-frame-minus-1	locate-result	332	a315aa285e61df4d1c17e85690ac4615e777b94467fea20261388d7e6861535e
+0-5:probe/locate-frame-minus-96000	locate-result	641	82aeec0c1ccab99311ad36353ab508ad2da6c8878c09f74bc518e2fb05ee3546
+0-5:probe/locate-seconds-minus-1	locate-result	328	4dc2a34c49febb8797b91ee2c0d4c06bc46cd5d4d3e7b13f38d31f929b70ad54
+0-5:probe/locate-seconds-minus-half	locate-result	328	73343e00589ae03d7ba7f2d6bba8e74cbb15f2e4edd675ea3d285965d8f9439e
+0-5:probe/window-first-minus-1	window-result	2333	7325b014082f6813eeac04a5ce725ad068ff2c5dde83dea6098a605abed68773
+0-5:probe/window-first-minus-96000	window-result	155	550098fd6ec350b282d3fb87da1bab0362a011582916a98cbcbe8f9df5e567e8
+0-5:probe/window-end-minus-1	error	179	51652db90943208b15e922a561facd45dd2b5c25390dc7c87dd0f7c02b0a59b8	{"kind":"error","version":"0.6","code":"invalid-field","field":"window.endFrameExclusive","rule":"allowed-range","message":"Window end frame must be at or after the first frame."}
+0-5:probe/count-first-minus-1	count-result	151	7b7ea4a1fa97181c54eec12c2358b56056e9ab8e666ddc3c7fa70468e69268ca
+0-5:probe/count-end-minus-1	error	179	51652db90943208b15e922a561facd45dd2b5c25390dc7c87dd0f7c02b0a59b8	{"kind":"error","version":"0.6","code":"invalid-field","field":"window.endFrameExclusive","rule":"allowed-range","message":"Window end frame must be at or after the first frame."}
+0-5:probe/phase-point-frame-minus-1	phase-result	296	4a75d4335781b7dec006228b63280861aca5605b4ec1734b0dc6d4d718bc22ac
+0-5:probe/phase-point-seconds-minus-1	phase-result	280	406be03ec9bdb88b6a55056cfcf0f6b632ebd5b9a5e469f469f1d6f4af397d20
+0-5:probe/phase-anchor-frame-minus-1	phase-result	283	0aca89ceb6bca0b159b9b03db149a559f91c80baca2a264e2ecd3bad43ef7e88
+0-5:probe/unphase-anchor-frame-minus-1	unphase-result	423	061c23453ee2b94c9f6096bd2b1530d6e23c23eb0b23d4653f7823432f89e1f2
+0-5:probe/coincidence-anchor-seconds-minus-1	coincidence-result	919	a331cfedc8792e33b196b128e927ef6eac9ad63ac64557efa0514a99d4a98368
+0-5:probe/offset-minus-1-frame-from-origin	offset-result	321	d6346d788754957a3a2d032927f6217d11502866074609e4d90a32ce837b14d5
+0-5:probe/offset-minus-1-bar-from-bar-1	offset-result	317	c75fb10f236a74002afcbc741bf4ed498f5662fb93bf0ffb979b8d4e3276bcd9
+0-5:probe/offset-minus-1-whole-note-from-bar-1	offset-result	317	c75fb10f236a74002afcbc741bf4ed498f5662fb93bf0ffb979b8d4e3276bcd9
+0-5:probe/offset-minus-1-span-from-bar-1	offset-result	318	02bdbb59f453a18856d7f29744c280f6940c53a0ed521d5ea13fb06b22a3aa74
+0-5:probe/offset-minus-1-second-from-bar-1	offset-result	317	b95d5caa8579682856f73c78f37c7f5b23cac7923975b1b8688064867e17a645
+0-5:probe/offset-minus-half-beat-from-a-quarter-in	offset-result	316	2dbcc9caadb4d3a1255cee5253f1ece6e8d1f5cdc7f9bb30d6b3e544fb1bd35e
+0-5:probe/unphase-cycle-minus-1-bars	unphase-result	411	7d70c65d428de443921881bc3000fb3442719aa55952a39b20c6d7cf211f3b84
+0-5:probe/unphase-cycle-minus-1-frames	unphase-result	409	cab47b6fabe73867a7b885c4ef71fdb620109fd77e50b83baae0db6f757670f1
+0-5:probe/unphase-cycle-minus-1-spans	unphase-result	412	c9ad4d26143e8bfb775f2f94bd638cb16682da298b846c0726f500b5073fde57
+0-5:probe/unphase-cycle-minus-3-whole-notes	unphase-result	413	9a0ee25982d604a2cfe623685c6cef1bbebb920b2ccc542bcbcabcf1c3e82feb
+0-5:probe/unphase-cycle-minus-1-seconds	unphase-result	410	4f25d86eeed3bd97f992b8c6e658da0d3deeef609a7f9de91e05eb697a2d5926
+0-5:probe/resolve-bar-0-after-a-valid-point	resolve-result	559	0cbfcce29c2a1f3dc2bca768b02ca06f52a457d9eb4ed9d42ae9a8c73052fab7
+0-5:probe/window-first-minus-1-and-end-before-first	error	179	51652db90943208b15e922a561facd45dd2b5c25390dc7c87dd0f7c02b0a59b8	{"kind":"error","version":"0.6","code":"invalid-field","field":"window.endFrameExclusive","rule":"allowed-range","message":"Window end frame must be at or after the first frame."}
+0-5:probe/locate-frame-plus-sign	error	222	b6b2b75381e57f5218fb73e95593c6883fdb21901455dafabc5ca233aae32503	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].frame","rule":"decimal-text","message":"Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+0-5:probe/locate-frame-minus-zero	error	222	b6b2b75381e57f5218fb73e95593c6883fdb21901455dafabc5ca233aae32503	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].frame","rule":"decimal-text","message":"Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+0-5:probe/grid-start-bar-minus-0	grid-result	985	7e34ed7458c46079f1d2f7543aac65f6b51611648e39dbf66a4d1fd5aab420ae
+0-5:probe/offset-from-bar-minus-5-by-frames	offset-result	336	77540568a25c3c9ae526f1fdccf402adaedd50d0917b05b3e4d940d445f44fa2
+0-5:probe/phase-point-bar-minus-1000	error	213	d34849463df3fa46744b845819558481c8ee942746efed6b55fda9d98d14e646	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"points[0].coordinate.bar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Points[0] coordinate bar is more than 1000 bars before bar 1."}

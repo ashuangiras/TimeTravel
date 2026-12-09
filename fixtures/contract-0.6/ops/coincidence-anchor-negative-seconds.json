@@ -1,0 +1,16 @@
+{
+  "name": "coincidence-anchor-negative-seconds",
+  "description": "A cycle of 1/2 s and one of 3/4 s from an anchor at -1 s: a period of 1.5 s, so the second point is at 0.5 s.",
+  "request": {"version":"0.6","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"1","denominator":"2"},"unit":"seconds"},{"amount":{"numerator":"3","denominator":"4"},"unit":"seconds"}],"count":2,"anchor":{"seconds":{"numerator":"-1","denominator":"1"}}},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.6",
+    "periodFrames": {"numerator":"72000","denominator":"1"},
+    "periodSeconds": {"numerator":"3","denominator":"2"},
+    "points": [
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"1"},"frames":["-48000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"2"},"frames":["24000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

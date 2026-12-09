@@ -1,0 +1,13 @@
+{
+  "name": "locate-fractional-negative-frame",
+  "description": "Frame -3,429 with remainder 3/7 is -3,428 4/7: bar 0, span 4, fraction 6/7.",
+  "request": {"version":"0.6","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"-3429","remainder":{"numerator":"3","denominator":"7"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.6",
+    "located": [
+      {"point":{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"6","denominator":"7"}},"time":{"frame":"-3429","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"-1","denominator":"14"},"frames":["-3429","-3428"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

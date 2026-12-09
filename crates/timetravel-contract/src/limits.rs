@@ -1,4 +1,4 @@
-//! The documented input limits of contract versions 0.1 to 0.5, in one place
+//! The documented input limits of contract versions 0.1 to 0.6, in one place
 //! (`contract-summary.md`, "Limits, in one place").
 //!
 //! A value at a limit is accepted and the first value beyond it is refused.
@@ -7,7 +7,7 @@
 //! `unrepresentable-value`. [`POINTS_PER_REQUEST`], [`BAR_NUMBER`] and
 //! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2, [`CYCLES_PER_REQUEST`]
 //! and [`COINCIDENCE_COUNT`] from 0.4, [`TEMPO_NUMERATOR_DIGITS`] and
-//! [`TEMPO_DENOMINATOR_DIGITS`] from 0.5; the others are 0.1's. From 0.4
+//! [`TEMPO_DENOMINATOR_DIGITS`] from 0.5, [`PRE_ROLL_BARS`] from 0.6; the others are 0.1's. From 0.4
 //! [`POSITIONS`] also bounds the positions of a `window`, and
 //! [`POINTS_PER_REQUEST`] also counts the `points` of `phase` and the `items`
 //! of `unphase`.
@@ -79,6 +79,11 @@ pub const POINTS_PER_REQUEST: usize = 10_000;
 /// is the first bar past the largest grid range (start bar 1,000,000 and
 /// 10,000 bars), so a coordinate can name the end of that range.
 pub const BAR_NUMBER: u64 = 1_010_000;
+/// From contract 0.6: the bars a position may lie before bar 1 (`pre-roll-bars`).
+/// The lowest bar is 1 - 999 = -999 (bar 0 is the first bar before bar 1), the
+/// lowest time is 1,000 bars before frame 0, and the start of the first bar a
+/// request may name is the lowest start a window may have.
+pub const PRE_ROLL_BARS: u64 = 1_000;
 /// From contract 0.2: the entries of `sampleRates` in a `reexpress` request,
 /// counted as supplied and before the entries are read
 /// (`sample-rates-per-request`). Each target rate is also bounded by

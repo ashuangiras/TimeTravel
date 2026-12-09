@@ -28,7 +28,7 @@ const TIMELINE: &str = r#""tempo":{"value":"120","note":"quarter"},"meter":{"num
 const MAX: &str = "170141183460469231731687303715884105727";
 const ABOVE_MAX: &str = "170141183460469231731687303715884105728";
 
-fn point(bar: u64, span: u64, numerator: &str, denominator: &str) -> String {
+fn point(bar: i64, span: u64, numerator: &str, denominator: &str) -> String {
     format!(
         r#"{{"bar":{bar},"span":{span},"fraction":{{"numerator":"{numerator}","denominator":"{denominator}"}}}}"#
     )
@@ -383,7 +383,7 @@ fn ops_resolve_answers_every_point_in_request_order_with_repeats() {
         .map(|p| p.time.frame.as_str())
         .collect();
     assert_eq!(frames, ["96000", "0", "96000"]);
-    let bars: Vec<u64> = result.points.iter().map(|p| p.coordinate.bar).collect();
+    let bars: Vec<i64> = result.points.iter().map(|p| p.coordinate.bar).collect();
     assert_eq!(bars, [2, 1, 2]);
 }
 
@@ -666,7 +666,7 @@ fn ops_reexpress_a_repeated_rate_is_answered_again_in_the_requests_order() {
     assert_eq!(result.points[0].at_rates[0].time.frame, "44100");
 }
 
-fn point_form(bar: u64, span: u64, numerator: &str, denominator: &str) -> String {
+fn point_form(bar: i64, span: u64, numerator: &str, denominator: &str) -> String {
     format!(
         r#"{{"coordinate":{}}}"#,
         point(bar, span, numerator, denominator)
@@ -717,7 +717,7 @@ fn ops_reexpress_ten_thousand_points_at_eight_rates_answer_in_order() {
             (1 + i % 6, 7)
         };
         point(
-            1 + i / 4,
+            i64::try_from(1 + i / 4).expect("a bar"),
             1 + i % 4,
             &numerator.to_string(),
             &denominator.to_string(),
@@ -856,7 +856,7 @@ fn ops_an_error_carries_the_version_the_decoder_identified_and_otherwise_0_1() {
         "a limit found by EngineApi"
     );
     // Found before it: 0.1, whatever the request named.
-    assert_eq!(refused(&one_bar("0.6", "1")).version, "0.1");
+    assert_eq!(refused(&one_bar("0.7", "1")).version, "0.1");
     assert_eq!(refused(&one_bar("99", "1")).version, "0.1");
     assert_eq!(refused("{not json").version, "0.1");
     assert_eq!(
@@ -1005,7 +1005,7 @@ fn ops_the_typed_entries_refuse_what_the_encoded_ones_refuse() {
             .as_deref(),
         Some("version-format")
     );
-    request.version = "0.6".to_owned();
+    request.version = "0.7".to_owned();
     assert_eq!(
         answer_resolve_typed(&request).expect_err("refused").code,
         ErrorCode::UnsupportedVersion
@@ -1037,15 +1037,25 @@ fn ops_the_typed_entries_refuse_what_the_encoded_ones_refuse() {
             "points[1].fraction.denominator"
         ))
     );
+    // A frame is signed from 0.6, and -2^127 is the one value of the typed frame whose
+    // magnitude is beyond 2^127 - 1: the same refusal, at the frame, as on the wire.
     let mut request = typed_reexpress();
+    request.version = "0.6".to_owned();
     request.points[2] = TypedPoint::Frame {
-        frame: u128::MAX,
+        frame: i128::MIN,
         remainder: None,
     };
     let error = answer_reexpress_typed(&request).expect_err("refused");
     assert_eq!(
         error,
-        at_0_2(ContractError::unrepresentable_at("points[2].frame"))
+        ContractError::unrepresentable_at("points[2].frame")
+            .at_version(&ContractVersion::parse("0.6").expect("0.6"))
+    );
+    // Before 0.6 the same typed value is refused for its sign, as the wire's `-170141183460469231731687303715884105728` is.
+    request.version = "0.2".to_owned();
+    assert_eq!(
+        answer_reexpress_typed(&request).expect_err("refused"),
+        at_0_2(ContractError::decimal_text("points[2].frame"))
     );
     // The counts and the values are the encoded ones.
     let mut request = typed_reexpress();

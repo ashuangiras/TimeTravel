@@ -1,0 +1,17 @@
+{
+  "name": "reexpress-half-frame-ties-nearest",
+  "description": "A frame with remainder 1/2 goes to the later frame: -1 1/2 -> 0, -2 1/2 -> -1, 0 1/2 -> 1, -6 1/2 -> -5, 5 1/2 -> 6, -1000 1/2 -> -999.",
+  "request": {"version":"0.6","operation":"reexpress","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"frame":"-1","remainder":{"numerator":"1","denominator":"2"}},{"frame":"-2","remainder":{"numerator":"1","denominator":"2"}},{"frame":"0","remainder":{"numerator":"1","denominator":"2"}},{"frame":"-6","remainder":{"numerator":"1","denominator":"2"}},{"frame":"5","remainder":{"numerator":"1","denominator":"2"}},{"frame":"-1000","remainder":{"numerator":"1","denominator":"2"}}],"sampleRates":[48000],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.6",
+    "points": [
+      {"elapsedSeconds":{"numerator":"-1","denominator":"96000"},"atRates":[{"sampleRate":48000,"time":{"frame":"-1","remainder":{"numerator":"1","denominator":"2"}},"frames":["-1","0"],"nearestFrame":"0"}]},
+      {"elapsedSeconds":{"numerator":"-1","denominator":"32000"},"atRates":[{"sampleRate":48000,"time":{"frame":"-2","remainder":{"numerator":"1","denominator":"2"}},"frames":["-2","-1"],"nearestFrame":"-1"}]},
+      {"elapsedSeconds":{"numerator":"1","denominator":"96000"},"atRates":[{"sampleRate":48000,"time":{"frame":"0","remainder":{"numerator":"1","denominator":"2"}},"frames":["0","1"],"nearestFrame":"1"}]},
+      {"elapsedSeconds":{"numerator":"-11","denominator":"96000"},"atRates":[{"sampleRate":48000,"time":{"frame":"-6","remainder":{"numerator":"1","denominator":"2"}},"frames":["-6","-5"],"nearestFrame":"-5"}]},
+      {"elapsedSeconds":{"numerator":"11","denominator":"96000"},"atRates":[{"sampleRate":48000,"time":{"frame":"5","remainder":{"numerator":"1","denominator":"2"}},"frames":["5","6"],"nearestFrame":"6"}]},
+      {"elapsedSeconds":{"numerator":"-1999","denominator":"96000"},"atRates":[{"sampleRate":48000,"time":{"frame":"-1000","remainder":{"numerator":"1","denominator":"2"}},"frames":["-1000","-999"],"nearestFrame":"-999"}]}
+    ]
+  }
+}

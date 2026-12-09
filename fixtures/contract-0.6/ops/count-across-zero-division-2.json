@@ -1,0 +1,12 @@
+{
+  "name": "count-across-zero-division-2",
+  "description": "A count of [-48,000, 48,000) with division 2: eight ticks, four before the origin and four after, in musical order.",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"-48000","endFrameExclusive":"48000"},"divisions":[2]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-48000","endFrameExclusive":"48000","frameCount":"96000"},
+    "count": "8",
+    "unavailableSpans": []
+  }
+}

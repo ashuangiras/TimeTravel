@@ -1,0 +1,18 @@
+{
+  "name": "unphase-cycle-in-spans-uneven",
+  "description": "7/8 grouped 2+2+3, a cycle of three spans from the origin: negative cycles reach bars 0 and -1.",
+  "request": {"version":"0.6","operation":"unphase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"3","denominator":"1"},"unit":"spans"},"items":[{"cycle":"-1","phase":{"numerator":"0","denominator":"1"}},{"cycle":"-1","phase":{"numerator":"1","denominator":"2"}},{"cycle":"-3","phase":{"numerator":"1","denominator":"3"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.6",
+    "cycleFrames": {"numerator":"1157625","denominator":"16"},
+    "loopCycles": "16",
+    "loopFrames": "1157625",
+    "points": [
+      {"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-72352","remainder":{"numerator":"7","denominator":"16"}},"elapsedSeconds":{"numerator":"-105","denominator":"64"},"frames":["-72352","-72351"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"-41344","remainder":{"numerator":"1","denominator":"4"}},"elapsedSeconds":{"numerator":"-15","denominator":"16"},"frames":["-41344","-41343"],"divisions":[]},
+      {"coordinate":{"bar":-2,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-196383","remainder":{"numerator":"3","denominator":"16"}},"elapsedSeconds":{"numerator":"-285","denominator":"64"},"frames":["-196383","-196382"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

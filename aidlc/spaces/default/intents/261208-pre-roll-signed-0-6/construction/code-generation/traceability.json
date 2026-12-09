@@ -1,0 +1,7 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["B3-U2"],
+  "coverage": [
+    { "id": "B3-U2", "status": "OK", "target": "crates/timetravel-engine/tests/preroll.rs" }
+  ]
+}

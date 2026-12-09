@@ -11,7 +11,8 @@ mod support;
 use timetravel_contract::{ErrorCode, PhaseResult};
 use timetravel_engine::api::{
     TypedCoordinate, TypedCycleLength, TypedFraction, TypedInstant, TypedMeter, TypedPhaseRequest,
-    TypedTempo, TypedUnphaseItem, TypedUnphaseRequest, answer_phase_typed, answer_unphase_typed,
+    TypedSignedFraction, TypedTempo, TypedUnphaseItem, TypedUnphaseRequest, answer_phase_typed,
+    answer_unphase_typed,
 };
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
@@ -265,7 +266,7 @@ fn phase_ph6_a_loop_of_82687_and_a_half_frames_keeps_every_phase_exact() {
             row("1", "0", "1"),
         ]
     );
-    let coordinates: Vec<(u64, u64, String, String)> = result
+    let coordinates: Vec<(i64, u64, String, String)> = result
         .points
         .iter()
         .map(|p| {
@@ -728,7 +729,7 @@ fn unphase_up1_the_loop_does_not_drift_up_to_the_last_bar() {
         assert_eq!(time_of(position), rat(165_375 * cycle, 2), "cycle {cycle}");
         assert_eq!(
             position.coordinate.bar,
-            u64::try_from(cycle + 1).expect("a bar")
+            i64::try_from(cycle + 1).expect("a bar")
         );
         assert_eq!(
             (
@@ -780,7 +781,7 @@ fn unphase_up4_two_span_cycles_in_2_2_3_are_48000_60000_and_60000_frames_long() 
         frames,
         ["24000", "48000", "84000", "108000", "168000", "216000"]
     );
-    let coordinates: Vec<(u64, u64)> = result
+    let coordinates: Vec<(i64, u64)> = result
         .points
         .iter()
         .map(|p| (p.coordinate.bar, p.coordinate.span))
@@ -1020,8 +1021,8 @@ fn cycles() -> Vec<Cycle> {
 }
 
 /// A random anchor: its coordinate and its wire form.
-fn random_anchor(random: &mut Lcg, tl: &Tl) -> (u64, u64, i128, i128, String) {
-    let bar = random.below(3) + 1;
+fn random_anchor(random: &mut Lcg, tl: &Tl) -> (i64, u64, i128, i128, String) {
+    let bar = i64::try_from(random.below(3) + 1).expect("a bar");
     let span = random.below(tl.spans() as u64) + 1;
     let denominator = i128::from(random.below(7)) + 1;
     let numerator = i128::from(random.below(u64::try_from(denominator).expect("small")));
@@ -1261,7 +1262,7 @@ fn phase_and_unphase_the_typed_entries_answer_what_the_decoded_ones_answer() {
                     denominator: 2,
                 }),
             },
-            TypedInstant::Seconds(TypedFraction {
+            TypedInstant::Seconds(TypedSignedFraction {
                 numerator: 5,
                 denominator: 2,
             }),
@@ -1336,7 +1337,7 @@ fn phase_and_unphase_the_typed_entries_answer_what_the_decoded_ones_answer() {
         (error.code, error.version.as_str()),
         (ErrorCode::InvalidField, "0.3")
     );
-    bad.version = "0.6".to_owned();
+    bad.version = "0.7".to_owned();
     assert_eq!(
         answer_unphase_typed(&bad).expect_err("unsupported").code,
         ErrorCode::UnsupportedVersion

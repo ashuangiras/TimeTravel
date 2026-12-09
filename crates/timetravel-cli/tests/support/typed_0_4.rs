@@ -21,13 +21,14 @@
 
 use timetravel_contract::{
     Answer, AnyRequest, Assign, ContractError, CoordinateInput, CycleLengthInput, DurationUnit,
-    FractionInput, InstantInput, Meter, Tempo, WholeNumber, decode_any_request,
+    FractionInput, InstantInput, Meter, SignedFractionInput, Tempo, WholeNumber,
+    decode_any_request,
 };
 use timetravel_engine::api::{
     TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedFraction,
-    TypedInstant, TypedMeter, TypedPhaseRequest, TypedTempo, TypedUnphaseItem, TypedUnphaseRequest,
-    TypedWindow, TypedWindowRequest, answer_coincidence_typed, answer_count_typed,
-    answer_phase_typed, answer_unphase_typed, answer_window_typed,
+    TypedInstant, TypedMeter, TypedPhaseRequest, TypedSignedFraction, TypedTempo, TypedUnphaseItem,
+    TypedUnphaseRequest, TypedWindow, TypedWindowRequest, answer_coincidence_typed,
+    answer_count_typed, answer_phase_typed, answer_unphase_typed, answer_window_typed,
 };
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
@@ -70,9 +71,16 @@ fn typed_fraction(fraction: &FractionInput) -> Option<TypedFraction> {
     })
 }
 
+fn typed_signed_fraction(fraction: &SignedFractionInput) -> Option<TypedSignedFraction> {
+    Some(TypedSignedFraction {
+        numerator: fraction.numerator.to_string().parse().ok()?,
+        denominator: fraction.denominator.as_str().parse().ok()?,
+    })
+}
+
 fn typed_coordinate(coordinate: &CoordinateInput) -> Option<TypedCoordinate> {
     Some(TypedCoordinate {
-        bar: coordinate.bar.to_u64()?,
+        bar: i64::try_from(coordinate.bar.to_i128()?).ok()?,
         span: coordinate.span.to_u64()?,
         fraction: typed_fraction(&coordinate.fraction)?,
     })
@@ -84,13 +92,13 @@ fn typed_instant(instant: &InstantInput) -> Option<TypedInstant> {
             TypedInstant::Coordinate(typed_coordinate(coordinate)?)
         }
         InstantInput::Frame { frame, remainder } => TypedInstant::Frame {
-            frame: frame.as_str().parse().ok()?,
+            frame: frame.to_string().parse().ok()?,
             remainder: match remainder {
                 Some(fraction) => Some(typed_fraction(fraction)?),
                 None => None,
             },
         },
-        InstantInput::Seconds(seconds) => TypedInstant::Seconds(typed_fraction(seconds)?),
+        InstantInput::Seconds(seconds) => TypedInstant::Seconds(typed_signed_fraction(seconds)?),
     })
 }
 
@@ -169,8 +177,8 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
             beat_grouping: numbers(&window.beat_grouping)?,
             sample_rate: window.sample_rate.to_u64()?,
             window: typed_window(
-                window.window.first_frame.as_str(),
-                window.window.end_frame_exclusive.as_str(),
+                &window.window.first_frame.to_string(),
+                &window.window.end_frame_exclusive.to_string(),
             )?,
             divisions: numbers(&window.divisions)?,
             assign: typed_assign(window.assign.as_deref())?,
@@ -184,8 +192,8 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
             beat_grouping: numbers(&count.beat_grouping)?,
             sample_rate: count.sample_rate.to_u64()?,
             window: typed_window(
-                count.window.first_frame.as_str(),
-                count.window.end_frame_exclusive.as_str(),
+                &count.window.first_frame.to_string(),
+                &count.window.end_frame_exclusive.to_string(),
             )?,
             divisions: numbers(&count.divisions)?,
             assign: typed_assign(count.assign.as_deref())?,

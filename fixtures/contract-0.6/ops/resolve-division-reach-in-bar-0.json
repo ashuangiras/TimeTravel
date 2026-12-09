@@ -1,0 +1,13 @@
+{
+  "name": "resolve-division-reach-in-bar-0",
+  "description": "Bar 0, span 4, one half: the divisions 2 and 4 reach it, 5 does not.",
+  "request": {"version":"0.6","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":0,"span":4,"fraction":{"numerator":"1","denominator":"2"}}],"divisions":[2,4,5]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"-12000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"4"},"frames":["-12000"],"divisions":[2,4]}
+    ],
+    "unavailableSpans": []
+  }
+}

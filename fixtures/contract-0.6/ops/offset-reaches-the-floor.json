@@ -1,0 +1,15 @@
+{
+  "name": "offset-reaches-the-floor",
+  "description": "From bar 1 back 1,000 bars (or 96,000,000 frames) is exactly the start of bar -999, the lowest time; 999 bars is the start of bar -998.",
+  "request": {"version":"0.6","operation":"offset","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-1000","denominator":"1"},"unit":"bars"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-999","denominator":"1"},"unit":"bars"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-96000000","denominator":"1"},"unit":"frames"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"divisions":[]},
+      {"coordinate":{"bar":-998,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-95904000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1998","denominator":"1"},"frames":["-95904000"],"divisions":[]},
+      {"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

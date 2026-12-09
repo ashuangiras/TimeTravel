@@ -1,0 +1,8 @@
+{
+  "name": "window-time-below-the-lowest-start",
+  "description": "11 BPM at 1 Hz: the lowest first frame by exact time is -21,819; -21,820 is refused at the first frame.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"window\",\"tempo\":{\"value\":\"11\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":1,\"window\":{\"firstFrame\":\"-21820\",\"endFrameExclusive\":\"-21810\"},\"divisions\":[1],\"assign\":\"time\"}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "window.firstFrame",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Window first frame is more than 1000 bars before bar 1." }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "grid-start-bar-far-below-the-floor",
+  "description": "A start bar far below the floor, written as a JSON number of any size, is the same refusal.",
+  "input": { "text": "{\"version\":\"0.6\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":-99999999999999999999,\"barCount\":1,\"divisions\":[]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "startBar",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Start bar is more than 1000 bars before bar 1." }
+}

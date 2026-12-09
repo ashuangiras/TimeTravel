@@ -1,0 +1,12 @@
+{
+  "name": "reexpress-coordinate-bar-0",
+  "description": "Bar 0, span 4 resolved and re-expressed at 44.1 kHz: -22,050 frames.",
+  "request": {"version":"0.6","operation":"reexpress","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}}}],"sampleRates":[44100]},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.6",
+    "points": [
+      {"elapsedSeconds":{"numerator":"-1","denominator":"2"},"atRates":[{"sampleRate":44100,"time":{"frame":"-22050","remainder":{"numerator":"0","denominator":"1"}},"frames":["-22050"]}]}
+    ]
+  }
+}

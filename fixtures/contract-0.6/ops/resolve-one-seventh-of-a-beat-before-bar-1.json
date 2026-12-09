@@ -1,0 +1,13 @@
+{
+  "name": "resolve-one-seventh-of-a-beat-before-bar-1",
+  "description": "Bar 0 span 4 at 6/7 of the span: -24000/7 = -3,428 4/7 frames, written frame -3,429 with remainder 3/7; the two frames are -3,429 and -3,428 and the nearest is -3,429.",
+  "request": {"version":"0.6","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":0,"span":4,"fraction":{"numerator":"6","denominator":"7"}}],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"6","denominator":"7"}},"time":{"frame":"-3429","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"-1","denominator":"14"},"frames":["-3429","-3428"],"nearestFrame":"-3429","divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -504,7 +504,7 @@ fn api_the_typed_path_checks_the_version_against_the_supported_set() {
     request.version = ContractVersion::parse("99.0").unwrap();
     assert_eq!(
         encode_error(&error_of(&request)),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
     );
     // The version is judged before the limits.
     request.tempo.value = "0000000120".to_owned();
@@ -1321,7 +1321,7 @@ fn api_typed_values_are_checked_against_the_same_limits_and_never_narrowed() {
             "sampleRate",
             (|r: &mut TypedGridRequest| r.sample_rate = u64::MAX) as fn(&mut TypedGridRequest),
         ),
-        ("startBar", |r| r.start_bar = u64::MAX),
+        ("startBar", |r| r.start_bar = i64::MAX),
         ("barCount", |r| r.bar_count = u64::MAX),
     ] {
         let mut request = typed_request(1, &[5, 6]);
@@ -1361,7 +1361,7 @@ fn api_typed_values_are_checked_against_the_same_limits_and_never_narrowed() {
 
 #[test]
 fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupported() {
-    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#;
+    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#;
     let malformed = r#"{"kind":"error","version":"0.1","requestedVersion":"99","code":"invalid-field","field":"version","rule":"version-format","message":"The version must be written as major.minor, such as 0.1."}"#;
 
     // The typed path (the version is text on a typed request).
@@ -1399,10 +1399,10 @@ fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupp
         assert_eq!(error.version, "0.1");
         assert_eq!(error.requested_version.as_deref(), Some(version));
     }
-    // Only 0.1, 0.2, 0.3, 0.4 and 0.5 are supported; 0.6, 1.0 and the near misses
+    // Only 0.1, 0.2, 0.3, 0.4, 0.5 and 0.6 are supported; 0.7, 1.0 and the near misses
     // are well formed and refused.
     for version in [
-        "0.6", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20", "0.30", "0.50",
+        "0.7", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20", "0.30", "0.50",
     ] {
         let mut request = typed_request(1, &[5, 6]);
         request.version = version.to_owned();
@@ -1416,7 +1416,8 @@ fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupp
                     "0.2".to_owned(),
                     "0.3".to_owned(),
                     "0.4".to_owned(),
-                    "0.5".to_owned()
+                    "0.5".to_owned(),
+                    "0.6".to_owned()
                 ][..]
             )
         );
@@ -1565,7 +1566,7 @@ fn api_s1_bars_5_to_8_and_bar_5_alone() {
 
 #[test]
 fn api_s2_adjacent_ranges_at_128_bpm_and_44_1_khz_meet_without_gap_or_overlap() {
-    let at = |start_bar: u64, bar_count: u64| {
+    let at = |start_bar: i64, bar_count: u64| {
         let mut request = typed_request(bar_count, &[]);
         request.tempo.value = "128".to_owned();
         request.sample_rate = 44_100;

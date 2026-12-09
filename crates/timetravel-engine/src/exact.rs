@@ -42,7 +42,8 @@ pub enum ExactError {
     Overflow,
     /// A fraction with denominator zero, or a division by zero, was requested.
     DivisionByZero,
-    /// A frame position before the origin has no whole-frame address.
+    /// A remainder or another quantity that may not be negative was negative (a
+    /// time before the origin is not one: it has a negative whole frame).
     Negative,
 }
 
@@ -357,14 +358,13 @@ pub struct FramePosition {
 }
 
 impl FramePosition {
-    /// Splits a non-negative exact value into its whole frame and remainder.
+    /// Splits an exact value into its whole frame (the floor) and its remainder
+    /// in `[0, 1)`; a value before the origin has a negative whole frame, so
+    /// `-3428 4/7` is frame `-3429` and remainder `3/7`.
     ///
     /// # Errors
-    /// [`ExactError::Negative`] for a value before the origin.
+    /// [`ExactError::Overflow`] for a remainder that cannot be formed.
     pub fn from_fraction(value: ExactFraction) -> Result<Self, ExactError> {
-        if value.numerator() < 0 {
-            return Err(ExactError::Negative);
-        }
         let remainder = ExactFraction::new(
             value.numerator().rem_euclid(value.denominator()),
             value.denominator(),
@@ -425,8 +425,9 @@ impl FramePosition {
     }
 }
 
-/// A non-negative time in frames held as a whole frame and a remainder in
-/// `[0, 1)`, never as one fraction (contract 0.2, decision D4).
+/// A time in frames held as a whole frame (negative before the origin, from
+/// contract 0.6) and a remainder in `[0, 1)`, never as one fraction (contract
+/// 0.2, decision D4).
 ///
 /// The grid forms every time as one reduced fraction, so a time whose reduced
 /// numerator is beyond `2^127 - 1` is refused even when its whole frame and its
@@ -451,13 +452,13 @@ pub struct SplitTime {
 impl SplitTime {
     /// A time of `whole` frames and `remainder` of a frame. A remainder of 1 or
     /// more is carried into the whole frame, so the stored remainder is always
-    /// in `[0, 1)`.
+    /// in `[0, 1)`. The whole frame may be negative; the remainder never is.
     ///
     /// # Errors
-    /// [`ExactError::Negative`] for a negative whole frame or remainder;
+    /// [`ExactError::Negative`] for a negative remainder;
     /// [`ExactError::Overflow`] when the carried whole frame is beyond the bound.
     pub fn new(whole: i128, remainder: ExactFraction) -> Result<Self, ExactError> {
-        if whole < 0 || remainder.numerator < 0 {
+        if remainder.numerator < 0 {
             return Err(ExactError::Negative);
         }
         let carry = remainder.floor();
@@ -474,12 +475,22 @@ impl SplitTime {
         })
     }
 
-    /// Splits a non-negative exact value into its whole frame and remainder.
+    /// Splits an exact value into its whole frame (the floor, negative before
+    /// the origin) and its remainder in `[0, 1)`.
     ///
     /// # Errors
-    /// [`ExactError::Negative`] for a value before the origin.
+    /// [`ExactError::Overflow`] when the remainder cannot be formed.
     pub fn from_fraction(value: ExactFraction) -> Result<Self, ExactError> {
-        Self::new(0, value)
+        if value.numerator >= 0 {
+            return Self::new(0, value);
+        }
+        Ok(Self {
+            whole: value.floor(),
+            remainder: ExactFraction::new(
+                value.numerator.rem_euclid(value.denominator),
+                value.denominator,
+            )?,
+        })
     }
 
     /// `left x right` for two non-negative values, split into whole frame and
@@ -896,7 +907,6 @@ impl Num {
     /// value as one fraction may not be.
     ///
     /// # Errors
-    /// [`ExactError::Negative`] for a value below zero;
     /// [`ExactError::Overflow`] when the whole frame or the remainder is beyond
     /// the bound.
     pub fn to_split_time(&self) -> Result<SplitTime, ExactError> {
@@ -926,12 +936,36 @@ impl Num {
         }
     }
 
+    /// The whole number of the value as an `i64`, saturating at both ends: a bar
+    /// number is read this way, so one beyond any integer is still beyond every
+    /// limit.
+    #[must_use]
+    pub fn floor_i64(&self) -> i64 {
+        match &self.0 {
+            Repr::Small(value) => i64::try_from(value.floor()).unwrap_or(if value.numerator < 0 {
+                i64::MIN
+            } else {
+                i64::MAX
+            }),
+            Repr::Wide(value) => value.floor_i64(),
+        }
+    }
+
     /// The smallest whole number not below the value.
     ///
     /// # Errors
     /// Only a fault of the arithmetic itself, which no value can cause.
     pub fn ceil(&self) -> Result<Self, ExactError> {
         self.negated()?.floor()?.negated()
+    }
+
+    /// The smallest whole number not below the value as an `i64`, saturating at
+    /// both ends as [`Num::floor_i64`] does.
+    ///
+    /// # Errors
+    /// Only a fault of the arithmetic itself, which no value can cause.
+    pub fn ceil_i64(&self) -> Result<i64, ExactError> {
+        Ok(self.ceil()?.floor_i64())
     }
 
     /// The smallest whole number not below the value as a `u64`, saturating as
@@ -1150,19 +1184,21 @@ pub struct BarLayout {
     spans: Vec<SpanSlot>,
 }
 
-/// Where a time is: a bar counting from 1 (saturating at `u64::MAX`), a span
-/// counting from 0 and the exact fraction of the span.
+/// Where a time is: a bar counting from 1 (saturating at both ends of `i64`; bar
+/// 0 and below lie before bar 1), a span counting from 0 and the exact fraction
+/// of the span.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Location {
-    bar: u64,
+    bar: i64,
     span: usize,
     fraction: Num,
 }
 
 impl Location {
-    /// The bar, counting from 1; `u64::MAX` for a bar beyond any `u64`.
+    /// The bar, counting from 1 (0 and below before bar 1); `i64::MAX` or
+    /// `i64::MIN` for a bar beyond any `i64`.
     #[must_use]
-    pub const fn bar(&self) -> u64 {
+    pub const fn bar(&self) -> i64 {
         self.bar
     }
 
@@ -1242,16 +1278,17 @@ impl BarLayout {
         self.spans.get(index).map(|slot| &slot.length)
     }
 
-    /// The time, in frames, of a bar (from 1), a span (from 0) and a fraction of
-    /// it: `(bar - 1) x barLength + spanStart + fraction x spanLength`.
+    /// The time, in frames, of a bar (bar 1 is the first; bar 0 and below come
+    /// before it, from contract 0.6), a span (from 0) and a fraction of it:
+    /// `(bar - 1) x barLength + spanStart + fraction x spanLength`.
     ///
     /// # Errors
-    /// [`ExactError::DivisionByZero`] for a bar below 1 or a span the bar does
-    /// not have (a coordinate that names nothing).
-    pub fn time_of(&self, bar: u64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
+    /// [`ExactError::DivisionByZero`] for a span the bar does not have (a
+    /// coordinate that names nothing).
+    pub fn time_of(&self, bar: i64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
         let slot = self.spans.get(span).ok_or(ExactError::DivisionByZero)?;
-        let bars_before = bar.checked_sub(1).ok_or(ExactError::DivisionByZero)?;
-        let bar_start = Num::from_integer(i128::from(bars_before)).times(&self.bar_length)?;
+        let bars_before = i128::from(bar).saturating_sub(1);
+        let bar_start = Num::from_integer(bars_before).times(&self.bar_length)?;
         bar_start
             .plus(&slot.start)?
             .plus(&fraction.times(&slot.length)?)
@@ -1260,20 +1297,17 @@ impl BarLayout {
     /// The coordinate of a time: bar = floor(time / barLength) + 1, the span
     /// whose half-open interval holds the rest, and the fraction of it. A time
     /// on a span boundary belongs to the later span, one on a bar line to the
-    /// later bar.
+    /// later bar. A time before the origin is in bar 0 or below.
     ///
     /// # Errors
-    /// [`ExactError::Negative`] for a time before the origin.
+    /// Only a fault of the arithmetic itself, which no time can cause.
     pub fn locate(&self, time: &Num) -> Result<Location, ExactError> {
-        if time.is_negative() {
-            return Err(ExactError::Negative);
-        }
         let bars = time.times(&self.bar_reciprocal)?.floor()?;
         let offset = time.minus(&bars.times(&self.bar_length)?)?;
         for (index, slot) in self.spans.iter().enumerate() {
             if offset.compare(&slot.end) == Ordering::Less {
                 return Ok(Location {
-                    bar: bars.floor_u64().saturating_add(1),
+                    bar: bars.floor_i64().saturating_add(1),
                     span: index,
                     fraction: offset.minus(&slot.start)?.times(&slot.length_reciprocal)?,
                 });
@@ -1285,19 +1319,19 @@ impl BarLayout {
     }
 
     /// The span count of a coordinate: `(bar - 1) x spans + span + fraction`,
-    /// counting every span as one whatever its length.
+    /// counting every span as one whatever its length. It is negative before
+    /// the origin (bar 0 and below, contract 0.6).
     ///
     /// # Errors
-    /// [`ExactError::DivisionByZero`] for a bar below 1 or a span the bar does
-    /// not have.
-    pub fn span_count_of(&self, bar: u64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
+    /// [`ExactError::DivisionByZero`] for a span the bar does not have.
+    pub fn span_count_of(&self, bar: i64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
         if span >= self.spans.len() {
             return Err(ExactError::DivisionByZero);
         }
-        let bars_before = bar.checked_sub(1).ok_or(ExactError::DivisionByZero)?;
+        let bars_before = i128::from(bar).saturating_sub(1);
         let per_bar =
             Num::from_integer(i128::try_from(self.spans.len()).map_err(|_| ExactError::Overflow)?);
-        Num::from_integer(i128::from(bars_before))
+        Num::from_integer(bars_before)
             .times(&per_bar)?
             .plus(&Num::from_integer(
                 i128::try_from(span).map_err(|_| ExactError::Overflow)?,
@@ -1306,13 +1340,11 @@ impl BarLayout {
     }
 
     /// The coordinate of a span count: the inverse of [`BarLayout::span_count_of`].
+    /// A count below zero is in bar 0 or below.
     ///
     /// # Errors
-    /// [`ExactError::Negative`] for a count below zero.
+    /// Only a fault of the arithmetic itself, which no count can cause.
     pub fn locate_span_count(&self, count: &Num) -> Result<Location, ExactError> {
-        if count.is_negative() {
-            return Err(ExactError::Negative);
-        }
         let per_bar =
             Num::from_integer(i128::try_from(self.spans.len()).map_err(|_| ExactError::Overflow)?);
         let bars = count.divided_by(&per_bar)?.floor()?;
@@ -1320,7 +1352,7 @@ impl BarLayout {
         let whole = within.floor()?;
         let span = usize::try_from(whole.floor_u64()).map_err(|_| ExactError::Overflow)?;
         Ok(Location {
-            bar: bars.floor_u64().saturating_add(1),
+            bar: bars.floor_i64().saturating_add(1),
             span,
             fraction: within.minus(&whole)?,
         })

@@ -334,7 +334,7 @@ pub fn same_tick(tl: &Tl, position: &Position, tick: &Tick) -> bool {
     let time = tl.time(tick.bar, tick.span, &tick.fraction);
     let frame = floor_of(&time);
     let remainder = time - int(frame);
-    position.coordinate.bar == u64::try_from(tick.bar).expect("a bar")
+    position.coordinate.bar == i64::try_from(tick.bar).expect("a bar")
         && position.coordinate.span == u64::try_from(tick.span).expect("a span")
         && position.coordinate.fraction.numerator == numer_text(&tick.fraction)
         && position.coordinate.fraction.denominator == denom_text(&tick.fraction)
@@ -468,7 +468,7 @@ pub fn frac(numerator: i128, denominator: i128) -> String {
 }
 
 /// An instant that is a coordinate.
-pub fn coordinate_instant(bar: u64, span: u64, numerator: i128, denominator: i128) -> String {
+pub fn coordinate_instant(bar: i64, span: u64, numerator: i128, denominator: i128) -> String {
     format!(
         r#"{{"coordinate":{{"bar":{bar},"span":{span},"fraction":{}}}}}"#,
         frac(numerator, denominator)
@@ -568,7 +568,7 @@ pub fn coincidence_request(
 /// amount in a unit.
 pub fn offset_request(
     tl: &Tl,
-    from: (u64, u64, i128, i128),
+    from: (i64, u64, i128, i128),
     amount: (i128, i128),
     unit: &str,
 ) -> String {

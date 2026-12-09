@@ -159,9 +159,14 @@ fn range_uneven_groupings_place_spans_exactly() {
 }
 
 #[test]
-fn range_refuses_a_zero_bar_number_or_count_and_reports_overflow() {
+fn range_refuses_a_zero_bar_count_accepts_bar_0_and_reports_overflow() {
     let timeline = reference_timeline();
-    assert_eq!(resolve(&timeline, 0, 1).err(), Some(RangeError::ZeroBar));
+    // Bar 0 is the bar before bar 1 (contract 0.6; the contract's own checks refuse it
+    // before 0.6), so a range may start there: it ends where bar 1 starts.
+    let before = resolve(&timeline, 0, 1).expect("a range at bar 0");
+    assert_eq!(before.start_bar(), 0);
+    assert_eq!(before.end_frame_exclusive(), 0);
+    assert_eq!(before.first_frame(), -before.frame_count());
     assert_eq!(resolve(&timeline, 1, 0).err(), Some(RangeError::ZeroBar));
 
     // A timeline so long that bar numbers near u64::MAX pass the 127-bit bound.
@@ -176,7 +181,7 @@ fn range_refuses_a_zero_bar_number_or_count_and_reports_overflow() {
     )
     .unwrap();
     assert!(matches!(
-        resolve(&enormous, u64::MAX, 1),
+        resolve(&enormous, i64::MAX, 1),
         Err(RangeError::Exact(_))
     ));
 }
@@ -230,12 +235,17 @@ fn range_property_adjacent_ranges_leave_no_gap_and_no_overlap() {
     let mut rng = Xorshift(0xD1B5_4A32_D192_ED03);
     for _ in 0..400 {
         let timeline = random_timeline(&mut rng);
-        let start = 1 + rng.below(40);
+        let start = i64::try_from(1 + rng.below(40)).unwrap();
         let first_count = 1 + rng.below(6);
         let second_count = 1 + rng.below(6);
 
         let first = resolve(&timeline, start, first_count).unwrap();
-        let second = resolve(&timeline, start + first_count, second_count).unwrap();
+        let second = resolve(
+            &timeline,
+            start + i64::try_from(first_count).unwrap(),
+            second_count,
+        )
+        .unwrap();
         let combined = resolve(&timeline, start, first_count + second_count).unwrap();
 
         // No gap and no overlap: one range ends exactly where the next begins.
@@ -332,7 +342,7 @@ fn range_s1_bars_5_to_8_hold_frames_384000_to_767999_and_four_ruler_bars() {
     assert_eq!(range.first_frame(), 384_000);
     assert_eq!(range.end_frame_exclusive() - 1, 767_999, "the last frame");
     assert_eq!(range.end_frame_exclusive(), 768_000);
-    let numbers: Vec<u64> = range.bars().iter().map(|bar| bar.bar()).collect();
+    let numbers: Vec<i64> = range.bars().iter().map(|bar| bar.bar()).collect();
     assert_eq!(numbers, vec![5, 6, 7, 8]);
 }
 
@@ -394,20 +404,23 @@ fn range_half_open_rule_matches_an_independent_ceiling_for_any_start_and_count()
     let mut rng = Xorshift(0x1234_5678_9ABC_DEF1);
     let mut cases = vec![(1, 1), (2, 1), (1, 2), (1_000_000, 10_000), (999_999, 2)];
     for _ in 0..300 {
-        cases.push((1 + rng.below(1_000_000), 1 + rng.below(200)));
+        cases.push((
+            i64::try_from(1 + rng.below(1_000_000)).unwrap(),
+            1 + rng.below(200),
+        ));
     }
     for (start_bar, bar_count) in cases {
         let range = resolve(&timeline, start_bar, bar_count).unwrap();
         // ceil(n x 165,375 / 2) = (n x 165,375 + 1) / 2 for a whole number n.
-        let ceil_half = |bars: u64| (i128::from(bars) * 165_375 + 1) / 2;
+        let ceil_half = |bars: i128| (bars * 165_375 + 1) / 2;
         assert_eq!(
             range.first_frame(),
-            ceil_half(start_bar - 1),
+            ceil_half(i128::from(start_bar) - 1),
             "{start_bar}+{bar_count}"
         );
         assert_eq!(
             range.end_frame_exclusive(),
-            ceil_half(start_bar - 1 + bar_count),
+            ceil_half(i128::from(start_bar) - 1 + i128::from(bar_count)),
             "{start_bar}+{bar_count}"
         );
         assert_eq!(
@@ -483,10 +496,10 @@ fn range_every_requested_range_is_the_same_whether_asked_alone_or_in_pieces() {
     let timeline = bpm_128_at_44_1_khz();
     let mut rng = Xorshift(0xFEED_FACE_CAFE_BEEF);
     for _ in 0..200 {
-        let start = 1 + rng.below(1_000_000);
+        let start = i64::try_from(1 + rng.below(1_000_000)).unwrap();
         let (first, second) = (1 + rng.below(50), 1 + rng.below(50));
         let a = resolve(&timeline, start, first).unwrap();
-        let b = resolve(&timeline, start + first, second).unwrap();
+        let b = resolve(&timeline, start + i64::try_from(first).unwrap(), second).unwrap();
         let whole = resolve(&timeline, start, first + second).unwrap();
         assert_eq!(a.end_frame_exclusive(), b.first_frame());
         assert_eq!(a.first_frame(), whole.first_frame());

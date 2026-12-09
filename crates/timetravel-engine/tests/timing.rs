@@ -78,7 +78,7 @@ fn seconds(numerator: &str, denominator: &str) -> String {
 }
 
 /// An offset item: from (bar, span, fraction) by `amount` of `unit`.
-fn item(from: (u64, u64, &str, &str), amount: (&str, &str), unit: &str) -> String {
+fn item(from: (i64, u64, &str, &str), amount: (&str, &str), unit: &str) -> String {
     format!(
         r#"{{"from":{{"bar":{},"span":{},"fraction":{{"numerator":"{}","denominator":"{}"}}}},"by":{{"amount":{{"numerator":"{}","denominator":"{}"}},"unit":"{unit}"}}}}"#,
         from.0, from.1, from.2, from.3, amount.0, amount.1
@@ -115,7 +115,7 @@ fn v(text: &str) -> ContractVersion {
 }
 
 /// `(bar, span, "numerator/denominator")` of a position's coordinate.
-fn coordinate(position: &Position) -> (u64, u64, String) {
+fn coordinate(position: &Position) -> (i64, u64, String) {
     (
         position.coordinate.bar,
         position.coordinate.span,
@@ -126,7 +126,7 @@ fn coordinate(position: &Position) -> (u64, u64, String) {
     )
 }
 
-fn coord(bar: u64, span: u64, fraction: &str) -> (u64, u64, String) {
+fn coord(bar: i64, span: u64, fraction: &str) -> (i64, u64, String) {
     (bar, span, fraction.to_owned())
 }
 
@@ -846,7 +846,7 @@ fn timing_quantize_equals_a_brute_force_scan_of_the_nearby_ticks() {
                         assert_eq!(
                             coordinate(tick),
                             (
-                                u64::try_from(bar).expect("a bar"),
+                                i64::try_from(bar).expect("a bar"),
                                 u64::try_from(index + 1).expect("a span"),
                                 fraction.text()
                             ),
@@ -1597,12 +1597,12 @@ fn timing_an_error_carries_the_identified_version_and_one_found_before_it_carrie
         "not json".to_owned(),
         r#"{"operation":"locate"}"#.to_owned(),
         r#"{"version":"3","operation":"locate"}"#.to_owned(),
-        r#"{"version":"0.6","operation":"locate"}"#.to_owned(),
+        r#"{"version":"0.7","operation":"locate"}"#.to_owned(),
         r#"{"version":"99.0","operation":"offset"}"#.to_owned(),
     ] {
         assert_eq!(refused(&doc).version, "0.1", "{doc}");
     }
-    let error = refused(r#"{"version":"0.6","operation":"locate"}"#);
+    let error = refused(r#"{"version":"0.7","operation":"locate"}"#);
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
     assert_eq!(
         error.supported_versions.as_deref(),
@@ -1612,7 +1612,8 @@ fn timing_an_error_carries_the_identified_version_and_one_found_before_it_carrie
                 "0.2".to_owned(),
                 "0.3".to_owned(),
                 "0.4".to_owned(),
-                "0.5".to_owned()
+                "0.5".to_owned(),
+                "0.6".to_owned()
             ][..]
         )
     );
@@ -1835,7 +1836,8 @@ fn timing_no_panic_seeded_requests_and_extreme_values_give_exactly_one_outcome()
                     let unit = *rng.pick(&units);
                     item(
                         (
-                            rng.next() % 1_010_001 + u64::from(rng.below(2) == 0),
+                            i64::try_from(rng.next() % 1_010_001 + u64::from(rng.below(2) == 0))
+                                .expect("a bar"),
                             span,
                             &fraction_numerator,
                             &fraction_denominator,

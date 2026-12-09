@@ -32,7 +32,7 @@ use crate::exact::{ExactError, ExactFraction, Num, SplitTime};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::{Coordinate, ResolvedPoint};
 use crate::timeline::Timeline;
-use crate::timing::{Context, ItemFault, OffsetUnit};
+use crate::timing::{BarBounds, Context, ItemFault, OffsetUnit};
 
 /// An instant of a request, in the form it was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,7 +78,7 @@ pub enum CycleError {
 #[derive(Debug, Clone)]
 pub(crate) struct Placed {
     pub(crate) time: Num,
-    pub(crate) bar: u64,
+    pub(crate) bar: i64,
     pub(crate) span: usize,
     pub(crate) fraction: Num,
 }
@@ -115,8 +115,11 @@ pub(crate) fn place(context: &Context<'_>, instant: &Instant) -> Result<Placed, 
             Num::from_fraction(*seconds).times(&context.sample_rate)?,
         )?,
     };
-    if placed.bar > context.max_bar {
+    if placed.bar > context.bars.max {
         return Err(ItemFault::LocatedBar);
+    }
+    if placed.bar < context.bars.min {
+        return Err(context.bars.below_fault());
     }
     Ok(placed)
 }
@@ -151,9 +154,9 @@ impl Anchor {
     }
 
     /// The position the anchor plus `moved` lies at: `moved` is a number of
-    /// frames, or of beat spans when `spans`. A position before the origin is
-    /// [`ItemFault::BeforeOrigin`], never clamped; one in a bar above the limit is
-    /// [`ItemFault::OffsetBar`].
+    /// frames, or of beat spans when `spans`. A position in a bar below the range is
+    /// [`ItemFault::BeforeOrigin`] (before 0.6) or [`ItemFault::PreRoll`] (from 0.6),
+    /// never clamped; one in a bar above the limit is [`ItemFault::OffsetBar`].
     pub(crate) fn move_by(
         &self,
         context: &Context<'_>,
@@ -162,12 +165,12 @@ impl Anchor {
     ) -> Result<ResolvedPoint, ItemFault> {
         if spans {
             let count = self.span_count.plus(moved)?;
-            if count.is_negative() {
-                return Err(ItemFault::BeforeOrigin);
-            }
             let location = context.layout.locate_span_count(&count)?;
-            if location.bar() > context.max_bar {
+            if location.bar() > context.bars.max {
                 return Err(ItemFault::OffsetBar);
+            }
+            if location.bar() < context.bars.min {
+                return Err(context.bars.below_fault());
             }
             let time =
                 context
@@ -176,12 +179,12 @@ impl Anchor {
             Ok(context.position(location.bar(), location.span(), location.fraction(), &time)?)
         } else {
             let time = self.time.plus(moved)?;
-            if time.is_negative() {
-                return Err(ItemFault::BeforeOrigin);
-            }
             let location = context.layout.locate(&time)?;
-            if location.bar() > context.max_bar {
+            if location.bar() > context.bars.max {
                 return Err(ItemFault::OffsetBar);
+            }
+            if location.bar() < context.bars.min {
+                return Err(context.bars.below_fault());
             }
             Ok(context.position(location.bar(), location.span(), location.fraction(), &time)?)
         }
@@ -336,13 +339,13 @@ fn phase_item(
 ///
 /// Points are answered in order and the first failure ends the request. The
 /// anchor is placed first, then the cycle summary (the supported cases), then each
-/// point. `max_bar` is the highest bar an instant may lie in (1,010,000 on the
+/// point. `bars` is the range of bars an instant may lie in (1 to 1,010,000 on the
 /// wire).
 ///
 /// # Errors
-/// [`CycleError::Anchor`] for an anchor in a bar above `max_bar`;
+/// [`CycleError::Anchor`] for an anchor in a bar outside `bars`;
 /// [`CycleError::Summary`] for a cycle length in frames beyond `2^127 - 1`;
-/// [`CycleError::Item`] for the first point in a bar above `max_bar` or with a
+/// [`CycleError::Item`] for the first point in a bar outside `bars` or with a
 /// required output beyond `2^127 - 1`; [`CycleError::Timeline`] when the layout
 /// cannot be worked out.
 pub fn phase_points(
@@ -350,10 +353,10 @@ pub fn phase_points(
     cycle: CycleLength,
     anchor: &Instant,
     points: &[Instant],
-    max_bar: u64,
+    bars: BarBounds,
 ) -> Result<Phased, CycleError> {
     let (context, _) =
-        Context::new(timeline, &[], FrameRounding::Off, max_bar).map_err(CycleError::Timeline)?;
+        Context::new(timeline, &[], FrameRounding::Off, bars).map_err(CycleError::Timeline)?;
     let anchor = Anchor::new(&context, anchor).map_err(CycleError::Anchor)?;
     let summary = cycle_frames(&context, cycle).map_err(CycleError::Summary)?;
     let divisor = length_in_units(&context, cycle).map_err(CycleError::Timeline)?;
@@ -421,20 +424,20 @@ impl Unphased {
 /// add no points.
 ///
 /// # Errors
-/// As [`phase_points`]; an item whose position is before the origin is
-/// [`ItemFault::BeforeOrigin`] and one in a bar above `max_bar`
-/// [`ItemFault::OffsetBar`].
+/// As [`phase_points`]; an item whose position is in a bar below the range is
+/// [`ItemFault::BeforeOrigin`] (before 0.6) or [`ItemFault::PreRoll`] (from 0.6) and
+/// one in a bar above it [`ItemFault::OffsetBar`].
 pub fn unphase_items(
     timeline: &Timeline,
     cycle: CycleLength,
     anchor: &Instant,
     items: &[UnphaseInput],
     choices: (&[Division], FrameRounding),
-    max_bar: u64,
+    bars: BarBounds,
 ) -> Result<Unphased, CycleError> {
     let (divisions, rounding) = choices;
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, max_bar).map_err(CycleError::Timeline)?;
+        Context::new(timeline, divisions, rounding, bars).map_err(CycleError::Timeline)?;
     let anchor = Anchor::new(&context, anchor).map_err(CycleError::Anchor)?;
     let summary = cycle_frames(&context, cycle).map_err(CycleError::Summary)?;
     let divisor = length_in_units(&context, cycle).map_err(CycleError::Timeline)?;

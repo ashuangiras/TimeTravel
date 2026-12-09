@@ -91,6 +91,53 @@ the whole text. The digests of the 0.4 pair are pinned in `crates/timetravel-eng
 `replay_0_5.rs` replays the record naming 0.5. Six lines whose answer lists the supported versions are
 compared with their expected updated text and not rewritten.
 
+### The frozen 0.5 baseline (for contract 0.6)
+
+`outcomes-0-5.tsv` (339 cases) with `generated-0-5.jsonl` (246 requests) record what the **unchanged 0.5 build**
+(source commit `a040fae`) answered, captured once by `crates/timetravel-engine/tests/compat_0_6.rs` before any
+0.6 source edit. The capture refuses to run unless the four `src` folders (contract, engine, CLI, bridge) are
+exactly the trees recorded in the test and in the file's header, and refuses to overwrite a file; the SHA-256
+of both files is pinned in the test. The file has the same columns as `outcomes-0-4.tsv` (label, result kind,
+byte length and SHA-256 of the answer, and for an error the whole text) with one more, the SHA-256 of the
+request's bytes for a fixture of contract 0.5 (`-` for the others). It holds:
+
+* **93 fixtures of contract 0.5** (13 grid, 41 operation examples, 39 raw cases), labelled `c05/…`. The request
+  digest detects a later change of a live fixture file; the one fixture that was changed, E2 below, is replayed
+  from its original bytes instead.
+* **200 seeded ratio-tempo requests**, 20 for each of the ten operations (SplitMix64, seed `0x6202612080001`;
+  their texts are the first 200 lines of `generated-0-5.jsonl`).
+* **46 probes that name 0.5**: a zero or negative `bar` or `startBar`, a signed `frame`, `seconds` or window
+  bound, and nonnegative inputs whose derived target lies before bar 1 (an `offset` or `unphase`). They are the
+  refusals the 0.6 gate must keep giving to a request that names 0.5 (the last 46 lines of the jsonl).
+
+### The replays of contract 0.6, and their three exception classes
+
+`crates/timetravel-engine/tests/replay_0_6.rs` sends every request of the 0.4 record and of the 0.5 baseline again
+naming `"0.6"` and requires the recorded answer with only the version changed (an error by exact text, a result
+by byte length and SHA-256). Every line is replayed except the ones in these classes, which are kept apart and
+each compared exactly, never skipped:
+
+* **E1, supported-version list changes.** The six recorded unsupported-version answers (`outcomes-0-1` line 855,
+  `outcomes-0-2` line 43, three lines of `outcomes-0-3` and one of `outcomes-0-4`) gain `0.6` in the list and the
+  message sentence. Each is compared with the recorded text with two substrings replaced, each once. The 0.5
+  baseline holds no such line apart from E2.
+* **E2, a probe that named 0.6 and is now valid.** `c05/raw/tempo-ratio-at-0-6` named 0.6 and the 0.5 build
+  refused it as an unsupported version. The live fixture `fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json` now
+  names 0.7 (its request differs only in that string) and expects the six-version unsupported-version error. The
+  record holds the SHA-256 of the original request, the test carries the original request as a literal, and it
+  asserts separately that the 0.6 build answers those exact bytes with
+  `fixtures/contract-0.6/grid/tempo-ratio-original-probe-at-0-6.json`, a result derived by the independent model.
+  It is a result change, never mixed with E1.
+* **E3, refusals of the position domain.** A recorded refusal that depended on the position domain has another
+  answer at 0.6: a bar or `startBar` below 1 (`positive-whole-number`), a signed frame or seconds (`decimal-text`),
+  or a target before bar 1 reached from nonnegative inputs (`before-origin`, such as `raw/offset-before-origin` and
+  `raw/unphase-before-origin`). The set is found by scanning every recorded answer of the five records; today it
+  is 54 lines (1 of the 0.1 record, 1 of 0.2, 4 of 0.3, 3 of 0.4 and 45 of the 0.5 baseline). Each is still
+  replayed as written at its own version (the same refusal), is left out of the version rewrite, and has an
+  explicit expected 0.6 answer in `fixtures/contract-0.6/e3-expected.tsv` (`record:label`, kind, byte length,
+  SHA-256 and, for an error, the text), derived by the model. The replay asserts that the set it finds equals that
+  file's keys.
+
 ## Later use
 
 U2's compatibility test regenerates the variants and compares U2's answer for

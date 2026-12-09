@@ -1,0 +1,12 @@
+{
+  "name": "window-tie-time-minus-1-0",
+  "description": "40 BPM, 1 Hz, division 1, by exact time: the window [-1, 0) holds no tick (the tick at -1.5 is in [-2, -1)).",
+  "request": {"version":"0.6","operation":"window","tempo":{"value":"40","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1,"window":{"firstFrame":"-1","endFrameExclusive":"0"},"divisions":[1],"assign":"time"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-1","endFrameExclusive":"0","frameCount":"1"},
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

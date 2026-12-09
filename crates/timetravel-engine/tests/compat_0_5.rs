@@ -845,11 +845,11 @@ const VERSION_99_0_LABEL: &str = "raw/version-99-0";
 
 /// What the 0.5 build answers for that request, written out in full: the 0.1
 /// envelope (the version is unsupported, so no version is identified), `99.0`
-/// as named, and the five supported versions.
+/// as named, and the six supported versions.
 const VERSION_99_0_IN_0_5: &str = concat!(
     r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","#,
     r#""code":"unsupported-version","message":"Contract version 99.0 is not supported. "#,
-    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
 );
 
 #[test]
@@ -874,10 +874,13 @@ fn the_unchanged_0_4_build_answers_every_case_as_the_record_does() {
             assert_eq!(old.matches(message_old).count(), 1);
             assert_eq!(old.matches(list_old).count(), 1);
             let edited = old
-                .replace(message_old, "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.")
+                .replace(
+                    message_old,
+                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
+                )
                 .replace(
                     list_old,
-                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
                 );
             assert_ne!(edited, old);
             assert_eq!(

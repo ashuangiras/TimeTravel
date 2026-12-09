@@ -17,8 +17,9 @@ use timetravel_contract::{
     Answer, AnswerOutcome, AnyRequest, ContractError, ContractVersion, CoordinateInput, ErrorCode,
     ExactText, Fraction, FractionInput, FramePosition, LATEST_VERSION, Operation, Position,
     RateEntry, ReexpressPoint, ReexpressResult, ReexpressedPoint, ResolveResult,
-    SUPPORTED_VERSIONS, UnavailableSpan, WholeNumber, decode_answer, decode_any_request,
-    decode_request, encode_answer, encode_answer_outcome, encode_error, encode_result, limits,
+    SUPPORTED_VERSIONS, SignedExactText, UnavailableSpan, WholeNumber, decode_answer,
+    decode_any_request, decode_request, encode_answer, encode_answer_outcome, encode_error,
+    encode_result, limits,
 };
 
 const TIMELINE: &str = r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#;
@@ -85,6 +86,10 @@ fn exact(text: &str) -> ExactText {
     ExactText::parse(text).expect("canonical decimal text")
 }
 
+fn signed_exact(text: &str) -> SignedExactText {
+    SignedExactText::parse(text).expect("canonical signed decimal text")
+}
+
 fn fraction_input(numerator: &str, denominator: &str) -> FractionInput {
     FractionInput {
         numerator: exact(numerator),
@@ -97,12 +102,12 @@ fn fraction_input(numerator: &str, denominator: &str) -> FractionInput {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn versions_the_supported_set_is_0_1_to_0_5_and_0_1_stays_the_error_version() {
+fn versions_the_supported_set_is_0_1_to_0_6_and_0_1_stays_the_error_version() {
     assert_eq!(
         SUPPORTED_VERSIONS.as_slice(),
-        ["0.1", "0.2", "0.3", "0.4", "0.5"]
+        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
     );
-    assert_eq!(LATEST_VERSION, "0.5");
+    assert_eq!(LATEST_VERSION, "0.6");
     assert_eq!(timetravel_contract::CURRENT_VERSION, "0.1");
     let zero_one = ContractVersion::parse("0.1").expect("0.1");
     let zero_two = ContractVersion::parse("0.2").expect("0.2");
@@ -312,11 +317,11 @@ fn reexpress_decodes_both_point_forms_and_the_rates() {
                 fraction: fraction_input("1", "7"),
             }),
             ReexpressPoint::Frame {
-                frame: exact("1"),
+                frame: signed_exact("1"),
                 remainder: None,
             },
             ReexpressPoint::Frame {
-                frame: exact("82687"),
+                frame: signed_exact("82687"),
                 remainder: Some(fraction_input("2", "4")),
             },
         ]
@@ -901,8 +906,8 @@ fn an_error_found_before_the_version_is_identified_carries_0_1() {
             br#"{"version":"99.0","operation":"resolve"}"#.to_vec(),
         ),
         (
-            "unsupported, 0.6",
-            br#"{"version":"0.6","operation":"resolve"}"#.to_vec(),
+            "unsupported, 0.7",
+            br#"{"version":"0.7","operation":"resolve"}"#.to_vec(),
         ),
     ];
     for (name, input) in before {
@@ -913,11 +918,11 @@ fn an_error_found_before_the_version_is_identified_carries_0_1() {
     assert_eq!(ContractError::engine_failure().version, "0.1");
     assert_eq!(ContractError::unexpected_argument().version, "0.1");
     assert_eq!(ContractError::wasm_start_failure().version, "0.1");
-    // The error lists all five supported versions, comma and space joined.
+    // The error lists all six supported versions, comma and space joined.
     let error = decode_any_request(br#"{"version":"99.0"}"#).unwrap_err();
     assert_eq!(
         encode_error(&error),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
     );
 }
 
@@ -1200,7 +1205,7 @@ fn every_operation_example_round_trips_through_the_answer_encoder_and_decoder() 
     }
 }
 
-fn position(bar: u64, frame: &str, divisions: Vec<u64>) -> Position {
+fn position(bar: i64, frame: &str, divisions: Vec<u64>) -> Position {
     let zero = Fraction {
         numerator: "0".to_owned(),
         denominator: "1".to_owned(),

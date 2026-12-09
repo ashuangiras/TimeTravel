@@ -139,7 +139,9 @@ fn inverse_a_coordinate_the_grid_reaches_gives_the_grids_own_position() {
             // The grid reaches a coordinate with the division that is its
             // denominator, when the bar can be a start bar and the division is
             // small enough to keep the grid small.
-            if coordinate.bar > limits::START_BAR || denominator > 100 {
+            if coordinate.bar > i64::try_from(limits::START_BAR).expect("a bar")
+                || denominator > 100
+            {
                 continue;
             }
             let dotted = if timeline.tempo.dotted {
@@ -246,7 +248,10 @@ fn inverse_the_last_pair_is_bar_1010000_and_it_locates_without_error() {
         .expect("the third file");
     let last = case.pairs.len() - 1;
     let pair = &case.pairs[last];
-    assert_eq!(pair.coordinate.bar, limits::BAR_NUMBER);
+    assert_eq!(
+        pair.coordinate.bar,
+        i64::try_from(limits::BAR_NUMBER).expect("a bar")
+    );
     assert_eq!(pair.time.frame, "73075005773");
     assert_eq!(pair.time.remainder.numerator, "7");
     assert_eq!(pair.time.remainder.denominator, "16");

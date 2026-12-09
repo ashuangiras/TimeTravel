@@ -136,17 +136,23 @@ pub(super) fn mul(left: ExactFraction, right: ExactFraction) -> Result<ExactFrac
     reduce(numerator, denominator)
 }
 
-/// Splits `numerator / denominator` into its whole part and its remainder, a
-/// non-negative value with a positive denominator. The remainder is reduced and
-/// both parts are judged against the bound; the quotient itself is never
-/// narrowed to 128 bits before it is split.
+/// Splits `numerator / denominator` into its whole part (the floor, negative for a
+/// value below zero) and its remainder in `[0, 1)`, for a positive denominator.
+/// The remainder is reduced and both parts are judged against the bound; the
+/// quotient itself is never narrowed to 128 bits before it is split.
 fn split_ratio(
     numerator: BigInt,
     denominator: BigInt,
 ) -> Result<(i128, ExactFraction), ExactError> {
-    let whole = present(numerator.checked_div(&denominator))?;
+    let mut whole = present(numerator.checked_div(&denominator))?;
     let product = present(whole.checked_mul(&denominator))?;
-    let rest = present(numerator.checked_sub(&product))?;
+    let mut rest = present(numerator.checked_sub(&product))?;
+    // Division truncates toward zero: a negative value with a remainder needs
+    // one more below, so the remainder stays in `[0, 1)`.
+    if rest < big(0) {
+        whole = present(whole.checked_sub(&big(1)))?;
+        rest = present(rest.checked_add(&denominator))?;
+    }
     Ok((
         i128::try_from(&whole).map_err(|_| ExactError::Overflow)?,
         reduce(rest, denominator)?,
@@ -349,6 +355,18 @@ impl Big {
         ExactFraction::from_reduced(numerator, denominator).ok()
     }
 
+    /// The whole number of the value, as an `i64`, saturating at both ends.
+    pub(super) fn floor_i64(&self) -> i64 {
+        self.floor()
+            .ok()
+            .and_then(|whole| i64::try_from(&whole.numerator).ok())
+            .unwrap_or(if self.is_negative() {
+                i64::MIN
+            } else {
+                i64::MAX
+            })
+    }
+
     /// The whole number of the value, as a `u64`: 0 for a value below 0 and
     /// `u64::MAX` for one above it.
     pub(super) fn floor_u64(&self) -> u64 {
@@ -361,12 +379,10 @@ impl Big {
             .unwrap_or(u64::MAX)
     }
 
-    /// The value of a non-negative time as a whole frame and a remainder, each
-    /// judged against the bound; the quotient is never narrowed first.
+    /// The value of a time as a whole frame (negative before the origin) and a
+    /// remainder in `[0, 1)`, each judged against the bound; the quotient is
+    /// never narrowed first.
     pub(super) fn split_time(&self) -> Result<(i128, ExactFraction), ExactError> {
-        if self.is_negative() {
-            return Err(ExactError::Negative);
-        }
         split_ratio(self.numerator.clone(), self.denominator.clone())
     }
 }

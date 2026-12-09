@@ -571,9 +571,11 @@ fn inverse_pair(wire: PairWire, index: usize) -> Result<InversePair, FixtureErro
         return Err(fail(format!("{label}: a bar and a span count from 1")));
     }
     exact_value(&wire.time.frame, &format!("{label} time frame"))?;
+    let bar = i64::try_from(wire.coordinate.bar)
+        .map_err(|_| fail(format!("{label}: the bar is too large")))?;
     Ok(InversePair {
         coordinate: MusicalCoordinate {
-            bar: wire.coordinate.bar,
+            bar,
             span: wire.coordinate.span,
             fraction: exact_fraction(
                 wire.coordinate.fraction,

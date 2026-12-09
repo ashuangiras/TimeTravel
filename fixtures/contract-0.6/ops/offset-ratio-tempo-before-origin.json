@@ -1,0 +1,14 @@
+{
+  "name": "offset-ratio-tempo-before-origin",
+  "description": "At the ratio tempo 400/3 an offset before bar 1 is answered too.",
+  "request": {"version":"0.6","operation":"offset","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-1","denominator":"1"},"unit":"spans"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-1","denominator":"3"},"unit":"bars"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-21600","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-9","denominator":"20"},"frames":["-21600"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"2","denominator":"3"}},"time":{"frame":"-28800","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-3","denominator":"5"},"frames":["-28800"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

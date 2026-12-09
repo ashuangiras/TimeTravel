@@ -1,0 +1,12 @@
+{
+  "name": "count-tiling-left-block",
+  "description": "The window [-96,000, 0) (bar 0) with divisions 5 and 6: with the next block it tiles the two bars.",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"-96000","endFrameExclusive":"0"},"divisions":[5,6]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-96000","endFrameExclusive":"0","frameCount":"96000"},
+    "count": "40",
+    "unavailableSpans": []
+  }
+}

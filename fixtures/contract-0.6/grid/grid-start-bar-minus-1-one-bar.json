@@ -1,0 +1,15 @@
+{
+  "name": "grid-start-bar-minus-1-one-bar",
+  "description": "Bar -1 alone, no divisions: the bar starts at frame -192,000 and ends at -96,000, the start of bar 0.",
+  "request": {"version":"0.6","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":-1,"barCount":1,"divisions":[]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.6",
+    "range": {"startBar":-1,"barCount":1,"firstFrame":"-192000","endFrameExclusive":"-96000","frameCount":"96000"},
+    "bars": [
+      {"bar":-1,"start":{"frame":"-192000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"-96000","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"-192000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"-168000","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"-168000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"-144000","remainder":{"numerator":"0","denominator":"1"}}},{"span":3,"start":{"frame":"-144000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"-120000","remainder":{"numerator":"0","denominator":"1"}}},{"span":4,"start":{"frame":"-120000","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"-96000","remainder":{"numerator":"0","denominator":"1"}}}]}
+    ],
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

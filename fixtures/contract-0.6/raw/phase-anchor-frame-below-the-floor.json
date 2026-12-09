@@ -1,0 +1,8 @@
+{
+  "name": "phase-anchor-frame-below-the-floor",
+  "description": "A phase anchor given as frame -96,000,001.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"anchor\":{\"frame\":\"-96000001\"},\"points\":[{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "anchor",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Anchor is more than 1000 bars before bar 1." }
+}

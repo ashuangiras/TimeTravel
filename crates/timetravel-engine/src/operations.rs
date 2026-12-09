@@ -23,12 +23,13 @@ use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 use crate::generator::{Division, FrameRounding, UnavailableSpan, split_by_availability};
 use crate::timeline::Timeline;
 
-/// A musical coordinate that passed its value checks: a bar from 1, a beat span
+/// A musical coordinate that passed its value checks: a bar (from 1, or from -999 at
+/// contract 0.6, bar 0 and below being the bars before bar 1), a beat span
 /// of the timeline's bar and a fraction of that span, at least 0 and below 1, in
 /// lowest terms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Coordinate {
-    bar: u64,
+    bar: i64,
     span: u32,
     fraction: ExactFraction,
 }
@@ -39,7 +40,7 @@ impl Coordinate {
     /// answers any coordinate on any timeline (BR2.4) and reports one that
     /// names no span or no bar as an [`ExactError`] rather than panicking.
     #[must_use]
-    pub const fn new(bar: u64, span: u32, fraction: ExactFraction) -> Self {
+    pub const fn new(bar: i64, span: u32, fraction: ExactFraction) -> Self {
         Self {
             bar,
             span,
@@ -49,7 +50,7 @@ impl Coordinate {
 
     /// The bar, counting from 1.
     #[must_use]
-    pub const fn bar(&self) -> u64 {
+    pub const fn bar(&self) -> i64 {
         self.bar
     }
 
@@ -294,11 +295,8 @@ impl<'a> Placer<'a> {
             .span_starts
             .get(index)
             .ok_or(ExactError::DivisionByZero)?)?;
-        let bars_before = coordinate
-            .bar
-            .checked_sub(1)
-            .ok_or(ExactError::DivisionByZero)?;
-        let bar_start = ExactFraction::from_integer(i128::from(bars_before))?
+        let bars_before = i128::from(coordinate.bar).saturating_sub(1);
+        let bar_start = ExactFraction::from_integer(bars_before)?
             .checked_mul(self.timeline.bar_length_frames())?;
         let origin = SplitTime::from_fraction(bar_start.checked_add(span_start)?)?;
         origin.plus(SplitTime::from_product(

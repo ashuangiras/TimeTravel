@@ -37,7 +37,7 @@ pub fn check_bar_count(value: WholeInput, limits: &Limits) -> Result<u64, Reject
 /// Why a range could not be resolved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RangeError {
-    /// The start bar or the bar count is zero; bars count from 1.
+    /// The bar count is zero.
     ZeroBar,
     /// An exact calculation failed (for example beyond the `2^127 - 1` bound).
     Exact(ExactError),
@@ -52,7 +52,7 @@ impl From<ExactError> for RangeError {
 /// A beat group placed in one bar: what a division splits into equal parts.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BeatSpan {
-    bar: u64,
+    bar: i64,
     span: u32,
     start_exact: ExactFraction,
     start: FramePosition,
@@ -63,7 +63,7 @@ pub struct BeatSpan {
 impl BeatSpan {
     /// The bar the span lies in.
     #[must_use]
-    pub const fn bar(&self) -> u64 {
+    pub const fn bar(&self) -> i64 {
         self.bar
     }
 
@@ -101,7 +101,7 @@ impl BeatSpan {
 /// One bar of the timeline with its beat spans.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bar {
-    bar: u64,
+    bar: i64,
     start: FramePosition,
     end: FramePosition,
     beat_spans: Vec<BeatSpan>,
@@ -110,7 +110,7 @@ pub struct Bar {
 impl Bar {
     /// The bar number, counting from 1.
     #[must_use]
-    pub const fn bar(&self) -> u64 {
+    pub const fn bar(&self) -> i64 {
         self.bar
     }
 
@@ -136,7 +136,7 @@ impl Bar {
 /// A start bar and a bar count resolved to whole frames.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarRange {
-    start_bar: u64,
+    start_bar: i64,
     bar_count: u64,
     first_frame: i128,
     end_frame_exclusive: i128,
@@ -147,7 +147,7 @@ pub struct BarRange {
 impl BarRange {
     /// The first bar of the range.
     #[must_use]
-    pub const fn start_bar(&self) -> u64 {
+    pub const fn start_bar(&self) -> i64 {
         self.start_bar
     }
 
@@ -182,16 +182,14 @@ impl BarRange {
     }
 }
 
-fn bars_to_frames(bars: u128, bar_length: ExactFraction) -> Result<ExactFraction, ExactError> {
-    let bars = i128::try_from(bars).map_err(|_| ExactError::Overflow)?;
+fn bars_to_frames(bars: i128, bar_length: ExactFraction) -> Result<ExactFraction, ExactError> {
     ExactFraction::from_integer(bars)?.checked_mul(bar_length)
 }
 
-fn build_bar(timeline: &Timeline, bar: u64) -> Result<Bar, RangeError> {
+fn build_bar(timeline: &Timeline, bar: i64) -> Result<Bar, RangeError> {
     let bar_length = timeline.bar_length_frames();
-    let before = bar.checked_sub(1).ok_or(RangeError::ZeroBar)?;
-    let bar_start = bars_to_frames(u128::from(before), bar_length)?;
-    let bar_end = bars_to_frames(u128::from(bar), bar_length)?;
+    let bar_start = bars_to_frames(i128::from(bar).saturating_sub(1), bar_length)?;
+    let bar_end = bars_to_frames(i128::from(bar), bar_length)?;
 
     let mut beat_spans = Vec::with_capacity(timeline.beat_groups().len());
     let mut start = bar_start;
@@ -215,8 +213,8 @@ fn build_bar(timeline: &Timeline, bar: u64) -> Result<Bar, RangeError> {
     })
 }
 
-/// Resolves `bar_count` bars from `start_bar` (both counting from 1) on a
-/// timeline.
+/// Resolves `bar_count` bars from `start_bar` (bar 1 starts at frame 0; bar 0 and
+/// below, from contract 0.6, come before it) on a timeline.
 ///
 /// `firstFrame = ceil(range start)`, `endFrameExclusive = ceil(range end)` and
 /// `frameCount = endFrameExclusive - firstFrame` (BR3.1). The ruler lists every
@@ -227,18 +225,18 @@ fn build_bar(timeline: &Timeline, bar: u64) -> Result<Bar, RangeError> {
 /// [`RangeError::Exact`] when a position is beyond the exact bound.
 pub fn resolve(
     timeline: &Timeline,
-    start_bar: u64,
+    start_bar: i64,
     bar_count: u64,
 ) -> Result<BarRange, RangeError> {
-    if start_bar == 0 || bar_count == 0 {
+    if bar_count == 0 {
         return Err(RangeError::ZeroBar);
     }
     let bar_length = timeline.bar_length_frames();
-    let before = start_bar.checked_sub(1).ok_or(RangeError::ZeroBar)?;
-    let range_start = bars_to_frames(u128::from(before), bar_length)?;
+    let before = i128::from(start_bar).saturating_sub(1);
+    let range_start = bars_to_frames(before, bar_length)?;
     let range_end = bars_to_frames(
-        u128::from(before)
-            .checked_add(u128::from(bar_count))
+        before
+            .checked_add(i128::from(bar_count))
             .ok_or(ExactError::Overflow)?,
         bar_length,
     )?;
@@ -252,6 +250,7 @@ pub fn resolve(
     let capacity = usize::try_from(bar_count.min(1 << 16)).unwrap_or(0);
     let mut bars = Vec::with_capacity(capacity);
     for offset in 0..bar_count {
+        let offset = i64::try_from(offset).map_err(|_| ExactError::Overflow)?;
         let bar = start_bar.checked_add(offset).ok_or(ExactError::Overflow)?;
         bars.push(build_bar(timeline, bar)?);
     }

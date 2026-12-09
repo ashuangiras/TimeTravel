@@ -1,0 +1,8 @@
+{
+  "name": "grid-start-bar-above-the-limit-is-unchanged",
+  "description": "startBar 1,000,001 is above the start bar limit of 1,000,000, as before.",
+  "input": { "text": "{\"version\":\"0.6\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1000001,\"barCount\":1,\"divisions\":[]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "startBar",
+                "limit": { "name": "start-bar", "value": "1000000" },
+                "message": "Start bar is above the limit of 1000000." }
+}

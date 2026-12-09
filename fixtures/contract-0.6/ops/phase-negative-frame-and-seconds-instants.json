@@ -1,0 +1,18 @@
+{
+  "name": "phase-negative-frame-and-seconds-instants",
+  "description": "Instants given as a negative frame and negative seconds, with a negative frame as the anchor.",
+  "request": {"version":"0.6","operation":"phase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"points":[{"frame":"-48000"},{"seconds":{"numerator":"-3","denominator":"2"}},{"frame":"-96001"},{"seconds":{"numerator":"1","denominator":"2"}}],"anchor":{"frame":"-96000"}},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.6",
+    "cycleFrames": {"numerator":"96000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "96000",
+    "points": [
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"0","phase":{"numerator":"1","denominator":"2"}},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"0","phase":{"numerator":"1","denominator":"4"}},
+      {"coordinate":{"bar":-1,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"cycle":"-1","phase":{"numerator":"95999","denominator":"96000"}},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"1","denominator":"4"}}
+    ]
+  }
+}

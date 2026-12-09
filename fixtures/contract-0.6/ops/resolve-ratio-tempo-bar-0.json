@@ -1,0 +1,13 @@
+{
+  "name": "resolve-ratio-tempo-bar-0",
+  "description": "400/3 quarter notes a minute: bar 0, span 2 at 1/7, with division 7 reaching it.",
+  "request": {"version":"0.6","operation":"resolve","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":0,"span":2,"fraction":{"numerator":"1","denominator":"7"}}],"divisions":[7]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"1","denominator":"7"}},"time":{"frame":"-61715","remainder":{"numerator":"5","denominator":"7"}},"elapsedSeconds":{"numerator":"-9","denominator":"7"},"frames":["-61715","-61714"],"divisions":[7]}
+    ],
+    "unavailableSpans": []
+  }
+}

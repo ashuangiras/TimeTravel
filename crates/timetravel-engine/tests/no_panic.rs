@@ -1195,7 +1195,7 @@ fn no_panic_typed_seeded_valid_requests_equal_their_decoded_form() {
                 .map(|n| n.to_u64().expect("small"))
                 .collect(),
             sample_rate: request.sample_rate.to_u64().expect("small"),
-            start_bar: request.start_bar.to_u64().expect("small"),
+            start_bar: i64::try_from(request.start_bar.to_i128().expect("small")).expect("small"),
             bar_count: request.bar_count.to_u64().expect("small"),
             divisions: request
                 .divisions
@@ -1240,7 +1240,9 @@ fn no_panic_typed_extreme_values_in_every_field_one_outcome_on_both_paths() {
         set("numerator", &|r| r.meter.numerator = value);
         set("denominator", &|r| r.meter.denominator = value);
         set("sample rate", &|r| r.sample_rate = value);
-        set("start bar", &|r| r.start_bar = value);
+        set("start bar", &|r| {
+            r.start_bar = i64::try_from(value).unwrap_or(i64::MAX);
+        });
         set("bar count (no divisions)", &|r| {
             r.bar_count = value;
             r.divisions = Vec::new();
@@ -1426,7 +1428,7 @@ fn no_panic_typed_random_requests_from_the_whole_value_space() {
                 })
                 .collect(),
             sample_rate: rng.pick(&[0, 1, 44_100, 48_000, 1_000_000, 1_000_001, u64::MAX]),
-            start_bar: rng.pick(&[0, 1, 2, 500, 1_000_000, 1_000_001, u64::MAX]),
+            start_bar: rng.pick(&[0, 1, 2, 500, 1_000_000, 1_000_001, i64::MAX]),
             bar_count: rng.pick(&[0, 1, 2, 3, 4, 10_001, u64::MAX]),
             divisions,
             frame_rounding: if rng.coin() {

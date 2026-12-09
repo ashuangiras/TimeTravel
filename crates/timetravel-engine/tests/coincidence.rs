@@ -36,7 +36,7 @@ fn frames(result: &CoincidenceResult) -> Vec<String> {
     result.points.iter().map(|p| p.time.frame.clone()).collect()
 }
 
-fn coordinates(result: &CoincidenceResult) -> Vec<(u64, u64)> {
+fn coordinates(result: &CoincidenceResult) -> Vec<(i64, u64)> {
     result
         .points
         .iter()
@@ -616,7 +616,7 @@ fn coincidence_property_the_period_is_the_least_and_every_cycle_is_at_phase_zero
                 .iter()
                 .map(|(amount, unit)| cycle_length(amount.0, amount.1, unit))
                 .collect();
-            let anchor_bar = random.below(4) + 1;
+            let anchor_bar = i64::try_from(random.below(4) + 1).expect("a bar");
             let anchor = coordinate_instant(anchor_bar, 1, 0, 1);
             let result =
                 coincidence_of(&coincidence_request(tl, &wire, Some(&anchor), Some(4), &[]));
@@ -724,7 +724,7 @@ fn coincidence_property_all_spans_in_an_uneven_meter_work_in_span_counts() {
                 assert_eq!(
                     (point.coordinate.bar, point.coordinate.span),
                     (
-                        u64::try_from(bar).expect("a bar"),
+                        i64::try_from(bar).expect("a bar"),
                         u64::try_from(span).expect("a span")
                     ),
                     "{} case {case} point {k}",

@@ -187,7 +187,7 @@ pub fn check_divisions(
 /// One tick of the grid, held once however many divisions reach it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridPosition {
-    bar: u64,
+    bar: i64,
     span: u32,
     fraction: ExactFraction,
     time: FramePosition,
@@ -200,7 +200,7 @@ pub struct GridPosition {
 impl GridPosition {
     /// The bar the position lies in.
     #[must_use]
-    pub const fn bar(&self) -> u64 {
+    pub const fn bar(&self) -> i64 {
         self.bar
     }
 

@@ -1,0 +1,14 @@
+{
+  "name": "window-at-the-lowest-start-by-nearest-frame",
+  "description": "11 BPM at 1 Hz: by nearest frame the lowest first frame is -21,818 (the lowest time plus one half, floored).",
+  "request": {"version":"0.6","operation":"window","tempo":{"value":"11","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1,"window":{"firstFrame":"-21818","endFrameExclusive":"-21813"},"divisions":[1],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-21818","endFrameExclusive":"-21813","frameCount":"5"},
+    "positions": [
+      {"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-21819","remainder":{"numerator":"9","denominator":"11"}},"elapsedSeconds":{"numerator":"-240000","denominator":"11"},"frames":["-21819","-21818"],"nearestFrame":"-21818","divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

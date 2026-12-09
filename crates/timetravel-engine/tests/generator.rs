@@ -169,7 +169,7 @@ fn generator_shared_positions_list_every_reaching_division_ascending() {
 #[test]
 fn generator_positions_are_unique_and_in_ascending_exact_order() {
     let grid = reference(2, &[6, 4, 2, 5, 3]);
-    let keys: Vec<(u64, u32, ExactFraction)> = grid
+    let keys: Vec<(i64, u32, ExactFraction)> = grid
         .positions()
         .iter()
         .map(|position| (position.bar(), position.span(), position.fraction()))
@@ -347,7 +347,7 @@ fn generator_property_merging_names_every_reaching_division_once_in_order() {
         )
         .unwrap();
         let bars = 1 + rng.below(3);
-        let range = resolve(&timeline, 1 + rng.below(5), bars).unwrap();
+        let range = resolve(&timeline, i64::try_from(1 + rng.below(5)).unwrap(), bars).unwrap();
 
         let mut numbers: Vec<u64> = (0..1 + rng.below(6)).map(|_| 1 + rng.below(12)).collect();
         let grid = run(&timeline, &range, &numbers, FrameRounding::Off);
@@ -567,7 +567,7 @@ fn seven_eight() -> Timeline {
     )
 }
 
-fn pairs(grid: &Grid) -> Vec<(u64, u32, ExactFraction)> {
+fn pairs(grid: &Grid) -> Vec<(i64, u32, ExactFraction)> {
     grid.positions()
         .iter()
         .map(|p| (p.bar(), p.span(), p.fraction()))
@@ -901,7 +901,7 @@ fn generator_each_bar_repeats_the_pattern_at_its_own_exact_offset() {
     let timeline = quarter_timeline(128, 44_100);
     let range = resolve(&timeline, 1, 3).unwrap();
     let grid = run(&timeline, &range, &[3, 5], FrameRounding::Off);
-    let bar = |number: u64| -> Vec<&GridPosition> {
+    let bar = |number: i64| -> Vec<&GridPosition> {
         grid.positions()
             .iter()
             .filter(|p| p.bar() == number)
@@ -1222,7 +1222,12 @@ fn generator_property_any_meter_and_grouping_matches_the_brute_force_reading() {
             rate,
         )
         .unwrap();
-        let range = resolve(&timeline, 1 + rng.below(4), 1 + rng.below(2)).unwrap();
+        let range = resolve(
+            &timeline,
+            i64::try_from(1 + rng.below(4)).unwrap(),
+            1 + rng.below(2),
+        )
+        .unwrap();
         let mut numbers: Vec<u64> = (0..1 + rng.below(5))
             .map(|_| 1 + rng.below(if case % 3 == 0 { 3_000 } else { 14 }))
             .collect();

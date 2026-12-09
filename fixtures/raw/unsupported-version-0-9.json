@@ -1,7 +1,7 @@
 {
   "name": "unsupported-version-0-9",
-  "description": "A well-formed version no build supports: the error lists every supported version, now including 0.5.",
+  "description": "A well-formed version no build supports: the error lists every supported version, now including 0.6.",
   "input": { "text": "{\"version\":\"0.9\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[5,6]}" },
   "expected": { "kind": "error", "version": "0.1", "requestedVersion": "0.9", "code": "unsupported-version",
-                "message": "Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5"] }
+                "message": "Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"] }
 }

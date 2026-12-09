@@ -1,0 +1,15 @@
+{
+  "name": "offset-from-a-negative-bar",
+  "description": "The source may itself be before the origin: bar -5 span 2 at 1/3, back two bars, forward seven spans or a whole note.",
+  "request": {"version":"0.6","operation":"offset","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"items":[{"from":{"bar":-5,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"by":{"amount":{"numerator":"-2","denominator":"1"},"unit":"bars"}},{"from":{"bar":-5,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"by":{"amount":{"numerator":"7","denominator":"1"},"unit":"spans"}},{"from":{"bar":-5,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"by":{"amount":{"numerator":"1","denominator":"1"},"unit":"whole-notes"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":-7,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"-736000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-46","denominator":"3"},"frames":["-736000"],"divisions":[]},
+      {"coordinate":{"bar":-3,"span":1,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"-376000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-47","denominator":"6"},"frames":["-376000"],"divisions":[]},
+      {"coordinate":{"bar":-4,"span":2,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"-448000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-28","denominator":"3"},"frames":["-448000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

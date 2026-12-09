@@ -1,0 +1,16 @@
+{
+  "name": "offset-uneven-7-8-before-origin",
+  "description": "7/8 grouped 2+2+3: back from bar 1 by one span (the 3-beat span of bar 0), three spans, one frame, or a third of a bar.",
+  "request": {"version":"0.6","operation":"offset","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100,"items":[{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-1","denominator":"1"},"unit":"spans"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-3","denominator":"1"},"unit":"spans"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-1","denominator":"1"},"unit":"frames"}},{"from":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"by":{"amount":{"numerator":"-1","denominator":"3"},"unit":"bars"}}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-31008","remainder":{"numerator":"3","denominator":"16"}},"elapsedSeconds":{"numerator":"-45","denominator":"64"},"frames":["-31008","-31007"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-72352","remainder":{"numerator":"7","denominator":"16"}},"elapsedSeconds":{"numerator":"-105","denominator":"64"},"frames":["-72352","-72351"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"496109","denominator":"496125"}},"time":{"frame":"-1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"44100"},"frames":["-1"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"2","denominator":"9"}},"time":{"frame":"-24118","remainder":{"numerator":"13","denominator":"16"}},"elapsedSeconds":{"numerator":"-35","denominator":"64"},"frames":["-24118","-24117"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

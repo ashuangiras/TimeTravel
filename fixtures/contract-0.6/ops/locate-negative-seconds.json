@@ -1,0 +1,16 @@
+{
+  "name": "locate-negative-seconds",
+  "description": "Negative seconds are exact: -1/2 s is bar 0 span 4; -1/3 s is -16,000 frames; -2 s is the start of bar 0; -2,000 s is the start of bar -999.",
+  "request": {"version":"0.6","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"seconds":{"numerator":"-1","denominator":"2"}},{"seconds":{"numerator":"-1","denominator":"3"}},{"seconds":{"numerator":"-2","denominator":"1"}},{"seconds":{"numerator":"-2000","denominator":"1"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.6",
+    "located": [
+      {"point":{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"2"},"frames":["-24000"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"1","denominator":"3"}},"time":{"frame":"-16000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"3"},"frames":["-16000"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2","denominator":"1"},"frames":["-96000"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

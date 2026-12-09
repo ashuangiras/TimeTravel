@@ -1,0 +1,7 @@
+{
+  "name": "window-end-before-first-is-judged-before-the-floor",
+  "description": "An end before the first frame is judged first, even when the first frame is also below the floor.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"window\",\"tempo\":{\"value\":\"11\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":1,\"window\":{\"firstFrame\":\"-1000000\",\"endFrameExclusive\":\"-1000001\"},\"divisions\":[1]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "invalid-field", "field": "window.endFrameExclusive", "rule": "allowed-range",
+                "message": "Window end frame must be at or after the first frame." }
+}

@@ -214,8 +214,8 @@ fn window_request(
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: line.sample_rate,
         window: TypedWindow {
-            first_frame: range.0,
-            end_frame_exclusive: range.1,
+            first_frame: i128::try_from(range.0).expect("a frame"),
+            end_frame_exclusive: i128::try_from(range.1).expect("a frame"),
         },
         divisions: divisions.to_vec(),
         assign,
@@ -239,8 +239,8 @@ fn count_request(
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: line.sample_rate,
         window: TypedWindow {
-            first_frame: range.0,
-            end_frame_exclusive: range.1,
+            first_frame: i128::try_from(range.0).expect("a frame"),
+            end_frame_exclusive: i128::try_from(range.1).expect("a frame"),
         },
         divisions: divisions.to_vec(),
         assign,

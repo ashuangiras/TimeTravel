@@ -49,7 +49,7 @@ use crate::exact::{BarLayout, ExactError, ExactFraction, Num};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::ResolvedPoint;
 use crate::timeline::Timeline;
-use crate::timing::Context;
+use crate::timing::{BarBounds, Context};
 
 /// How a tick is assigned to a window of whole frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -66,6 +66,9 @@ pub enum Assignment {
 pub enum WindowError {
     /// The window ends beyond the endpoint of the timeline.
     Endpoint,
+    /// The window starts before the first frame the timeline allows, more than
+    /// 1,000 bars before bar 1 (contract 0.6).
+    PreRoll,
     /// The window holds more positions than the limit supplied. Nothing was built.
     TooManyPositions,
     /// A calculation failed; [`ExactError::Overflow`] is a required reduced
@@ -126,7 +129,7 @@ impl Counted {
 }
 
 /// What the two operations share: the request's context, the unavailable spans
-/// of every division and the exact interval cut to `[0, L)`.
+/// of every division and the exact interval cut to the timeline.
 struct Prepared<'a> {
     context: Context<'a>,
     unavailable: Vec<UnavailableSpan>,
@@ -135,23 +138,38 @@ struct Prepared<'a> {
 }
 
 /// The exact end of the timeline: `last_bar` bars.
-fn timeline_end(layout: &BarLayout, last_bar: u64) -> Result<Num, ExactError> {
+fn timeline_end(layout: &BarLayout, last_bar: i64) -> Result<Num, ExactError> {
     Num::from_integer(i128::from(last_bar)).times(layout.bar_length())
 }
 
-/// Checks the endpoint and works out the exact interval of the window cut to
-/// `[0, L)` (the endpoint check comes first, as the contract's step 7 has it).
+/// The exact start of the timeline: where bar `first_bar` starts, 0 for bar 1.
+fn timeline_start(layout: &BarLayout, first_bar: i64) -> Result<Num, ExactError> {
+    Num::from_integer(i128::from(first_bar).saturating_sub(1)).times(layout.bar_length())
+}
+
+/// Checks the first frame and the endpoint and works out the exact interval of
+/// the window cut to `[start, L)`, where the start is the start of the first bar
+/// (0 before contract 0.6). The first frame is checked first, then the endpoint,
+/// as the contract's step 7 has it.
 fn prepare<'a>(
     timeline: &'a Timeline,
     divisions: &[Division],
     window: (i128, i128),
     assignment: Assignment,
     rounding: FrameRounding,
-    last_bar: u64,
+    bars: BarBounds,
 ) -> Result<Prepared<'a>, WindowError> {
-    let (context, unavailable) = Context::new(timeline, divisions, rounding, last_bar)?;
-    let end_of_timeline = timeline_end(&context.layout, last_bar)?;
+    let (context, unavailable) = Context::new(timeline, divisions, rounding, bars)?;
+    let end_of_timeline = timeline_end(&context.layout, bars.max)?;
+    let start_of_timeline = timeline_start(&context.layout, bars.min)?;
     let half = Num::from_fraction(ExactFraction::new(1, 2)?);
+    let lowest = match assignment {
+        Assignment::Time => start_of_timeline.floor()?,
+        Assignment::NearestFrame => start_of_timeline.plus(&half)?.floor()?,
+    };
+    if Num::from_integer(window.0).compare(&lowest) == Ordering::Less {
+        return Err(WindowError::PreRoll);
+    }
     let endpoint = match assignment {
         Assignment::Time => end_of_timeline.ceil()?,
         Assignment::NearestFrame => end_of_timeline.plus(&half)?.ceil()?,
@@ -165,9 +183,8 @@ fn prepare<'a>(
         lo = lo.minus(&half)?;
         hi = hi.minus(&half)?;
     }
-    let zero = Num::from_integer(0);
-    if lo.compare(&zero) == Ordering::Less {
-        lo = zero;
+    if lo.compare(&start_of_timeline) == Ordering::Less {
+        lo = start_of_timeline;
     }
     if hi.compare(&end_of_timeline) == Ordering::Greater {
         hi = end_of_timeline;
@@ -302,14 +319,15 @@ fn ticks_in(
 
 /// The ticks of a window of whole frames `[first, end)` under an assignment.
 ///
-/// `last_bar` is the last bar of the timeline (1,010,000 on the wire) and
-/// `max_positions` the most positions a window may hold (200,000). The window's
+/// `limits.0` is the range of bars of the timeline (1 to 1,010,000 before 0.6 and
+/// -999 to 1,010,000 from it) and `limits.1` the most positions a window may hold (200,000). The window's
 /// positions are those the grid has at the same coordinates (the same exact time,
 /// frames and divisions, and the nearest frame when `rounding` asks for it).
 ///
 /// # Errors
-/// [`WindowError::Endpoint`] when `end` is beyond the endpoint of the timeline
-/// for the assignment; [`WindowError::TooManyPositions`] when the window holds
+/// [`WindowError::PreRoll`] when `first` is below the lowest frame the
+/// assignment allows; [`WindowError::Endpoint`] when `end` is beyond the endpoint
+/// of the timeline for the assignment; [`WindowError::TooManyPositions`] when the window holds
 /// more than `max_positions` (decided before any position is built);
 /// [`WindowError::Exact`] when a calculation fails or a required output is beyond
 /// `2^127 - 1`.
@@ -319,14 +337,14 @@ pub fn window_positions(
     divisions: &[Division],
     assignment: Assignment,
     rounding: FrameRounding,
-    limits: (u64, u64),
+    limits: (BarBounds, u64),
 ) -> Result<Window, WindowError> {
-    let (last_bar, max_positions) = limits;
+    let (bars, max_positions) = limits;
     let Prepared {
         context,
         unavailable,
         interval,
-    } = prepare(timeline, divisions, window, assignment, rounding, last_bar)?;
+    } = prepare(timeline, divisions, window, assignment, rounding, bars)?;
     let Some((lo, hi)) = interval else {
         return Ok(Window {
             positions: Vec::new(),
@@ -384,14 +402,14 @@ pub fn window_positions(
 /// [`window_positions`], with no limit on the size.
 ///
 /// # Errors
-/// [`WindowError::Endpoint`] as for [`window_positions`];
-/// [`WindowError::Exact`] when a calculation fails.
+/// [`WindowError::PreRoll`] and [`WindowError::Endpoint`] as for
+/// [`window_positions`]; [`WindowError::Exact`] when a calculation fails.
 pub fn count_ticks(
     timeline: &Timeline,
     window: (i128, i128),
     divisions: &[Division],
     assignment: Assignment,
-    last_bar: u64,
+    bars: BarBounds,
 ) -> Result<Counted, WindowError> {
     let Prepared {
         context,
@@ -403,7 +421,7 @@ pub fn count_ticks(
         window,
         assignment,
         FrameRounding::Off,
-        last_bar,
+        bars,
     )?;
     let Some((lo, hi)) = interval else {
         return Ok(Counted {

@@ -37,7 +37,7 @@ use crate::exact::{ExactError, ExactFraction, Num};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::ResolvedPoint;
 use crate::timeline::Timeline;
-use crate::timing::{Context, OffsetUnit};
+use crate::timing::{BarBounds, Context, OffsetUnit};
 
 /// The index of the first cycle whose kind (`spans` or not) differs from the
 /// first cycle's, when the beat spans of the timeline are not all equal
@@ -142,10 +142,10 @@ fn lcm_of_cycles(
 /// point. The caller refuses [`unit_mix_at`] before calling.
 ///
 /// # Errors
-/// [`CycleError::Anchor`] for an anchor in a bar above `max_bar`;
+/// [`CycleError::Anchor`] for an anchor in a bar outside `bars`;
 /// [`CycleError::Summary`] when a period field is beyond `2^127 - 1`;
 /// [`CycleError::Item`] (its `index` is the point's *k*) for the first point in a
-/// bar above `max_bar` or with a required output beyond `2^127 - 1`;
+/// bar outside `bars` or with a required output beyond `2^127 - 1`;
 /// [`CycleError::Timeline`] when the layout cannot be worked out or there is no
 /// cycle.
 pub fn coincidences(
@@ -154,11 +154,11 @@ pub fn coincidences(
     anchor: &Instant,
     count: u64,
     choices: (&[Division], FrameRounding),
-    max_bar: u64,
+    bars: BarBounds,
 ) -> Result<Coincidences, CycleError> {
     let (divisions, rounding) = choices;
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, max_bar).map_err(CycleError::Timeline)?;
+        Context::new(timeline, divisions, rounding, bars).map_err(CycleError::Timeline)?;
     let anchor = Anchor::new(&context, anchor).map_err(CycleError::Anchor)?;
 
     let all_spans = cycles.iter().all(|cycle| cycle.unit == OffsetUnit::Spans);

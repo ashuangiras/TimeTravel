@@ -1,0 +1,8 @@
+{
+  "name": "resolve-bar-above-the-limit-is-unchanged",
+  "description": "A coordinate in bar 1,010,001 is above the bar number limit, as before.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1010001,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "points[0].bar",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Points[0] bar is above the limit of 1010000." }
+}

@@ -175,6 +175,15 @@ fn read(numerator: &str, denominator: &str, what: &str) -> Result<Ratio, GridRea
         .ok_or_else(|| GridReadError(format!("The result's {what} cannot be read.")))
 }
 
+/// A bar number of a result. The viewer sends 0.1 requests, whose bars start at
+/// 1, so a bar before bar 1 is a result it cannot show.
+fn read_bar(bar: i64) -> Result<u64, GridReadError> {
+    u64::try_from(bar)
+        .ok()
+        .filter(|bar| *bar >= 1)
+        .ok_or_else(|| GridReadError("The result names a bar before bar 1.".to_owned()))
+}
+
 pub(crate) fn read_fraction(fraction: &Fraction, what: &str) -> Result<Ratio, GridReadError> {
     read(&fraction.numerator, &fraction.denominator, what)
 }
@@ -204,7 +213,7 @@ pub(crate) fn read_ruler(result: &GridResult) -> Result<Vec<RulerBar>, GridReadE
                 })
                 .collect::<Result<Vec<_>, GridReadError>>()?;
             Ok(RulerBar {
-                bar: bar.bar,
+                bar: read_bar(bar.bar)?,
                 start: read_point(&bar.start.frame, &bar.start.remainder, "bar start")?,
                 end: read_point(&bar.end.frame, &bar.end.remainder, "bar end")?,
                 beats,
@@ -217,7 +226,7 @@ pub(crate) fn read_tick(position: &Position) -> Result<Tick, GridReadError> {
     let coordinate = &position.coordinate;
     Ok(Tick {
         key: PositionKey {
-            bar: coordinate.bar,
+            bar: read_bar(coordinate.bar)?,
             span: coordinate.span,
             fraction: read_fraction(&coordinate.fraction, "tick fraction")?,
         },

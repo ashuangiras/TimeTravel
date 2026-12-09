@@ -1,0 +1,13 @@
+{
+  "name": "resolve-floor-bar-minus-999",
+  "description": "Bar -999 is the lowest bar: its start is -1,000 bars, frame -96,000,000.",
+  "request": {"version":"0.6","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

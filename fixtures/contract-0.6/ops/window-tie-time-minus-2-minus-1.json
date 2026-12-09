@@ -1,0 +1,14 @@
+{
+  "name": "window-tie-time-minus-2-minus-1",
+  "description": "40 BPM, 1 Hz, division 1, by exact time: the tick at -1.5 frames (frame -2, remainder 1/2) is in [-2, -1).",
+  "request": {"version":"0.6","operation":"window","tempo":{"value":"40","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1,"window":{"firstFrame":"-2","endFrameExclusive":"-1"},"divisions":[1],"assign":"time"},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-2","endFrameExclusive":"-1","frameCount":"1"},
+    "positions": [
+      {"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-2","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"-3","denominator":"2"},"frames":["-2","-1"],"divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

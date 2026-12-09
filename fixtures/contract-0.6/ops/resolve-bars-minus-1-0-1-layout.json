@@ -1,0 +1,15 @@
+{
+  "name": "resolve-bars-minus-1-0-1-layout",
+  "description": "The start of bars -1, 0 and 1: frames -192,000, -96,000 and 0.",
+  "request": {"version":"0.6","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":-1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.6",
+    "points": [
+      {"coordinate":{"bar":-1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-192000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-4","denominator":"1"},"frames":["-192000"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2","denominator":"1"},"frames":["-96000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

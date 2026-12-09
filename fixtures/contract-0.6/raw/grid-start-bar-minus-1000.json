@@ -1,0 +1,8 @@
+{
+  "name": "grid-start-bar-minus-1000",
+  "description": "startBar -1000 is more than 1,000 bars before bar 1 (the lowest start bar is -999).",
+  "input": { "text": "{\"version\":\"0.6\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":-1000,\"barCount\":1,\"divisions\":[]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "startBar",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Start bar is more than 1000 bars before bar 1." }
+}

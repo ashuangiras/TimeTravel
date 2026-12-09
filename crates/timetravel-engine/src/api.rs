@@ -68,10 +68,10 @@ use timetravel_contract::{
     ContractVersion, CoordinateInput, CountRequest, CountResult, CycleLengthInput, DurationUnit,
     ExactText, FractionInput, GridRequest, GridResult, InstantInput, LocateRequest, LocateResult,
     Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, PhaseRequest, PhaseResult,
-    ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest, ResolveResult,
-    SignedExactText, SignedFractionInput, Tempo, TimeInput, UnphaseItem, UnphaseRequest,
-    UnphaseResult, WholeNumber, WindowRequest, WindowResult, WindowSpec, decode_any_request,
-    decode_request, limits,
+    PositionDomain, ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest,
+    ResolveResult, SignedExactText, SignedFractionInput, Tempo, TimeInput, UnphaseItem,
+    UnphaseRequest, UnphaseResult, WholeNumber, WindowRequest, WindowResult, WindowSpec,
+    decode_any_request, decode_request, limits,
 };
 
 use crate::coincidence::{Coincidences, coincidences, unit_mix_at};
@@ -95,7 +95,7 @@ use crate::timeline::{
     check_meter_numerator, check_sample_rate, parse_tempo_forms,
 };
 use crate::timing::{
-    ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
+    BarBounds, ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
 };
 use crate::window::{Assignment, Counted, Window, WindowError, count_ticks, window_positions};
 
@@ -170,7 +170,7 @@ pub struct TypedMeter {
 /// to the encoded-request limits (`request-bytes`, `json-nesting-depth`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedGridRequest {
-    /// The contract version the request names (`0.1` is the only one supported).
+    /// The contract version the request names (`0.1` to `0.6` are supported).
     pub version: String,
     /// The tempo.
     pub tempo: TypedTempo,
@@ -189,8 +189,10 @@ pub struct TypedGridRequest {
     /// (`sample-rate`).
     pub sample_rate: u64,
     /// The first bar of the range, counting from bar 1 (the origin): 1 to
-    /// 1,000,000 (`positive-whole-number`; limit `start-bar`).
-    pub start_bar: u64,
+    /// 1,000,000 (`positive-whole-number`; limit `start-bar`); from version 0.6
+    /// -999 to 1,000,000, bar 0 and below being the bars before bar 1 (limit
+    /// `pre-roll-bars`).
+    pub start_bar: i64,
     /// The number of bars: 1 to 10,000 (`positive-whole-number`; limit
     /// `bar-count`).
     pub bar_count: u64,
@@ -309,7 +311,7 @@ pub struct ValidatedRequest {
     meter_denominator: u32,
     beat_grouping: Vec<u32>,
     sample_rate: u64,
-    start_bar: u64,
+    start_bar: i64,
     bar_count: u64,
     divisions: Vec<Division>,
     rounding: FrameRounding,
@@ -318,7 +320,7 @@ pub struct ValidatedRequest {
 impl ValidatedRequest {
     /// The first bar of the range.
     #[must_use]
-    pub const fn start_bar(&self) -> u64 {
+    pub const fn start_bar(&self) -> i64 {
         self.start_bar
     }
 
@@ -756,6 +758,110 @@ fn validate_rounding(word: Option<&str>) -> Result<FrameRounding, ContractError>
     }
 }
 
+/// A refused `startBar`: one of the ordinary checks, or (from 0.6) a bar more
+/// than 1,000 bars before bar 1.
+enum StartBarFault {
+    Rejected(Rejection),
+    PreRoll,
+}
+
+/// Checks `startBar` for the version's position domain: 1 to 1,000,000 before
+/// 0.6, -999 to 1,000,000 from it.
+fn validate_start_bar(
+    version: &ContractVersion,
+    number: &WholeNumber,
+    limits: &Limits,
+) -> Result<i64, StartBarFault> {
+    if version.position_domain() == PositionDomain::Signed && number.is_negative() {
+        let magnitude = number.digits().parse::<u64>().ok();
+        return match magnitude {
+            Some(below) if below <= PRE_ROLL_FLOOR_MAGNITUDE => i64::try_from(below)
+                .map(i64::wrapping_neg)
+                .map_err(|_| StartBarFault::PreRoll),
+            _ => Err(StartBarFault::PreRoll),
+        };
+    }
+    let value = if version.position_domain() == PositionDomain::Signed && number.to_u64() == Some(0)
+    {
+        0
+    } else {
+        check_start_bar(whole_input(number), limits).map_err(StartBarFault::Rejected)?
+    };
+    i64::try_from(value).map_err(|_| {
+        StartBarFault::Rejected(Rejection::limit(Field::StartBar, LimitName::StartBar))
+    })
+}
+
+/// Maps a refused `startBar` to the contract's error.
+fn reject_bar(fault: StartBarFault, numerator: u32) -> ContractError {
+    match fault {
+        StartBarFault::Rejected(rejection) => reject(rejection, numerator),
+        StartBarFault::PreRoll => ContractError::pre_roll_limit("startBar"),
+    }
+}
+
+/// The lowest bar a position may be in from 0.6 is -999: 1,000 bars before bar 1
+/// counting bar 0 (`limits::PRE_ROLL_BARS` - 1 below zero).
+const PRE_ROLL_FLOOR_MAGNITUDE: u64 = limits::PRE_ROLL_BARS - 1;
+
+/// The bars a position may be in for a request's version: bar 1 to 1,010,000
+/// before 0.6, bar -999 to 1,010,000 from it.
+fn bar_bounds(version: &ContractVersion) -> BarBounds {
+    let max = i64::try_from(limits::BAR_NUMBER).unwrap_or(i64::MAX);
+    let min = match version.position_domain() {
+        PositionDomain::NonNegative => 1,
+        PositionDomain::Signed => {
+            i64::try_from(PRE_ROLL_FLOOR_MAGNITUDE).map_or(0, i64::wrapping_neg)
+        }
+    };
+    BarBounds::new(min, max)
+}
+
+/// A frame or an amount of seconds in a request of a version that reads no
+/// position before bar 1: a sign is `decimal-text` at its own path, as the decoder
+/// reports it. A decoded request below 0.6 never reaches this with a sign (the
+/// decoder refused it); a typed one is judged here, first among the value
+/// checks, which is where the decoder judges it.
+fn gate_frame(
+    domain: PositionDomain,
+    frame: &SignedExactText,
+    path: &str,
+) -> Result<(), ContractError> {
+    if domain == PositionDomain::NonNegative && frame.is_negative() {
+        return Err(ContractError::decimal_text(path));
+    }
+    Ok(())
+}
+
+fn gate_seconds(
+    domain: PositionDomain,
+    seconds: &SignedFractionInput,
+    path: &str,
+) -> Result<(), ContractError> {
+    gate_frame(domain, &seconds.numerator, &format!("{path}.numerator"))
+}
+
+fn gate_instant(
+    domain: PositionDomain,
+    instant: &InstantInput,
+    path: &str,
+) -> Result<(), ContractError> {
+    match instant {
+        InstantInput::Coordinate(_) => Ok(()),
+        InstantInput::Frame { frame, .. } => gate_frame(domain, frame, &format!("{path}.frame")),
+        InstantInput::Seconds(seconds) => gate_seconds(domain, seconds, &format!("{path}.seconds")),
+    }
+}
+
+fn gate_window(domain: PositionDomain, window: &WindowSpec) -> Result<(), ContractError> {
+    gate_frame(domain, &window.first_frame, "window.firstFrame")?;
+    gate_frame(
+        domain,
+        &window.end_frame_exclusive,
+        "window.endFrameExclusive",
+    )
+}
+
 /// Checks every field, in the contract's fixed order, and returns the first
 /// problem. Each check belongs to the block that owns the field; this function
 /// only orders the calls, supplies the limits and maps the failures.
@@ -769,8 +875,8 @@ fn validate(request: &GridRequest) -> Result<ValidatedRequest, ContractError> {
         &request.sample_rate,
     )?;
     let meter_numerator = timeline.meter_numerator;
-    let start_bar = check_start_bar(whole_input(&request.start_bar), &limits)
-        .map_err(|r| reject(r, meter_numerator))?;
+    let start_bar = validate_start_bar(&request.version, &request.start_bar, &limits)
+        .map_err(|r| reject_bar(r, meter_numerator))?;
     let bar_count = check_bar_count(whole_input(&request.bar_count), &limits)
         .map_err(|r| reject(r, meter_numerator))?;
     let divisions = validate_divisions(&request.divisions, meter_numerator)?;
@@ -947,8 +1053,9 @@ pub struct TypedFraction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypedCoordinate {
     /// The bar, counting from 1: 1 to 1,010,000 (`positive-whole-number`; limit
-    /// `bar-number`).
-    pub bar: u64,
+    /// `bar-number`); from version 0.6 -999 to 1,010,000, bar 0 and below being the
+    /// bars before bar 1 (limit `pre-roll-bars`).
+    pub bar: i64,
     /// The beat span, counting from 1: 1 to the number of `beat_grouping`
     /// entries (`positive-whole-number`; `allowed-range` above).
     pub span: u64,
@@ -966,8 +1073,9 @@ pub enum TypedPoint {
     /// `frame + remainder` frames at the request's sample rate. No bar is named,
     /// so none is checked.
     Frame {
-        /// The whole frame (`unrepresentable-value` above `2^127 - 1`).
-        frame: u128,
+        /// The whole frame (`unrepresentable-value` above `2^127 - 1` in
+        /// magnitude); negative only from version 0.6 (`decimal-text` before).
+        frame: i128,
         /// The part of a frame after it, below 1; `None` is `0/1`.
         remainder: Option<TypedFraction>,
     },
@@ -1029,6 +1137,13 @@ fn typed_exact(value: u128) -> Result<ExactText, ContractError> {
     ExactText::parse(&value.to_string()).ok_or_else(ContractError::engine_failure)
 }
 
+/// A signed whole frame in its wire form. Whether a sign is allowed is judged
+/// with the other value checks of the version (`gate_frame`), as the decoder
+/// judges it, so a typed request below 0.6 gets the decoded request's error.
+fn typed_frame(value: i128) -> Result<SignedExactText, ContractError> {
+    SignedExactText::parse(&value.to_string()).ok_or_else(ContractError::engine_failure)
+}
+
 fn typed_fraction(fraction: TypedFraction) -> Result<FractionInput, ContractError> {
     Ok(FractionInput {
         numerator: typed_exact(fraction.numerator)?,
@@ -1050,7 +1165,7 @@ fn typed_point(point: TypedPoint) -> Result<ReexpressPoint, ContractError> {
             ReexpressPoint::Coordinate(typed_coordinate(coordinate)?)
         }
         TypedPoint::Frame { frame, remainder } => ReexpressPoint::Frame {
-            frame: typed_exact(frame)?,
+            frame: typed_frame(frame)?,
             remainder: remainder.map(typed_fraction).transpose()?,
         },
     })
@@ -1297,7 +1412,11 @@ pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, Contrac
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let points = validate_points(&request.points, timeline.beat_grouping.len())?;
+        let points = validate_points(
+            &request.points,
+            timeline.beat_grouping.len(),
+            request.version.position_domain(),
+        )?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
         let built = timeline
@@ -1319,6 +1438,7 @@ pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, Contrac
 /// `allowed-range`.
 pub fn answer_reexpress(request: &ReexpressRequest) -> Result<ReexpressResult, ContractError> {
     answer_operation(&request.version, || {
+        gate_reexpress_positions(request)?;
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -1326,7 +1446,9 @@ pub fn answer_reexpress(request: &ReexpressRequest) -> Result<ReexpressResult, C
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let points = validate_reexpress_points(&request.points, timeline.beat_grouping.len())?;
+        let domain = request.version.position_domain();
+        let points =
+            validate_reexpress_points(&request.points, timeline.beat_grouping.len(), domain)?;
         let sample_rates = validate_sample_rates(&request.sample_rates)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
         let built = timeline
@@ -1336,6 +1458,17 @@ pub fn answer_reexpress(request: &ReexpressRequest) -> Result<ReexpressResult, C
             reexpress_points(&built, &points, &sample_rates, rounding).map_err(map_point_error)?;
         Ok(reexpress_text(request.version.as_str(), &answered))
     })
+}
+
+/// The signs a `reexpress` request may not carry at its version.
+fn gate_reexpress_positions(request: &ReexpressRequest) -> Result<(), ContractError> {
+    let domain = request.version.position_domain();
+    for (index, point) in request.points.iter().enumerate() {
+        if let ReexpressPoint::Frame { frame, .. } = point {
+            gate_frame(domain, frame, &format!("points[{index}].frame"))?;
+        }
+    }
+    Ok(())
 }
 
 /// Maps a failed point to the contract's error: an output beyond `2^127 - 1` is
@@ -1380,22 +1513,55 @@ fn validate_fraction(path: &str, fraction: &FractionInput) -> Result<ExactFracti
     ExactFraction::new(numerator, denominator).map_err(|_| ContractError::engine_failure())
 }
 
+/// A bar number at `path`: 1 to 1,010,000 (`positive-whole-number` below,
+/// `bar-number` above) before 0.6, and from 0.6 -999 to 1,010,000, so bar 0 and
+/// the bars before it are valid and one more than 1,000 bars before bar 1 is
+/// `pre-roll-bars`.
+fn validate_bar(
+    number: &WholeNumber,
+    path: &str,
+    domain: PositionDomain,
+) -> Result<i64, ContractError> {
+    let bar = whole_input(number);
+    if domain == PositionDomain::Signed && number.is_negative() {
+        return number
+            .digits()
+            .parse::<u64>()
+            .ok()
+            .filter(|below| *below <= PRE_ROLL_FLOOR_MAGNITUDE)
+            .and_then(|below| i64::try_from(below).ok())
+            .map(i64::wrapping_neg)
+            .ok_or_else(|| ContractError::pre_roll_limit(path));
+    }
+    let lowest = match domain {
+        PositionDomain::NonNegative => 1,
+        PositionDomain::Signed => 0,
+    };
+    if matches!(bar, WholeInput::Negative)
+        || matches!(bar, WholeInput::Value(value) if value < lowest)
+    {
+        return Err(ContractError::positive_whole_number(path));
+    }
+    let value = match bar {
+        WholeInput::Value(value) => Some(value),
+        _ => None,
+    };
+    value
+        .filter(|bar| *bar <= limits::BAR_NUMBER)
+        .and_then(|bar| i64::try_from(bar).ok())
+        .ok_or_else(|| ContractError::bar_number_limit(path))
+}
+
 /// A coordinate at `path`, its parts in order: the bar, the span (against the
 /// number of beat spans in a bar), then the fraction.
 fn validate_coordinate(
     path: &str,
     coordinate: &CoordinateInput,
     spans: usize,
+    domain: PositionDomain,
 ) -> Result<Coordinate, ContractError> {
     let bar_path = format!("{path}.bar");
-    let bar = whole_input(&coordinate.bar);
-    if bar.is_below_one() {
-        return Err(ContractError::positive_whole_number(&bar_path));
-    }
-    let bar = bar
-        .positive()
-        .filter(|bar| *bar <= limits::BAR_NUMBER)
-        .ok_or_else(|| ContractError::bar_number_limit(&bar_path))?;
+    let bar = validate_bar(&coordinate.bar, &bar_path, domain)?;
     let span_path = format!("{path}.span");
     let span = whole_input(&coordinate.span);
     if span.is_below_one() {
@@ -1416,6 +1582,7 @@ fn validate_coordinate(
 fn validate_points(
     points: &[CoordinateInput],
     spans: usize,
+    domain: PositionDomain,
 ) -> Result<Vec<Coordinate>, ContractError> {
     if points.len() > limits::POINTS_PER_REQUEST {
         return Err(ContractError::points_per_request());
@@ -1423,7 +1590,9 @@ fn validate_points(
     points
         .iter()
         .enumerate()
-        .map(|(index, point)| validate_coordinate(&format!("points[{index}]"), point, spans))
+        .map(|(index, point)| {
+            validate_coordinate(&format!("points[{index}]"), point, spans, domain)
+        })
         .collect()
 }
 
@@ -1433,6 +1602,7 @@ fn validate_points(
 fn validate_reexpress_points(
     points: &[ReexpressPoint],
     spans: usize,
+    domain: PositionDomain,
 ) -> Result<Vec<PointInput>, ContractError> {
     if points.len() > limits::POINTS_PER_REQUEST {
         return Err(ContractError::points_per_request());
@@ -1444,11 +1614,11 @@ fn validate_reexpress_points(
             let path = format!("points[{index}]");
             match point {
                 ReexpressPoint::Coordinate(coordinate) => {
-                    validate_coordinate(&format!("{path}.coordinate"), coordinate, spans)
+                    validate_coordinate(&format!("{path}.coordinate"), coordinate, spans, domain)
                         .map(PointInput::Coordinate)
                 }
                 ReexpressPoint::Frame { frame, remainder } => {
-                    let whole = exact_value(frame, &format!("{path}.frame"))?;
+                    let whole = signed_value(frame, &format!("{path}.frame"))?;
                     let remainder = match remainder {
                         Some(fraction) => {
                             validate_fraction(&format!("{path}.remainder"), fraction)?
@@ -1595,13 +1765,15 @@ pub struct TypedOffsetItem {
 pub enum TypedTime {
     /// `frame + remainder` frames at the request's `sample_rate`.
     Frame {
-        /// The whole frame (`unrepresentable-value` above `2^127 - 1`).
-        frame: u128,
+        /// The whole frame (`unrepresentable-value` above `2^127 - 1` in
+        /// magnitude); negative only from version 0.6 (`decimal-text` before).
+        frame: i128,
         /// The part of a frame after it, below 1; `None` is `0/1`.
         remainder: Option<TypedFraction>,
     },
-    /// `seconds x sample_rate` frames, exactly: any fraction of at least 0.
-    Seconds(TypedFraction),
+    /// `seconds x sample_rate` frames, exactly: any fraction, negative only from
+    /// version 0.6 (`decimal-text` before).
+    Seconds(TypedSignedFraction),
 }
 
 /// A `locate` request in the Rust caller's form (contract 0.3): the timeline
@@ -1670,10 +1842,10 @@ fn typed_signed_fraction(
 fn typed_time(time: TypedTime) -> Result<TimeInput, ContractError> {
     Ok(match time {
         TypedTime::Frame { frame, remainder } => TimeInput::Frame {
-            frame: typed_exact(frame)?,
+            frame: typed_frame(frame)?,
             remainder: remainder.map(typed_fraction).transpose()?,
         },
-        TypedTime::Seconds(fraction) => TimeInput::Seconds(typed_fraction(fraction)?),
+        TypedTime::Seconds(fraction) => TimeInput::Seconds(typed_signed_fraction(fraction)?),
     })
 }
 
@@ -1887,6 +2059,7 @@ fn answer_gated<T>(
 /// any time (decision D5).
 pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractError> {
     answer_gated(&request.version, Operation::Locate, || {
+        gate_locate_positions(request)?;
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -1900,8 +2073,14 @@ pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractEr
         let built = timeline
             .build()
             .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
-        let located = locate_times(&built, &times, &divisions, rounding, limits::BAR_NUMBER)
-            .map_err(|error| map_timing_error(error, "times"))?;
+        let located = locate_times(
+            &built,
+            &times,
+            &divisions,
+            rounding,
+            bar_bounds(&request.version),
+        )
+        .map_err(|error| map_timing_error(error, "times"))?;
         Ok(locate_text(request.version.as_str(), &located))
     })
 }
@@ -1926,16 +2105,42 @@ pub fn answer_offset(request: &OffsetRequest) -> Result<OffsetResult, ContractEr
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let items = validate_offset_items(&request.items, timeline.beat_grouping.len())?;
+        let items = validate_offset_items(
+            &request.items,
+            timeline.beat_grouping.len(),
+            request.version.position_domain(),
+        )?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
         let built = timeline
             .build()
             .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
-        let resolved = offset_items(&built, &items, &divisions, rounding, limits::BAR_NUMBER)
-            .map_err(|error| map_timing_error(error, "items"))?;
+        let resolved = offset_items(
+            &built,
+            &items,
+            &divisions,
+            rounding,
+            bar_bounds(&request.version),
+        )
+        .map_err(|error| map_timing_error(error, "items"))?;
         Ok(offset_text(request.version.as_str(), &resolved))
     })
+}
+
+/// The signs a `locate` request may not carry at its version.
+fn gate_locate_positions(request: &LocateRequest) -> Result<(), ContractError> {
+    let domain = request.version.position_domain();
+    for (index, time) in request.times.iter().enumerate() {
+        match time {
+            TimeInput::Frame { frame, .. } => {
+                gate_frame(domain, frame, &format!("times[{index}].frame"))?;
+            }
+            TimeInput::Seconds(seconds) => {
+                gate_seconds(domain, seconds, &format!("times[{index}].seconds"))?;
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Maps a failed item to the contract's error. `list` is `times` or `items`.
@@ -1951,6 +2156,10 @@ fn map_timing_error(error: TimingError, list: &str) -> ContractError {
             ItemFault::LocatedBar => ContractError::located_bar_limit(&format!("{list}[{index}]")),
             ItemFault::TickBar => ContractError::tick_bar_limit(&format!("{list}[{index}]")),
             ItemFault::BeforeOrigin => ContractError::before_origin(&format!("{list}[{index}].by")),
+            ItemFault::PreRoll if list == "times" => {
+                ContractError::pre_roll_limit(&format!("{list}[{index}]"))
+            }
+            ItemFault::PreRoll => ContractError::pre_roll_limit(&format!("{list}[{index}].by")),
             ItemFault::OffsetBar => ContractError::offset_bar_limit(&format!("{list}[{index}].by")),
             ItemFault::Exact(ExactError::Overflow) => {
                 ContractError::unrepresentable_at(&format!("{list}[{index}]"))
@@ -1969,22 +2178,6 @@ fn signed_value(text: &SignedExactText, path: &str) -> Result<i128, ContractErro
     text.to_string()
         .parse()
         .map_err(|_| ContractError::engine_failure())
-}
-
-/// A fraction of any size at `path` that has no range, such as the `seconds` of
-/// a time: the numerator and then the denominator are judged against the bound,
-/// then a denominator of 0 (`positive-whole-number`). Lowest terms.
-fn validate_unranged_fraction(
-    path: &str,
-    fraction: &FractionInput,
-) -> Result<ExactFraction, ContractError> {
-    let numerator = exact_value(&fraction.numerator, &format!("{path}.numerator"))?;
-    let denominator_path = format!("{path}.denominator");
-    let denominator = exact_value(&fraction.denominator, &denominator_path)?;
-    if denominator == 0 {
-        return Err(ContractError::denominator_positive(&denominator_path));
-    }
-    ExactFraction::new(numerator, denominator).map_err(|_| ContractError::engine_failure())
 }
 
 /// The amount of a duration at `path` (`items[0].by.amount`): the signed
@@ -2017,7 +2210,7 @@ fn validate_times(times: &[TimeInput]) -> Result<Vec<crate::timing::TimeInput>, 
             let path = format!("times[{index}]");
             match time {
                 TimeInput::Frame { frame, remainder } => {
-                    let whole = exact_value(frame, &format!("{path}.frame"))?;
+                    let whole = signed_value(frame, &format!("{path}.frame"))?;
                     let remainder = match remainder {
                         Some(fraction) => {
                             validate_fraction(&format!("{path}.remainder"), fraction)?
@@ -2030,7 +2223,7 @@ fn validate_times(times: &[TimeInput]) -> Result<Vec<crate::timing::TimeInput>, 
                         .map_err(|_| ContractError::engine_failure())
                 }
                 TimeInput::Seconds(fraction) => {
-                    validate_unranged_fraction(&format!("{path}.seconds"), fraction)
+                    validate_amount(&format!("{path}.seconds"), fraction)
                         .map(crate::timing::TimeInput::Seconds)
                 }
             }
@@ -2054,6 +2247,7 @@ const fn offset_unit(unit: DurationUnit) -> OffsetUnit {
 fn validate_offset_items(
     items: &[OffsetItem],
     spans: usize,
+    domain: PositionDomain,
 ) -> Result<Vec<OffsetInput>, ContractError> {
     if items.len() > limits::POINTS_PER_REQUEST {
         return Err(ContractError::entries_per_request("items"));
@@ -2063,7 +2257,7 @@ fn validate_offset_items(
         .enumerate()
         .map(|(index, item)| {
             let path = format!("items[{index}]");
-            let from = validate_coordinate(&format!("{path}.from"), &item.from, spans)?;
+            let from = validate_coordinate(&format!("{path}.from"), &item.from, spans, domain)?;
             let amount = validate_amount(&format!("{path}.by.amount"), &item.by.amount)?;
             let unit = DurationUnit::from_name(&item.by.unit)
                 .ok_or_else(|| ContractError::allowed_value(&format!("{path}.by.unit")))?;
@@ -2112,17 +2306,20 @@ fn offset_text(version: &str, resolved: &Resolved) -> OffsetResult {
 // ---------------------------------------------------------------------------
 
 /// The window of a typed `window` or `count` request: the half-open range of
-/// whole frames `[first_frame, end_frame_exclusive)`. Its parts are `u128`, so a
-/// value beyond `2^127 - 1` can be written and is refused at its own field path,
-/// as on the wire, never wrapped or narrowed.
+/// whole frames `[first_frame, end_frame_exclusive)`. Its parts are `i128`, so a
+/// value whose magnitude is beyond `2^127 - 1` (only `-2^127`) can be written and
+/// is refused at its own field path, as on the wire, never wrapped or narrowed;
+/// a negative part is read from version 0.6 only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypedWindow {
-    /// The first frame of the window.
-    pub first_frame: u128,
+    /// The first frame of the window: negative only from version 0.6
+    /// (`decimal-text` before), and no lower than the start of bar -999
+    /// (`limit-exceeded`, `pre-roll-bars`).
+    pub first_frame: i128,
     /// The first frame after the window: at or after `first_frame` (`invalid-field`,
     /// rule `allowed-range` at `window.endFrameExclusive`) and at most the endpoint
     /// of the timeline for the assignment (`limit-exceeded`, `bar-number`).
-    pub end_frame_exclusive: u128,
+    pub end_frame_exclusive: i128,
 }
 
 /// A `window` request in the Rust caller's form (contract 0.4): the timeline
@@ -2178,21 +2375,23 @@ pub struct TypedCountRequest {
 }
 
 /// An instant in a typed 0.4 request (the anchor and the points of `phase`, the
-/// anchor of `unphase` and `coincidence`): a coordinate, a frame or seconds. It is
-/// never negative.
+/// anchor of `unphase` and `coincidence`): a coordinate, a frame or seconds. A
+/// frame or an amount of seconds may be negative from version 0.6 only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TypedInstant {
     /// The time of that coordinate, as `resolve` computes it.
     Coordinate(TypedCoordinate),
     /// `frame + remainder` frames from the origin.
     Frame {
-        /// The whole frame (`unrepresentable-value` above `2^127 - 1`).
-        frame: u128,
+        /// The whole frame (`unrepresentable-value` above `2^127 - 1` in
+        /// magnitude); negative only from version 0.6 (`decimal-text` before).
+        frame: i128,
         /// The part of a frame after it, below 1; `None` is `0/1`.
         remainder: Option<TypedFraction>,
     },
-    /// `seconds x sample_rate` frames, exactly: any fraction of at least 0.
-    Seconds(TypedFraction),
+    /// `seconds x sample_rate` frames, exactly: any fraction, negative only from
+    /// version 0.6 (`decimal-text` before).
+    Seconds(TypedSignedFraction),
 }
 
 /// A cycle length in a typed 0.4 request: an amount above zero in a unit.
@@ -2297,8 +2496,8 @@ pub struct TypedCoincidenceRequest {
 
 fn typed_window(window: TypedWindow) -> Result<WindowSpec, ContractError> {
     Ok(WindowSpec {
-        first_frame: typed_exact(window.first_frame)?,
-        end_frame_exclusive: typed_exact(window.end_frame_exclusive)?,
+        first_frame: typed_frame(window.first_frame)?,
+        end_frame_exclusive: typed_frame(window.end_frame_exclusive)?,
     })
 }
 
@@ -2308,10 +2507,10 @@ fn typed_instant(instant: TypedInstant) -> Result<InstantInput, ContractError> {
             InstantInput::Coordinate(typed_coordinate(coordinate)?)
         }
         TypedInstant::Frame { frame, remainder } => InstantInput::Frame {
-            frame: typed_exact(frame)?,
+            frame: typed_frame(frame)?,
             remainder: remainder.map(typed_fraction).transpose()?,
         },
-        TypedInstant::Seconds(fraction) => InstantInput::Seconds(typed_fraction(fraction)?),
+        TypedInstant::Seconds(fraction) => InstantInput::Seconds(typed_signed_fraction(fraction)?),
     })
 }
 
@@ -2681,8 +2880,8 @@ pub fn answer_coincidence_typed(
 /// within `2^127 - 1` (judged as written, at their own paths), then the end must
 /// be at or after the first frame (`allowed-range` at `window.endFrameExclusive`).
 fn validate_window(window: &WindowSpec) -> Result<(i128, i128), ContractError> {
-    let first = exact_value(&window.first_frame, "window.firstFrame")?;
-    let end = exact_value(&window.end_frame_exclusive, "window.endFrameExclusive")?;
+    let first = signed_value(&window.first_frame, "window.firstFrame")?;
+    let end = signed_value(&window.end_frame_exclusive, "window.endFrameExclusive")?;
     if end < first {
         return Err(ContractError::window_end_before_first());
     }
@@ -2739,14 +2938,15 @@ fn validate_instant(
     path: &str,
     instant: &InstantInput,
     spans: usize,
+    domain: PositionDomain,
 ) -> Result<Instant, ContractError> {
     match instant {
         InstantInput::Coordinate(coordinate) => {
-            validate_coordinate(&format!("{path}.coordinate"), coordinate, spans)
+            validate_coordinate(&format!("{path}.coordinate"), coordinate, spans, domain)
                 .map(Instant::Coordinate)
         }
         InstantInput::Frame { frame, remainder } => {
-            let whole = exact_value(frame, &format!("{path}.frame"))?;
+            let whole = signed_value(frame, &format!("{path}.frame"))?;
             let remainder = match remainder {
                 Some(fraction) => validate_fraction(&format!("{path}.remainder"), fraction)?,
                 None => {
@@ -2758,15 +2958,19 @@ fn validate_instant(
                 .map_err(|_| ContractError::engine_failure())
         }
         InstantInput::Seconds(fraction) => {
-            validate_unranged_fraction(&format!("{path}.seconds"), fraction).map(Instant::Seconds)
+            validate_amount(&format!("{path}.seconds"), fraction).map(Instant::Seconds)
         }
     }
 }
 
 /// The anchor: the instant given, or the origin (bar 1, span 1, fraction 0).
-fn validate_anchor(anchor: Option<&InstantInput>, spans: usize) -> Result<Instant, ContractError> {
+fn validate_anchor(
+    anchor: Option<&InstantInput>,
+    spans: usize,
+    domain: PositionDomain,
+) -> Result<Instant, ContractError> {
     match anchor {
-        Some(instant) => validate_instant("anchor", instant, spans),
+        Some(instant) => validate_instant("anchor", instant, spans, domain),
         None => Ok(Instant::Coordinate(Coordinate::new(
             1,
             1,
@@ -2776,11 +2980,15 @@ fn validate_anchor(anchor: Option<&InstantInput>, spans: usize) -> Result<Instan
 }
 
 /// The instants of a `phase` request, each in order.
-fn validate_instants(points: &[InstantInput], spans: usize) -> Result<Vec<Instant>, ContractError> {
+fn validate_instants(
+    points: &[InstantInput],
+    spans: usize,
+    domain: PositionDomain,
+) -> Result<Vec<Instant>, ContractError> {
     points
         .iter()
         .enumerate()
-        .map(|(index, point)| validate_instant(&format!("points[{index}]"), point, spans))
+        .map(|(index, point)| validate_instant(&format!("points[{index}]"), point, spans, domain))
         .collect()
 }
 
@@ -2838,6 +3046,7 @@ fn map_cycle_error(error: CycleError, operation: CycleOperation) -> ContractErro
     match error {
         CycleError::Timeline(exact) => map_exact_error(exact),
         CycleError::Anchor(ItemFault::LocatedBar) => ContractError::located_bar_limit("anchor"),
+        CycleError::Anchor(ItemFault::PreRoll) => ContractError::pre_roll_limit("anchor"),
         CycleError::Anchor(ItemFault::Exact(ExactError::Overflow)) => {
             ContractError::unrepresentable_at("anchor")
         }
@@ -2854,6 +3063,12 @@ fn map_cycle_error(error: CycleError, operation: CycleOperation) -> ContractErro
             }
             (CycleOperation::Phase, ItemFault::Exact(ExactError::Overflow)) => {
                 ContractError::unrepresentable_at(&format!("points[{index}]"))
+            }
+            (CycleOperation::Phase, ItemFault::PreRoll) => {
+                ContractError::pre_roll_limit(&format!("points[{index}]"))
+            }
+            (CycleOperation::Unphase, ItemFault::PreRoll) => {
+                ContractError::pre_roll_limit(&format!("items[{index}].cycle"))
             }
             (CycleOperation::Unphase, ItemFault::BeforeOrigin) => {
                 ContractError::cycle_before_origin(&format!("items[{index}].cycle"))
@@ -2883,6 +3098,7 @@ fn map_cycle_error(error: CycleError, operation: CycleOperation) -> ContractErro
 /// by a validated request.
 fn map_window_error(error: WindowError) -> ContractError {
     match error {
+        WindowError::PreRoll => ContractError::pre_roll_limit("window.firstFrame"),
         WindowError::Endpoint => ContractError::window_endpoint_limit(),
         WindowError::TooManyPositions => ContractError::window_positions_limit(),
         WindowError::Exact(exact) => map_exact_error(exact),
@@ -3006,6 +3222,7 @@ fn check_entries(count: usize, field: &str) -> Result<(), ContractError> {
 /// returned for a refused window.
 pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractError> {
     answer_gated(&request.version, Operation::Window, || {
+        gate_window(request.version.position_domain(), &request.window)?;
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -3033,7 +3250,7 @@ pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractEr
             &divisions,
             assignment,
             rounding,
-            (limits::BAR_NUMBER, max_positions),
+            (bar_bounds(&request.version), max_positions),
         )
         .map_err(map_window_error)?;
         Ok(window_text(request.version.as_str(), window, &answered))
@@ -3048,6 +3265,7 @@ pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractEr
 /// One [`ContractError`], as for [`answer_window`] except the size.
 pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError> {
     answer_gated(&request.version, Operation::Count, || {
+        gate_window(request.version.position_domain(), &request.window)?;
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -3061,8 +3279,14 @@ pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError
         let built = timeline
             .build()
             .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
-        let counted = count_ticks(&built, window, &divisions, assignment, limits::BAR_NUMBER)
-            .map_err(map_window_error)?;
+        let counted = count_ticks(
+            &built,
+            window,
+            &divisions,
+            assignment,
+            bar_bounds(&request.version),
+        )
+        .map_err(map_window_error)?;
         Ok(count_text(request.version.as_str(), window, &counted))
     })
 }
@@ -3081,6 +3305,13 @@ pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError
 /// any point (decision D5).
 pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError> {
     answer_gated(&request.version, Operation::Phase, || {
+        let domain = request.version.position_domain();
+        if let Some(anchor) = &request.anchor {
+            gate_instant(domain, anchor, "anchor")?;
+        }
+        for (index, point) in request.points.iter().enumerate() {
+            gate_instant(domain, point, &format!("points[{index}]"))?;
+        }
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -3091,13 +3322,23 @@ pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError
         let spans = timeline.beat_grouping.len();
         check_entries(request.points.len(), "points")?;
         let cycle = validate_cycle_length("cycleLength", &request.cycle_length)?;
-        let anchor = validate_anchor(request.anchor.as_ref(), spans)?;
-        let points = validate_instants(&request.points, spans)?;
+        let anchor = validate_anchor(
+            request.anchor.as_ref(),
+            spans,
+            request.version.position_domain(),
+        )?;
+        let points = validate_instants(&request.points, spans, request.version.position_domain())?;
         let built = timeline
             .build()
             .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
-        let phased = phase_points(&built, cycle, &anchor, &points, limits::BAR_NUMBER)
-            .map_err(|error| map_cycle_error(error, CycleOperation::Phase))?;
+        let phased = phase_points(
+            &built,
+            cycle,
+            &anchor,
+            &points,
+            bar_bounds(&request.version),
+        )
+        .map_err(|error| map_cycle_error(error, CycleOperation::Phase))?;
         Ok(phase_text(request.version.as_str(), &phased))
     })
 }
@@ -3115,6 +3356,9 @@ pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError
 /// `items[i]`.
 pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, ContractError> {
     answer_gated(&request.version, Operation::Unphase, || {
+        if let Some(anchor) = &request.anchor {
+            gate_instant(request.version.position_domain(), anchor, "anchor")?;
+        }
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -3125,7 +3369,11 @@ pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, Contrac
         let spans = timeline.beat_grouping.len();
         check_entries(request.items.len(), "items")?;
         let cycle = validate_cycle_length("cycleLength", &request.cycle_length)?;
-        let anchor = validate_anchor(request.anchor.as_ref(), spans)?;
+        let anchor = validate_anchor(
+            request.anchor.as_ref(),
+            spans,
+            request.version.position_domain(),
+        )?;
         let items = validate_unphase_items(&request.items)?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
@@ -3138,7 +3386,7 @@ pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, Contrac
             &anchor,
             &items,
             (&divisions, rounding),
-            limits::BAR_NUMBER,
+            bar_bounds(&request.version),
         )
         .map_err(|error| map_cycle_error(error, CycleOperation::Unphase))?;
         Ok(unphase_text(request.version.as_str(), &unphased))
@@ -3170,6 +3418,9 @@ pub fn answer_coincidence(
     request: &CoincidenceRequest,
 ) -> Result<CoincidenceResult, ContractError> {
     answer_gated(&request.version, Operation::Coincidence, || {
+        if let Some(anchor) = &request.anchor {
+            gate_instant(request.version.position_domain(), anchor, "anchor")?;
+        }
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -3202,7 +3453,11 @@ pub fn answer_coincidence(
                 "cycleLengths[{index}].unit"
             )));
         }
-        let anchor = validate_anchor(request.anchor.as_ref(), spans)?;
+        let anchor = validate_anchor(
+            request.anchor.as_ref(),
+            spans,
+            request.version.position_domain(),
+        )?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
         let built = timeline
@@ -3214,7 +3469,7 @@ pub fn answer_coincidence(
             &anchor,
             count,
             (&divisions, rounding),
-            limits::BAR_NUMBER,
+            bar_bounds(&request.version),
         )
         .map_err(|error| map_cycle_error(error, CycleOperation::Coincidence))?;
         Ok(coincidence_text(request.version.as_str(), &answered))

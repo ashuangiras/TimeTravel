@@ -1,0 +1,20 @@
+{
+  "name": "grid-start-bar-0-nearest-frames",
+  "description": "40 BPM at 1 Hz, bar 0, division 1 with frameRounding nearest: the ticks at -6, -4.5, -3 and -1.5 have nearest frames -6, -4, -3 and -1 (an exact half goes to the later frame).",
+  "request": {"version":"0.6","tempo":{"value":"40","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1,"startBar":0,"barCount":1,"divisions":[1],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.6",
+    "range": {"startBar":0,"barCount":1,"firstFrame":"-6","endFrameExclusive":"0","frameCount":"6"},
+    "bars": [
+      {"bar":0,"start":{"frame":"-6","remainder":{"numerator":"0","denominator":"1"},"nearestFrame":"-6"},"end":{"frame":"0","remainder":{"numerator":"0","denominator":"1"},"nearestFrame":"0"},"beatSpans":[{"span":1,"start":{"frame":"-6","remainder":{"numerator":"0","denominator":"1"},"nearestFrame":"-6"},"end":{"frame":"-5","remainder":{"numerator":"1","denominator":"2"},"nearestFrame":"-4"}},{"span":2,"start":{"frame":"-5","remainder":{"numerator":"1","denominator":"2"},"nearestFrame":"-4"},"end":{"frame":"-3","remainder":{"numerator":"0","denominator":"1"},"nearestFrame":"-3"}},{"span":3,"start":{"frame":"-3","remainder":{"numerator":"0","denominator":"1"},"nearestFrame":"-3"},"end":{"frame":"-2","remainder":{"numerator":"1","denominator":"2"},"nearestFrame":"-1"}},{"span":4,"start":{"frame":"-2","remainder":{"numerator":"1","denominator":"2"},"nearestFrame":"-1"},"end":{"frame":"0","remainder":{"numerator":"0","denominator":"1"},"nearestFrame":"0"}}]}
+    ],
+    "positions": [
+      {"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-6","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-6","denominator":"1"},"frames":["-6"],"nearestFrame":"-6","divisions":[1]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-5","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"-9","denominator":"2"},"frames":["-5","-4"],"nearestFrame":"-4","divisions":[1]},
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-3","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-3","denominator":"1"},"frames":["-3"],"nearestFrame":"-3","divisions":[1]},
+      {"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-2","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"-3","denominator":"2"},"frames":["-2","-1"],"nearestFrame":"-1","divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

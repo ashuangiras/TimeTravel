@@ -1,0 +1,15 @@
+{
+  "name": "reexpress-nearest-translates-by-whole-frames",
+  "description": "nearest(t + k) = nearest(t) + k: -4 1/3 and 3 1/3 differ by 7 and so do their nearest frames; so do -4 2/3 and 3 2/3.",
+  "request": {"version":"0.6","operation":"reexpress","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"frame":"-4","remainder":{"numerator":"1","denominator":"3"}},{"frame":"3","remainder":{"numerator":"1","denominator":"3"}},{"frame":"-4","remainder":{"numerator":"2","denominator":"3"}},{"frame":"3","remainder":{"numerator":"2","denominator":"3"}}],"sampleRates":[48000],"frameRounding":"nearest"},
+  "expected": {
+    "kind": "reexpress-result",
+    "version": "0.6",
+    "points": [
+      {"elapsedSeconds":{"numerator":"-11","denominator":"144000"},"atRates":[{"sampleRate":48000,"time":{"frame":"-4","remainder":{"numerator":"1","denominator":"3"}},"frames":["-4","-3"],"nearestFrame":"-4"}]},
+      {"elapsedSeconds":{"numerator":"1","denominator":"14400"},"atRates":[{"sampleRate":48000,"time":{"frame":"3","remainder":{"numerator":"1","denominator":"3"}},"frames":["3","4"],"nearestFrame":"3"}]},
+      {"elapsedSeconds":{"numerator":"-1","denominator":"14400"},"atRates":[{"sampleRate":48000,"time":{"frame":"-4","remainder":{"numerator":"2","denominator":"3"}},"frames":["-4","-3"],"nearestFrame":"-3"}]},
+      {"elapsedSeconds":{"numerator":"11","denominator":"144000"},"atRates":[{"sampleRate":48000,"time":{"frame":"3","remainder":{"numerator":"2","denominator":"3"}},"frames":["3","4"],"nearestFrame":"4"}]}
+    ]
+  }
+}

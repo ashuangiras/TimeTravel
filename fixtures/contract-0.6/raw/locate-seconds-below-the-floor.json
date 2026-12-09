@@ -1,0 +1,8 @@
+{
+  "name": "locate-seconds-below-the-floor",
+  "description": "-20,000,001/10,000 s (just below -2,000 s) is below the start of bar -999.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"seconds\":{\"numerator\":\"-20000001\",\"denominator\":\"10000\"}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "times[0]",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Times[0] is more than 1000 bars before bar 1." }
+}

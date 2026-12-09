@@ -62,8 +62,9 @@ pub struct BoundaryPoint {
 /// A position's bar, beat span and exact fraction of that span.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MusicalCoordinate {
-    /// The bar number, counting from 1.
-    pub bar: u64,
+    /// The bar number, counting from 1; from contract 0.6 bar 0 and below are the
+    /// bars before bar 1.
+    pub bar: i64,
     /// The beat-span number within the bar, counting from 1: one span per
     /// entry of the request's beat grouping.
     pub span: u64,
@@ -83,7 +84,7 @@ pub struct MusicalCoordinate {
 #[serde(rename_all = "camelCase")]
 pub struct Range {
     /// The first bar.
-    pub start_bar: u64,
+    pub start_bar: i64,
     /// The number of bars.
     pub bar_count: u64,
     /// The first whole frame at or after the range start.
@@ -113,7 +114,7 @@ pub struct BeatSpan {
 #[serde(rename_all = "camelCase")]
 pub struct Bar {
     /// The bar number.
-    pub bar: u64,
+    pub bar: i64,
     /// Where the bar starts.
     pub start: BoundaryPoint,
     /// Where the bar ends.

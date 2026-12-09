@@ -65,19 +65,18 @@ impl Denominators {
 /// up to, but not including, `to = min(1, (hi - start) / length)`.
 ///
 /// # Errors
-/// [`ExactError::DivisionByZero`] for a bar below 1 or a span the layout does not
-/// have.
+/// [`ExactError::DivisionByZero`] for a span the layout does not have.
 pub(crate) fn clip_span(
     layout: &BarLayout,
-    bar: u64,
+    bar: i64,
     span: usize,
     lo: &Num,
     hi: &Num,
 ) -> Result<Option<(Num, Num)>, ExactError> {
     let start = layout.span_start(span).ok_or(ExactError::DivisionByZero)?;
     let length = layout.span_length(span).ok_or(ExactError::DivisionByZero)?;
-    let bars_before = bar.checked_sub(1).ok_or(ExactError::DivisionByZero)?;
-    let span_start = Num::from_integer(i128::from(bars_before))
+    let bars_before = i128::from(bar).saturating_sub(1);
+    let span_start = Num::from_integer(bars_before)
         .times(layout.bar_length())?
         .plus(start)?;
     let zero = Num::from_integer(0);
@@ -106,54 +105,57 @@ pub(crate) fn clip_span(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Bars {
     /// The first bar the interval overlaps.
-    pub(crate) first: u64,
+    pub(crate) first: i64,
     /// The last bar the interval overlaps.
-    pub(crate) last: u64,
+    pub(crate) last: i64,
     /// The first bar wholly inside the interval.
-    pub(crate) whole_first: u64,
+    pub(crate) whole_first: i64,
     /// The last bar wholly inside the interval; below `whole_first` when none.
-    pub(crate) whole_last: u64,
+    pub(crate) whole_last: i64,
 }
 
 impl Bars {
-    /// The bars of the exact interval `[lo, hi)`, which is not empty and does not
-    /// start below 0.
+    /// The bars of the exact interval `[lo, hi)`, which is not empty. It may
+    /// start before bar 1 (contract 0.6), in bar 0 or below.
     pub(crate) fn of(bar_length: &Num, lo: &Num, hi: &Num) -> Result<Self, ExactError> {
         let from = lo.divided_by(bar_length)?;
         let to = hi.divided_by(bar_length)?;
         Ok(Self {
             first: from
-                .floor_u64()
+                .floor_i64()
                 .checked_add(1)
                 .ok_or(ExactError::Overflow)?,
-            last: to.ceil_u64()?,
+            last: to.ceil_i64()?,
             whole_first: from
-                .ceil_u64()?
+                .ceil_i64()?
                 .checked_add(1)
                 .ok_or(ExactError::Overflow)?,
-            whole_last: to.floor_u64(),
+            whole_last: to.floor_i64(),
         })
     }
 
     /// The number of bars wholly inside the interval.
     pub(crate) fn whole_count(&self) -> u64 {
         if self.whole_last >= self.whole_first {
-            self.whole_last
-                .saturating_sub(self.whole_first)
-                .saturating_add(1)
+            u64::try_from(
+                i128::from(self.whole_last)
+                    .saturating_sub(i128::from(self.whole_first))
+                    .saturating_add(1),
+            )
+            .unwrap_or(u64::MAX)
         } else {
             0
         }
     }
 
     /// Whether `bar` is wholly inside the interval.
-    pub(crate) const fn is_whole(&self, bar: u64) -> bool {
+    pub(crate) const fn is_whole(&self, bar: i64) -> bool {
         bar >= self.whole_first && bar <= self.whole_last
     }
 
     /// The bars the interval cuts: the first and the last it overlaps, when they
     /// are not whole (once each).
-    pub(crate) fn cut_bars(&self) -> Vec<u64> {
+    pub(crate) fn cut_bars(&self) -> Vec<i64> {
         let mut cut = Vec::with_capacity(2);
         for bar in [self.first, self.last] {
             if !self.is_whole(bar) && !cut.contains(&bar) {
@@ -242,8 +244,8 @@ impl<'a> Counter<'a> {
 
     /// The distinct ticks whose exact time lies in `[lo, hi)`: the bars wholly
     /// inside are counted once and multiplied, the (at most two) bars the
-    /// interval cuts are clipped span by span. `lo` is at least 0 and the
-    /// interval is already cut to the timeline.
+    /// interval cuts are clipped span by span. The interval is already cut to
+    /// the timeline.
     pub(crate) fn total(&self, lo: &Num, hi: &Num) -> Result<u128, ExactError> {
         if hi.compare(lo) != Ordering::Greater {
             return Ok(0);

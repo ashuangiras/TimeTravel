@@ -1,0 +1,19 @@
+{
+  "name": "unphase-anchor-before-origin",
+  "description": "A cycle of 24,000 frames anchored at frame -48,000: cycles 0 to 3 reach the origin and cycle -1 is before the anchor.",
+  "request": {"version":"0.6","operation":"unphase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"24000","denominator":"1"},"unit":"frames"},"items":[{"cycle":"0","phase":{"numerator":"0","denominator":"1"}},{"cycle":"2","phase":{"numerator":"0","denominator":"1"}},{"cycle":"3","phase":{"numerator":"1","denominator":"2"}},{"cycle":"-1","phase":{"numerator":"0","denominator":"1"}}],"anchor":{"frame":"-48000"}},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.6",
+    "cycleFrames": {"numerator":"24000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "24000",
+    "points": [
+      {"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-48000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"1"},"frames":["-48000"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"36000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"4"},"frames":["36000"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-72000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-3","denominator":"2"},"frames":["-72000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

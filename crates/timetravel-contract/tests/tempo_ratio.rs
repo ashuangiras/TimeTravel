@@ -16,19 +16,19 @@ fn version(text: &str) -> ContractVersion {
 }
 
 #[test]
-fn tempo_ratio_the_supported_versions_are_0_1_to_0_5_and_0_1_stays_the_error_version() {
+fn tempo_ratio_the_supported_versions_are_0_1_to_0_6_and_0_1_stays_the_error_version() {
     assert_eq!(
         SUPPORTED_VERSIONS.as_slice(),
-        ["0.1", "0.2", "0.3", "0.4", "0.5"]
+        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
     );
-    assert_eq!(LATEST_VERSION, "0.5");
+    assert_eq!(LATEST_VERSION, "0.6");
     assert_eq!(CURRENT_VERSION, "0.1");
-    assert_eq!(ContractVersion::latest().as_str(), "0.5");
+    assert_eq!(ContractVersion::latest().as_str(), "0.6");
     assert_eq!(ContractVersion::current().as_str(), "0.1");
-    for supported in ["0.1", "0.2", "0.3", "0.4", "0.5"] {
+    for supported in ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"] {
         assert!(version(supported).is_supported(), "{supported}");
     }
-    for unsupported in ["0.6", "0.9", "0.05", "0.50", "1.0", "99.0"] {
+    for unsupported in ["0.7", "0.9", "0.05", "0.50", "1.0", "99.0"] {
         assert!(!version(unsupported).is_supported(), "{unsupported}");
     }
 }
@@ -52,7 +52,7 @@ fn tempo_ratio_only_0_5_reads_a_ratio() {
     assert_eq!(version("0.5").tempo_forms(), TempoForms::DecimalOrRatio);
     // A version this build does not support never reaches the tempo; if asked,
     // it reads no ratio.
-    for unsupported in ["0.6", "99.0"] {
+    for unsupported in ["0.7", "99.0"] {
         assert_eq!(
             version(unsupported).tempo_forms(),
             TempoForms::DecimalOnly,
@@ -89,9 +89,9 @@ fn tempo_ratio_the_new_errors_have_the_contract_wording() {
 }
 
 #[test]
-fn tempo_ratio_the_unsupported_version_error_lists_five_versions() {
+fn tempo_ratio_the_unsupported_version_error_lists_six_versions() {
     assert_eq!(
-        encode_error(&ContractError::unsupported_version("0.6")),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"0.6","code":"unsupported-version","message":"Contract version 0.6 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+        encode_error(&ContractError::unsupported_version("0.7")),
+        r#"{"kind":"error","version":"0.1","requestedVersion":"0.7","code":"unsupported-version","message":"Contract version 0.7 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
     );
 }

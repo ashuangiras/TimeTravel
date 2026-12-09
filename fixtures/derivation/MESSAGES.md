@@ -113,3 +113,43 @@ with `"supportedVersions":["0.1","0.2","0.3","0.4","0.5"]`. Envelope `version` s
 | `greater-than-zero` (numerator) | the existing tempo message |
 
 A slash at 0.1 to 0.4 keeps the existing `tempo-text` message, carrying the request's version.
+
+## Contract 0.6: the pre-roll and signed-text messages
+
+Two wordings are new in use at 0.6; both are written by `crates/timetravel-contract/src/messages.rs` (`pre_roll_limit`
+and `signed_decimal_text`) and appear verbatim in `fixtures/contract-0.6/raw/`. The style is the one above: the
+field's label first and capitalised, the path shown as words, the wrong value never echoed.
+
+**`pre-roll-bars`** (`limit-exceeded`, `limit` `{"name":"pre-roll-bars","value":"1000"}`): "{Label} is more than 1000
+bars before bar 1." The number is written without a thousands separator, as in "Sample rate is above the limit of
+1000000." The wording is the same at every path:
+
+| `field` | Message |
+|---|---|
+| `startBar` | Start bar is more than 1000 bars before bar 1. |
+| `points[0].bar` (`resolve`) | Points[0] bar is more than 1000 bars before bar 1. |
+| `points[1].coordinate.bar` (`reexpress`, `phase`) | Points[1] coordinate bar is more than 1000 bars before bar 1. |
+| `items[0].from.bar` (`offset`) | Items[0] from bar is more than 1000 bars before bar 1. |
+| `anchor.coordinate.bar` | Anchor coordinate bar is more than 1000 bars before bar 1. |
+| `anchor` (a frame or seconds) | Anchor is more than 1000 bars before bar 1. |
+| `points[1]` (a `phase` instant) | Points[1] is more than 1000 bars before bar 1. |
+| `times[0]` (`locate`) | Times[0] is more than 1000 bars before bar 1. |
+| `items[0].by` (`offset`) | Items[0] by is more than 1000 bars before bar 1. |
+| `items[0].cycle` (`unphase`) | Items[0] cycle is more than 1000 bars before bar 1. |
+| `window.firstFrame` (`window`, `count`) | Window first frame is more than 1000 bars before bar 1. |
+
+**Signed `decimal-text`** (`invalid-field`, rule `decimal-text`): "{Label} must be written as digits with an
+optional minus sign, no leading zeros, such as 3, 0 or -3." This is the 0.3 wording of a signed amount and of an
+`unphase` cycle; at 0.6 it also covers `times[0].frame`, `times[0].seconds.numerator`, `points[0].frame`
+(`reexpress`), `anchor.frame` and `points[0].frame` of a `phase` request, `window.firstFrame` ("Window first frame
+…") and `window.endFrameExclusive` ("Window end frame …"). An unsigned value keeps the unsigned wording ("… with no
+sign and no leading zeros, such as 3 or 0."): a `remainder` numerator, a fraction's denominator and a cycle
+length's amount, at every version. At 0.1 to 0.5 the fields above keep the unsigned wording too.
+
+**The version error** at 0.6: `Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3,
+0.4, 0.5, 0.6.` with `"supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]`; the envelope `version` stays
+`"0.1"`.
+
+`unrepresentable-value` for a written magnitude above 2^127 − 1 keeps its wording ("A required exact value is too
+large to represent.", rule `exact-value-bound`, limit `exact-integer-magnitude`), at the value's own path.
+`before-origin` keeps its wording ("… lands before the start of bar 1.") at 0.3 to 0.5 and is not used at 0.6.

@@ -759,11 +759,11 @@ fn compat_version_99_0_is_the_one_baseline_line_that_changes() {
         .expect("an error line holds its text");
     let (message_old, message_new) = (
         "Supported versions: 0.1.",
-        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
@@ -784,7 +784,7 @@ fn compat_version_99_0_is_the_one_baseline_line_that_changes() {
         concat!(
             r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","#,
             r#""code":"unsupported-version","message":"Contract version 99.0 is not supported. "#,
-            r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}"#
+            r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
         ),
         "the literal expected response"
     );

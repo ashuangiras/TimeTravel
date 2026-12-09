@@ -1,0 +1,8 @@
+{
+  "name": "resolve-bar-minus-1000",
+  "description": "A coordinate in bar -1000 is refused at its bar.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":-1000,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "points[0].bar",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Points[0] bar is more than 1000 bars before bar 1." }
+}

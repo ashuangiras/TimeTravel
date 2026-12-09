@@ -1,0 +1,8 @@
+{
+  "name": "locate-frame-at-the-largest-magnitude-is-below-the-floor",
+  "description": "A frame of magnitude 2^127 - 1 is within the written bound, so the refusal is the derived one: it is far below the lowest time.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"-170141183460469231731687303715884105727\"}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "times[0]",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Times[0] is more than 1000 bars before bar 1." }
+}

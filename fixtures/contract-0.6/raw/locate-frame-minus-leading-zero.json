@@ -1,0 +1,7 @@
+{
+  "name": "locate-frame-minus-leading-zero",
+  "description": "The frame text \"-01\" is not canonical signed text.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"-01\"}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "invalid-field", "field": "times[0].frame", "rule": "decimal-text",
+                "message": "Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3." }
+}

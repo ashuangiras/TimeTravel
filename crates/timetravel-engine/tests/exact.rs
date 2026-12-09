@@ -175,11 +175,19 @@ fn exact_frame_position_holds_a_whole_frame_and_a_remainder() {
     assert_eq!(on_frame.frames(), Ok(vec![4_800]));
     assert_eq!(on_frame.nearest_frame(), Ok(4_800));
 
-    assert_eq!(
-        FramePosition::from_fraction(frac(-1, 2)),
-        Err(ExactError::Negative),
-        "a position before the origin has no whole-frame address"
-    );
+    // A position before the origin has a negative whole frame and a remainder in [0, 1):
+    // -1/2 is frame -1 and 1/2, and its nearest frame is the later one (0).
+    let before = FramePosition::from_fraction(frac(-1, 2)).unwrap();
+    assert_eq!(before.frame(), -1);
+    assert_eq!(parts(before.remainder()), (1, 2));
+    assert_eq!(before.frames(), Ok(vec![-1, 0]));
+    assert_eq!(before.nearest_frame(), Ok(0));
+    // -24000/7 is -3428 4/7: frame -3429, remainder 3/7, nearest frame -3429.
+    let seventh = FramePosition::from_fraction(frac(-24_000, 7)).unwrap();
+    assert_eq!(seventh.frame(), -3_429);
+    assert_eq!(parts(seventh.remainder()), (3, 7));
+    assert_eq!(seventh.nearest_frame(), Ok(-3_429));
+    assert_eq!(seventh.to_fraction(), Ok(frac(-24_000, 7)));
 }
 
 /// A tiny deterministic generator, so the property test needs no extra crate.
@@ -657,12 +665,17 @@ fn exact_split_time_keeps_whole_and_remainder_apart() {
         SplitTime::new(10, frac(7, 2)).map(split_parts),
         Ok((13, (1, 2)))
     );
-    // A time before the origin has no whole-frame address.
+    // A time before the origin has a negative whole frame and a remainder in [0, 1).
     assert_eq!(
-        SplitTime::from_fraction(frac(-1, 2)),
-        Err(ExactError::Negative)
+        SplitTime::from_fraction(frac(-1, 2)).map(split_parts),
+        Ok((-1, (1, 2)))
     );
-    assert_eq!(SplitTime::new(-1, frac(1, 2)), Err(ExactError::Negative));
+    assert_eq!(
+        SplitTime::new(-1, frac(1, 2)).map(split_parts),
+        Ok((-1, (1, 2)))
+    );
+    // The remainder is never negative.
+    assert_eq!(SplitTime::new(0, frac(-1, 2)), Err(ExactError::Negative));
     assert_eq!(SplitTime::new(1, frac(-1, 2)), Err(ExactError::Negative));
 }
 
@@ -1028,8 +1041,9 @@ fn exact_num_to_a_split_time_applies_the_bound_to_the_whole_frame_and_the_remain
     let split = wide.to_split_time().expect("both parts fit");
     assert_eq!(split.whole(), 1_i128 << 100);
     assert_eq!(parts(split.remainder()), (1, MAX_MAGNITUDE));
-    // A time before the origin has no split form.
-    assert_eq!(num(-1, 3).to_split_time().err(), Some(ExactError::Negative));
+    // A time before the origin has a negative whole frame: -1/3 is frame -1 and 2/3.
+    let before = num(-1, 3).to_split_time().expect("a split time");
+    assert_eq!((before.whole(), parts(before.remainder())), (-1, (2, 3)));
     // And a split time becomes a Num again, exactly.
     let again = Num::from_split_time(&split).expect("a number");
     assert_eq!(again, wide);
@@ -1139,8 +1153,15 @@ fn exact_layout_locates_the_inverse_of_resolve_on_a_whole_frame_timeline() {
     let located = layout.locate(&num(24_000, 7)).expect("located");
     assert_eq!((located.bar(), located.span()), (1, 0));
     assert_eq!(located.fraction(), &num(1, 7));
-    // A time before the origin has no coordinate.
-    assert_eq!(layout.locate(&num(-1, 3)).err(), Some(ExactError::Negative));
+    // A time before the origin is in bar 0: 1/3 of a frame before bar 1 is the last
+    // part of the last span of bar 0.
+    let before = layout.locate(&num(-1, 3)).expect("located");
+    assert_eq!((before.bar(), before.span()), (0, 3));
+    assert_eq!(before.fraction(), &num(71_999, 72_000));
+    // And the start of bar 0 is bar 0, span 0 (a time on a bar line is in the later bar).
+    let line = layout.locate(&int(-96_000)).expect("located");
+    assert_eq!((line.bar(), line.span()), (0, 0));
+    assert_eq!(line.fraction(), &int(0));
 }
 
 #[test]
@@ -1154,7 +1175,7 @@ fn exact_layout_resolve_and_locate_are_inverse_where_the_bar_line_is_between_fra
     let located = layout.locate(&before).expect("located");
     assert_eq!((located.bar(), located.span()), (1, 2));
     // Every coordinate round-trips through its time, in many bars.
-    for bar in [1_u64, 2, 3, 1_000, 1_010_000] {
+    for bar in [1_i64, 2, 3, 1_000, 1_010_000] {
         for span in 0..3_usize {
             for fraction in [num(0, 1), num(1, 7), num(2, 3), num(496_124, 496_125)] {
                 let time = layout.time_of(bar, span, &fraction).expect("a time");
@@ -1175,18 +1196,18 @@ fn exact_layout_the_bar_number_saturates_and_its_remainder_is_still_exact() {
     // beyond 64 bits. The bar saturates; nothing wraps or panics.
     let layout = BarLayout::new(frac(1, 32), &[frac(1, 32)]).expect("a layout");
     let located = layout.locate(&int(MAX_MAGNITUDE)).expect("located");
-    assert_eq!(located.bar(), u64::MAX);
+    assert_eq!(located.bar(), i64::MAX);
     assert_eq!(located.span(), 0);
     assert_eq!(located.fraction(), &int(0));
-    // The last bar a u64 can hold, and the first one beyond it.
+    // The last bar an i64 can hold, and the first one beyond it.
     let at = |bars: u128| {
         let time = ok(num(1, 32).times(&int(i128::try_from(bars).expect("fits"))));
         layout.locate(&time).expect("located").bar()
     };
     assert_eq!(at(0), 1);
     assert_eq!(at(1_010_000), 1_010_001);
-    assert_eq!(at(u128::from(u64::MAX) - 1), u64::MAX);
-    assert_eq!(at(u128::from(u64::MAX)), u64::MAX);
+    assert_eq!(at(u128::from(i64::MAX.unsigned_abs()) - 1), i64::MAX);
+    assert_eq!(at(u128::from(i64::MAX.unsigned_abs())), i64::MAX);
 }
 
 #[test]
@@ -1234,15 +1255,14 @@ fn exact_layout_counts_spans_and_locates_a_span_count() {
     let located = layout.locate_span_count(&int(9)).expect("located");
     assert_eq!((located.bar(), located.span()), (4, 0));
     assert_eq!(located.fraction(), &int(0));
-    // Before the first span there is nothing.
-    assert_eq!(
-        layout.locate_span_count(&num(-1, 3)).err(),
-        Some(ExactError::Negative)
-    );
+    // Before the first span is bar 0: a count of -1/3 is two thirds of the last of its three spans.
+    let before = layout.locate_span_count(&num(-1, 3)).expect("located");
+    assert_eq!((before.bar(), before.span()), (0, 2));
+    assert_eq!(before.fraction(), &num(2, 3));
     // A span count beyond any bar saturates the bar and keeps the rest exact.
     let huge = ok(int(MAX_MAGNITUDE).times(&int(MAX_MAGNITUDE)));
     let located = layout.locate_span_count(&huge).expect("located");
-    assert_eq!(located.bar(), u64::MAX);
+    assert_eq!(located.bar(), i64::MAX);
 }
 
 #[test]
@@ -1252,7 +1272,8 @@ fn exact_layout_an_empty_or_inconsistent_layout_is_an_error_value_not_a_panic() 
     // A coordinate that names no span is reported, never indexed.
     let layout = layout_ta();
     assert!(layout.time_of(1, 4, &int(0)).is_err());
-    assert!(layout.time_of(0, 0, &int(0)).is_err());
+    // Bar 0 is the bar before bar 1 (contract 0.6): it starts one bar before the origin.
+    assert_eq!(layout.time_of(0, 0, &int(0)), Ok(int(-96_000)));
 }
 
 #[test]
@@ -1303,7 +1324,7 @@ fn exact_property_layout_locate_agrees_with_an_independent_model_on_wide_values(
         assert_eq!(model_of(located.fraction()), fraction, "case {case}");
         assert_eq!(
             bar_count.to_integer().to_string(),
-            (u128::from(located.bar()) - 1).to_string(),
+            (u128::try_from(located.bar()).expect("a bar") - 1).to_string(),
             "case {case}"
         );
         // And the way back.

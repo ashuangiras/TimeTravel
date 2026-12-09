@@ -261,7 +261,11 @@ fn fixtures_an_inverse_case_writes_the_resolve_request_for_the_pairs_it_is_asked
         assert_eq!(request.points.len(), case.pairs.len(), "{path}");
         assert_eq!(request.sample_rate, case.timeline.sample_rate, "{path}");
         for (point, pair) in request.points.iter().zip(&case.pairs) {
-            assert_eq!(point.bar.to_u64(), Some(pair.coordinate.bar), "{path}");
+            assert_eq!(
+                point.bar.to_i128(),
+                Some(i128::from(pair.coordinate.bar)),
+                "{path}"
+            );
             assert_eq!(point.span.to_u64(), Some(pair.coordinate.span), "{path}");
             assert_eq!(
                 point.fraction.numerator.as_str(),
@@ -564,7 +568,8 @@ fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_four_versio
             "0.2".to_owned(),
             "0.3".to_owned(),
             "0.4".to_owned(),
-            "0.5".to_owned()
+            "0.5".to_owned(),
+            "0.6".to_owned()
         ])
     );
 }
@@ -601,7 +606,7 @@ fn fixtures_an_inverse_case_writes_the_locate_request_for_the_pairs_it_is_asked_
                 match time {
                     timetravel_contract::TimeInput::Frame { frame, remainder } => {
                         assert!(!from_seconds, "{path}");
-                        assert_eq!(frame.as_str(), pair.time.frame, "{path}");
+                        assert_eq!(frame.to_string(), pair.time.frame, "{path}");
                         let remainder = remainder.as_ref().expect("a remainder");
                         assert_eq!(remainder.numerator.as_str(), pair.time.remainder.numerator);
                         assert_eq!(
@@ -611,7 +616,10 @@ fn fixtures_an_inverse_case_writes_the_locate_request_for_the_pairs_it_is_asked_
                     }
                     timetravel_contract::TimeInput::Seconds(seconds) => {
                         assert!(from_seconds, "{path}");
-                        assert_eq!(seconds.numerator.as_str(), pair.elapsed_seconds.numerator);
+                        assert_eq!(
+                            seconds.numerator.to_string(),
+                            pair.elapsed_seconds.numerator
+                        );
                         assert_eq!(
                             seconds.denominator.as_str(),
                             pair.elapsed_seconds.denominator

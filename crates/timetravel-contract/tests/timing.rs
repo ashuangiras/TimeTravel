@@ -16,9 +16,9 @@ use timetravel_contract::{
     Answer, AnswerOutcome, AnyRequest, ContractError, ContractVersion, DurationUnit, ErrorCode,
     ExactText, Fraction, FractionInput, FramePosition, LATEST_VERSION, LocateRequest, LocateResult,
     LocatedTime, MusicalCoordinate, OffsetRequest, OffsetResult, Operation, Position,
-    SUPPORTED_VERSIONS, SignedExactText, SignedFraction, TimeInput, UnavailableSpan, WholeNumber,
-    decode_answer, decode_any_request, decode_request, encode_answer, encode_answer_outcome,
-    encode_error, limits,
+    SUPPORTED_VERSIONS, SignedExactText, SignedFraction, SignedFractionInput, TimeInput,
+    UnavailableSpan, WholeNumber, decode_answer, decode_any_request, decode_request, encode_answer,
+    encode_answer_outcome, encode_error, limits,
 };
 
 const TIMELINE: &str = r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#;
@@ -100,6 +100,17 @@ fn exact(text: &str) -> ExactText {
     ExactText::parse(text).expect("canonical decimal text")
 }
 
+fn signed_exact(text: &str) -> SignedExactText {
+    SignedExactText::parse(text).expect("canonical signed decimal text")
+}
+
+fn signed_fraction_input(numerator: &str, denominator: &str) -> SignedFractionInput {
+    SignedFractionInput {
+        numerator: signed_exact(numerator),
+        denominator: exact(denominator),
+    }
+}
+
 fn fraction_input(numerator: &str, denominator: &str) -> FractionInput {
     FractionInput {
         numerator: exact(numerator),
@@ -119,22 +130,22 @@ fn invalid_field(field: &str, rule: &str, message: &str) -> String {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_supported_set_is_0_1_to_0_5_and_0_1_stays_the_error_version() {
+fn the_supported_set_is_0_1_to_0_6_and_0_1_stays_the_error_version() {
     assert_eq!(
         SUPPORTED_VERSIONS.as_slice(),
-        ["0.1", "0.2", "0.3", "0.4", "0.5"]
+        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
     );
-    assert_eq!(LATEST_VERSION, "0.5");
+    assert_eq!(LATEST_VERSION, "0.6");
     assert_eq!(timetravel_contract::CURRENT_VERSION, "0.1");
-    assert_eq!(ContractVersion::latest().as_str(), "0.5");
+    assert_eq!(ContractVersion::latest().as_str(), "0.6");
     assert_eq!(ContractVersion::current().as_str(), "0.1");
-    for supported in ["0.1", "0.2", "0.3", "0.4", "0.5"] {
+    for supported in ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"] {
         assert!(
             ContractVersion::parse(supported).is_some_and(|version| version.is_supported()),
             "{supported}"
         );
     }
-    for unsupported in ["0.6", "0.9", "0.03", "0.30", "1.0", "99.0"] {
+    for unsupported in ["0.7", "0.9", "0.03", "0.30", "1.0", "99.0"] {
         assert!(
             ContractVersion::parse(unsupported).is_some_and(|version| !version.is_supported()),
             "{unsupported}"
@@ -175,7 +186,7 @@ fn each_version_defines_its_own_set_of_operations() {
         ]
     );
     assert!(
-        names("0.6").is_empty(),
+        names("0.7").is_empty(),
         "an unsupported version defines none"
     );
     // The ten names are read and written back, exactly.
@@ -340,14 +351,14 @@ fn locate_decodes_both_time_forms_divisions_and_frame_rounding_and_keeps_exact_t
     let request = locate_of(&text);
     assert_eq!(request.version.as_str(), "0.3");
     assert_eq!(request.tempo.value, "120");
-    assert_eq!(request.sample_rate, WholeNumber::from(48_000));
+    assert_eq!(request.sample_rate, WholeNumber::from(48_000_u64));
     assert_eq!(request.divisions.len(), 3, "as supplied, with the repeat");
     assert_eq!(request.frame_rounding.as_deref(), Some("nearest"));
     assert_eq!(request.times.len(), 4);
     assert_eq!(
         request.times.first(),
         Some(&TimeInput::Frame {
-            frame: exact("4800"),
+            frame: signed_exact("4800"),
             remainder: None
         })
     );
@@ -355,13 +366,13 @@ fn locate_decodes_both_time_forms_divisions_and_frame_rounding_and_keeps_exact_t
     assert_eq!(
         request.times.get(1),
         Some(&TimeInput::Frame {
-            frame: exact("7"),
+            frame: signed_exact("7"),
             remainder: Some(fraction_input("2", "14"))
         })
     );
     assert_eq!(
         request.times.get(2),
-        Some(&TimeInput::Seconds(fraction_input("2", "14")))
+        Some(&TimeInput::Seconds(signed_fraction_input("2", "14")))
     );
     // A frame above 2^127 - 1 survives as text to its limit check.
     assert!(matches!(
@@ -522,7 +533,10 @@ fn locate_keeps_the_counts_ranges_zero_denominators_and_huge_components_for_step
         Some(TimeInput::Seconds(seconds)) if seconds.numerator.exceeds_bound() && seconds.denominator.exceeds_bound()
     ));
     let text = locate_doc("", "").replace("48000", "1000001");
-    assert_eq!(locate_of(&text).sample_rate, WholeNumber::from(1_000_001));
+    assert_eq!(
+        locate_of(&text).sample_rate,
+        WholeNumber::from(1_000_001_u64)
+    );
     // The value of divisions and frameRounding is not judged by the decoder.
     let request = locate_of(&locate_doc(
         "",
@@ -629,11 +643,11 @@ fn offset_decodes_items_with_every_field_and_keeps_exact_text() {
     ));
     assert_eq!(request.version.as_str(), "0.3");
     assert_eq!(request.items.len(), 5);
-    assert_eq!(request.divisions, vec![WholeNumber::from(3)]);
+    assert_eq!(request.divisions, vec![WholeNumber::from(3_u64)]);
     assert_eq!(request.frame_rounding.as_deref(), Some("nearest"));
     let first = request.items.first().expect("an item");
-    assert_eq!(first.from.bar, WholeNumber::from(1));
-    assert_eq!(first.from.span, WholeNumber::from(1));
+    assert_eq!(first.from.bar, WholeNumber::from(1_u64));
+    assert_eq!(first.from.span, WholeNumber::from(1_u64));
     assert_eq!(first.from.fraction, fraction_input("0", "1"));
     assert_eq!(first.by.unit, "bars");
     assert!(!first.by.amount.numerator.is_negative());
@@ -1092,8 +1106,8 @@ fn an_error_found_before_the_version_is_identified_carries_0_1_and_so_does_the_f
             br#"{"version":"v3","operation":"locate"}"#.to_vec(),
         ),
         (
-            "unsupported 0.6",
-            br#"{"version":"0.6","operation":"locate"}"#.to_vec(),
+            "unsupported 0.7",
+            br#"{"version":"0.7","operation":"locate"}"#.to_vec(),
         ),
         (
             "unsupported 0.9",
@@ -1116,13 +1130,13 @@ fn an_error_found_before_the_version_is_identified_carries_0_1_and_so_does_the_f
 }
 
 #[test]
-fn every_unsupported_version_lists_the_five_supported_versions_with_the_envelope_version_0_1() {
-    for requested in ["99.0", "0.6", "0.9", "1.0", "0.10", "0.30", "0.03"] {
+fn every_unsupported_version_lists_the_six_supported_versions_with_the_envelope_version_0_1() {
+    for requested in ["99.0", "0.7", "0.9", "1.0", "0.10", "0.30", "0.03"] {
         let text = format!(r#"{{"version":"{requested}"}}"#);
         assert_eq!(
             error_text(&text),
             format!(
-                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}}"#
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}}"#
             ),
             "{requested}"
         );
@@ -1169,7 +1183,7 @@ fn signed(numerator: &str, denominator: &str) -> SignedFraction {
 }
 
 fn position(
-    bar: u64,
+    bar: i64,
     span: u64,
     frame: &str,
     divisions: Vec<u64>,
@@ -1574,7 +1588,7 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_new_raw_
         raw_case("operation-offset-in-0-2-request").expected.message,
         THREE_NAMES
     );
-    // The one changed existing case lists the five versions.
+    // The one changed existing case lists the six versions.
     let case = raw_case("version-99-0");
     assert_eq!(
         case.expected.supported_versions.as_deref(),
@@ -1584,13 +1598,14 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_new_raw_
                 "0.2".to_owned(),
                 "0.3".to_owned(),
                 "0.4".to_owned(),
-                "0.5".to_owned()
+                "0.5".to_owned(),
+                "0.6".to_owned()
             ][..]
         )
     );
     assert_eq!(
         case.expected.message,
-        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5."
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6."
     );
     assert_eq!(case.expected.version, "0.1");
     assert_eq!(

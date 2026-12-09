@@ -29,7 +29,8 @@
 //! is **available** (its step is one frame or more) each available division `d`
 //! has the points `j/d` for `j` from 0 to `d - 1`, so the span's start is a tick
 //! when any requested division is available there. A span where none is
-//! available has no tick, and no tick lies before the origin. The nearest tick
+//! available has no tick, and no tick lies before the first bar of the range (bar
+//! 1 before contract 0.6, bar -999 from it). The nearest tick
 //! is the one at the smallest exact distance, a tie going to the **later**
 //! tick, and the residual is *t* minus the tick's time, in frames (negative for
 //! a tie).
@@ -49,7 +50,8 @@
 //! time of `from` plus `amount` times the unit's length in frames; for `spans`
 //! the span count of `from` (every span one unit, whatever its length) plus
 //! `amount`, the fraction kept. A target before the origin is
-//! [`ItemFault::BeforeOrigin`], never clamped; one in a bar above the limit is
+//! [`ItemFault::BeforeOrigin`] (from 0.6, one more than 1,000 bars before bar 1
+//! is [`ItemFault::PreRoll`]), never clamped; one in a bar above the limit is
 //! [`ItemFault::OffsetBar`].
 
 use std::cmp::Ordering;
@@ -103,8 +105,11 @@ pub enum ItemFault {
     LocatedBar,
     /// The nearest tick of a quantized time is in a bar above the limit.
     TickBar,
-    /// An offset target is before the origin.
+    /// An offset target is before the origin (contracts 0.3 to 0.5).
     BeforeOrigin,
+    /// A located time or an offset target is in a bar below the first the range
+    /// allows, more than 1,000 bars before bar 1 (contract 0.6).
+    PreRoll,
     /// An offset target is in a bar above the limit.
     OffsetBar,
     /// A calculation failed; [`ExactError::Overflow`] is a required reduced
@@ -185,10 +190,46 @@ impl Located {
     }
 }
 
+/// The bars a position may be in: `min` is the first (1 before contract 0.6, -999
+/// from it) and `max` the last (1,010,000 on the wire).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BarBounds {
+    /// The lowest bar a position may be in.
+    pub min: i64,
+    /// The highest bar a position may be in.
+    pub max: i64,
+}
+
+impl BarBounds {
+    /// A range of bars, `min` to `max` inclusive.
+    #[must_use]
+    pub const fn new(min: i64, max: i64) -> Self {
+        Self { min, max }
+    }
+
+    /// Whether positions before bar 1 are allowed (contract 0.6).
+    #[must_use]
+    pub const fn has_pre_roll(&self) -> bool {
+        self.min < 1
+    }
+
+    /// What a position in a bar below `min` is: [`ItemFault::BeforeOrigin`]
+    /// when nothing before bar 1 is allowed, [`ItemFault::PreRoll`] when
+    /// something is.
+    #[must_use]
+    pub const fn below_fault(&self) -> ItemFault {
+        if self.has_pre_roll() {
+            ItemFault::PreRoll
+        } else {
+            ItemFault::BeforeOrigin
+        }
+    }
+}
+
 /// A tick: a bar, a span (counting from 0) and a fraction of the span.
 #[derive(Debug, Clone, Copy)]
 struct Tick {
-    bar: u64,
+    bar: i64,
     span: usize,
     fraction: ExactFraction,
 }
@@ -203,7 +244,7 @@ pub(crate) struct Context<'a> {
     pub(crate) sample_rate: Num,
     pub(crate) available: Vec<Vec<Division>>,
     pub(crate) rounding: FrameRounding,
-    pub(crate) max_bar: u64,
+    pub(crate) bars: BarBounds,
 }
 
 /// `floor(x d)` for a fraction `x` of at least 0 and below 1, which is below
@@ -279,7 +320,7 @@ impl<'a> Context<'a> {
         timeline: &'a Timeline,
         divisions: &[Division],
         rounding: FrameRounding,
-        max_bar: u64,
+        bars: BarBounds,
     ) -> Result<(Self, Vec<UnavailableSpan>), ExactError> {
         let layout = timeline.layout()?;
         let (unavailable_spans, available) = split_by_availability(timeline, &distinct(divisions))?;
@@ -290,7 +331,7 @@ impl<'a> Context<'a> {
                 sample_rate: Num::from_integer(i128::from(timeline.sample_rate())),
                 available,
                 rounding,
-                max_bar,
+                bars,
             },
             unavailable_spans,
         ))
@@ -311,7 +352,7 @@ impl<'a> Context<'a> {
     /// required output, so a reduced part beyond the bound refuses it.
     pub(crate) fn position(
         &self,
-        bar: u64,
+        bar: i64,
         span: usize,
         fraction: &Num,
         time: &Num,
@@ -342,14 +383,14 @@ impl<'a> Context<'a> {
 
     /// The start of the next span after `span` of `bar` that has an available
     /// division, in this bar or the next.
-    fn first_after(&self, bar: u64, span: usize) -> Result<Option<Tick>, ExactError> {
+    fn first_after(&self, bar: i64, span: usize) -> Result<Option<Tick>, ExactError> {
         let spans = self.available.len();
         for step in 1..=spans {
             let total = span.checked_add(step).ok_or(ExactError::Overflow)?;
             let index = total.checked_rem(spans).ok_or(ExactError::DivisionByZero)?;
             if self.active(index) {
                 let carry = total.checked_div(spans).ok_or(ExactError::DivisionByZero)?;
-                let carry = u64::try_from(carry).map_err(|_| ExactError::Overflow)?;
+                let carry = i64::try_from(carry).map_err(|_| ExactError::Overflow)?;
                 return Ok(Some(Tick {
                     bar: bar.checked_add(carry).ok_or(ExactError::Overflow)?,
                     span: index,
@@ -361,8 +402,9 @@ impl<'a> Context<'a> {
     }
 
     /// The last tick of the nearest span before `span` of `bar` that has an
-    /// available division, if there is one in bar 1 or later.
-    fn last_before(&self, bar: u64, span: usize) -> Result<Option<Tick>, ExactError> {
+    /// available division, if there is one in the first bar of the range or
+    /// later.
+    fn last_before(&self, bar: i64, span: usize) -> Result<Option<Tick>, ExactError> {
         let spans = self.available.len();
         for step in 1..=spans {
             let (index, tick_bar) = match span.checked_sub(step) {
@@ -374,7 +416,7 @@ impl<'a> Context<'a> {
                     bar.checked_sub(1),
                 ),
             };
-            let Some(tick_bar) = tick_bar.filter(|bar| *bar >= 1) else {
+            let Some(tick_bar) = tick_bar.filter(|bar| *bar >= self.bars.min) else {
                 return Ok(None);
             };
             if let Some(finest) = self.available.get(index).and_then(|list| list.last()) {
@@ -449,7 +491,7 @@ impl<'a> Context<'a> {
     }
 
     fn checked_tick(&self, tick: Tick) -> Result<Option<Tick>, ItemFault> {
-        if tick.bar > self.max_bar {
+        if tick.bar > self.bars.max {
             Err(ItemFault::TickBar)
         } else {
             Ok(Some(tick))
@@ -463,8 +505,11 @@ impl<'a> Context<'a> {
             TimeInput::Seconds(seconds) => Num::from_fraction(*seconds).times(&self.sample_rate)?,
         };
         let location = self.layout.locate(&time)?;
-        if location.bar() > self.max_bar {
+        if location.bar() > self.bars.max {
             return Err(ItemFault::LocatedBar);
+        }
+        if location.bar() < self.bars.min {
+            return Err(self.bars.below_fault());
         }
         let tick = self.nearest_tick(&time, &location)?;
         let point = self.position(location.bar(), location.span(), location.fraction(), &time)?;
@@ -514,12 +559,12 @@ impl<'a> Context<'a> {
                     .layout
                     .span_count_of(from.bar(), span, &fraction)?
                     .plus(&amount)?;
-                if count.is_negative() {
-                    return Err(ItemFault::BeforeOrigin);
-                }
                 let location = self.layout.locate_span_count(&count)?;
-                if location.bar() > self.max_bar {
+                if location.bar() > self.bars.max {
                     return Err(ItemFault::OffsetBar);
+                }
+                if location.bar() < self.bars.min {
+                    return Err(self.bars.below_fault());
                 }
                 let time =
                     self.layout
@@ -531,12 +576,12 @@ impl<'a> Context<'a> {
                     .layout
                     .time_of(from.bar(), span, &fraction)?
                     .plus(&amount.times(&length)?)?;
-                if time.is_negative() {
-                    return Err(ItemFault::BeforeOrigin);
-                }
                 let location = self.layout.locate(&time)?;
-                if location.bar() > self.max_bar {
+                if location.bar() > self.bars.max {
                     return Err(ItemFault::OffsetBar);
+                }
+                if location.bar() < self.bars.min {
+                    return Err(self.bars.below_fault());
                 }
                 (location, time)
             }
@@ -550,11 +595,11 @@ impl<'a> Context<'a> {
 /// Times are answered in order and the first failure ends the request. A time
 /// is converted to its coordinate; when `divisions` names a division available
 /// in some span, the nearest tick and the residual are found as the module
-/// documents, without building a pattern. `max_bar` is the highest bar a
-/// result may name (1,010,000 on the wire).
+/// documents, without building a pattern. `bars` is the range of bars a
+/// result may name (1 to 1,010,000 before 0.6 and -999 to 1,010,000 from it).
 ///
 /// # Errors
-/// [`TimingError::Item`] for the first time in a bar above `max_bar`, whose
+/// [`TimingError::Item`] for the first time in a bar outside `bars`, whose
 /// nearest tick is in one, or that has a required output beyond `2^127 - 1`;
 /// [`TimingError::Timeline`] when the layout or the availability of a division
 /// cannot be worked out.
@@ -563,10 +608,10 @@ pub fn locate_times(
     times: &[TimeInput],
     divisions: &[Division],
     rounding: FrameRounding,
-    max_bar: u64,
+    bars: BarBounds,
 ) -> Result<Located, TimingError> {
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, max_bar).map_err(TimingError::Timeline)?;
+        Context::new(timeline, divisions, rounding, bars).map_err(TimingError::Timeline)?;
     // Bounded up-front allocation: the caller's count is not trusted here.
     let mut entries = Vec::with_capacity(times.len().min(1 << 16));
     for (index, time) in times.iter().enumerate() {
@@ -589,18 +634,18 @@ pub fn locate_times(
 /// add no points.
 ///
 /// # Errors
-/// [`TimingError::Item`] for the first item whose target is before the origin,
-/// is in a bar above `max_bar` or has a required output beyond `2^127 - 1`;
+/// [`TimingError::Item`] for the first item whose target is in a bar outside `bars`
+/// ([`ItemFault::BeforeOrigin`] or [`ItemFault::PreRoll`] below it) or has a required output beyond `2^127 - 1`;
 /// [`TimingError::Timeline`] as for [`locate_times`].
 pub fn offset_items(
     timeline: &Timeline,
     items: &[OffsetInput],
     divisions: &[Division],
     rounding: FrameRounding,
-    max_bar: u64,
+    bars: BarBounds,
 ) -> Result<Resolved, TimingError> {
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, max_bar).map_err(TimingError::Timeline)?;
+        Context::new(timeline, divisions, rounding, bars).map_err(TimingError::Timeline)?;
     let mut points = Vec::with_capacity(items.len().min(1 << 16));
     for (index, item) in items.iter().enumerate() {
         points.push(

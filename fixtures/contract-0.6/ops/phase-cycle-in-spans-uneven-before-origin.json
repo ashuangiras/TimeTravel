@@ -1,0 +1,17 @@
+{
+  "name": "phase-cycle-in-spans-uneven-before-origin",
+  "description": "7/8 grouped 2+2+3, a cycle of three spans counted from bar -1 span 1: instants before and after the origin.",
+  "request": {"version":"0.6","operation":"phase","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100,"cycleLength":{"amount":{"numerator":"3","denominator":"1"},"unit":"spans"},"points":[{"coordinate":{"bar":-1,"span":3,"fraction":{"numerator":"1","denominator":"2"}}},{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}],"anchor":{"coordinate":{"bar":-1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}},
+  "expected": {
+    "kind": "phase-result",
+    "version": "0.6",
+    "cycleFrames": {"numerator":"1157625","denominator":"16"},
+    "loopCycles": "16",
+    "loopFrames": "1157625",
+    "points": [
+      {"coordinate":{"bar":-1,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"cycle":"0","phase":{"numerator":"5","denominator":"6"}},
+      {"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"1","phase":{"numerator":"0","denominator":"1"}},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"cycle":"2","phase":{"numerator":"0","denominator":"1"}}
+    ]
+  }
+}

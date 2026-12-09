@@ -1,0 +1,12 @@
+{
+  "name": "count-tie-nearest-minus-1-0",
+  "description": "40 BPM, 1 Hz, division 1, by nearest frame: the tick at -1.5 has nearest frame -1, so it is in [-1, 0).",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"40","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1,"window":{"firstFrame":"-1","endFrameExclusive":"0"},"divisions":[1],"assign":"nearest-frame"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-1","endFrameExclusive":"0","frameCount":"1"},
+    "count": "1",
+    "unavailableSpans": []
+  }
+}

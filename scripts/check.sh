@@ -627,13 +627,15 @@ run_step 3b "dependency confinement" confinement
 # ---------------------------------------------------------------------------
 # Step 3c: test-data size and presence (NFR2.5, NFR8.6)
 #
-# All committed test data stays at or under 2,000,000 bytes: every file under
-# fixtures/ and every non-source file under a crates/*/tests/ folder. The shared
-# matrix and the compatibility data of U2 must exist and be non-empty.
+# All committed test data stays at or under 2,400,000 bytes (the owner raised the
+# cap from 2,000,000 on 2026-12-08, for the frozen 0.5 baseline and the contract
+# 0.6 fixtures): every file under fixtures/ and every non-source file under a
+# crates/*/tests/ folder. The shared matrix and the compatibility data of U2 must
+# exist and be non-empty.
 # ---------------------------------------------------------------------------
 
-TEST_DATA_LIMIT_BYTES=2000000
-TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl fixtures/compat/outcomes-0-4.tsv fixtures/compat/generated-0-4.jsonl"
+TEST_DATA_LIMIT_BYTES=2400000
+TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl fixtures/compat/outcomes-0-4.tsv fixtures/compat/generated-0-4.jsonl fixtures/compat/outcomes-0-5.tsv fixtures/compat/generated-0-5.jsonl fixtures/contract-0.6/e3-expected.tsv"
 
 test_data_bytes() {
   { find fixtures -type f; find crates -path '*/tests/*' -type f ! -name '*.rs'; } |
@@ -692,7 +694,7 @@ if [ "$ENABLE_TESTS" -eq 1 ]; then
   # command. Cargo prints `ok. 0 passed ... filtered out` and exits 0 when a
   # filter matches nothing, so the count is what makes a renamed test, a wrong
   # filter or an empty run fail the step.
-  MATRIX_TEST_COUNT=21         # the tests in crates/timetravel-cli/tests/matrix.rs: the 17 of 0.4, plus the 2 that replay the 821 requests under 0.5, the seeded ratio set against the model and the LD-3 comparison
+  MATRIX_TEST_COUNT=23         # the tests in crates/timetravel-cli/tests/matrix.rs: the 17 of 0.4, plus the 2 that replay the 821 requests under 0.5, the seeded ratio set against the model and the LD-3 comparison, plus the 2 that replay them under 0.6
   MODEL_HALF_TEST="model_agrees_on_divisions_24000_and_24001"
   MODEL_HALF_TEST_COUNT=1      # that one test, selected with --exact
 

@@ -437,8 +437,9 @@ impl ContractError {
         )
     }
 
-    /// The signed numerator of a 0.3 duration (`items[0].by.amount.numerator`)
-    /// is not canonical signed decimal text: digits with an optional leading
+    /// A signed number (the numerator of a 0.3 duration, `items[0].by.amount.numerator`;
+    /// from 0.6 also a frame, the numerator of `seconds` and a window bound) is not
+    /// canonical signed decimal text: digits with an optional leading
     /// minus sign, no leading zeros, `0` for zero (`-0` and `+1` are refused).
     #[must_use]
     pub fn signed_decimal_text(path: &str) -> Self {
@@ -763,6 +764,24 @@ impl ContractError {
     #[must_use]
     pub fn bar_number_limit(path: &str) -> Self {
         Self::above_limit(path, "bar-number", limits::BAR_NUMBER)
+    }
+
+    /// A position is more than 1,000 bars before bar 1 (0.6): a coordinate's bar
+    /// below -999, a start bar below -999, a time or a window start below the
+    /// start of bar -999, an offset or cycle target that far back. `path` is the
+    /// field that holds it.
+    #[must_use]
+    pub fn pre_roll_limit(path: &str) -> Self {
+        Self::limit_exceeded(
+            Some(path),
+            "pre-roll-bars",
+            &limits::PRE_ROLL_BARS.to_string(),
+            &format!(
+                "{} is more than {} bars before bar 1.",
+                display_name(path),
+                limits::PRE_ROLL_BARS
+            ),
+        )
     }
 
     /// The request lists more than 10,000 entries in `times` (`locate`) or

@@ -1,0 +1,12 @@
+{
+  "name": "count-tiling-two-bars",
+  "description": "The count of the window [-96,000, 96,000) with divisions 5 and 6 is the sum of the counts of the two blocks (the listing of the union is the two listings, so it is not stored).",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"-96000","endFrameExclusive":"96000"},"divisions":[5,6]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-96000","endFrameExclusive":"96000","frameCount":"192000"},
+    "count": "80",
+    "unavailableSpans": []
+  }
+}

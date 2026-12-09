@@ -1,0 +1,17 @@
+{
+  "name": "unphase-reaches-the-floor",
+  "description": "A cycle of one bar from the origin: cycle -1,000 phase 0 is the start of bar -999, the lowest time, and cycle -999 is the start of bar -998.",
+  "request": {"version":"0.6","operation":"unphase","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"items":[{"cycle":"-1000","phase":{"numerator":"0","denominator":"1"}},{"cycle":"-999","phase":{"numerator":"0","denominator":"1"}}]},
+  "expected": {
+    "kind": "unphase-result",
+    "version": "0.6",
+    "cycleFrames": {"numerator":"96000","denominator":"1"},
+    "loopCycles": "1",
+    "loopFrames": "96000",
+    "points": [
+      {"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"divisions":[]},
+      {"coordinate":{"bar":-998,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-95904000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1998","denominator":"1"},"frames":["-95904000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

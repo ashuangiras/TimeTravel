@@ -1,0 +1,8 @@
+{
+  "name": "reexpress-coordinate-bar-minus-1000",
+  "description": "A reexpress coordinate in bar -1000.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"reexpress\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"coordinate\":{\"bar\":-1000,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}}],\"sampleRates\":[44100]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "points[0].coordinate.bar",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Points[0] coordinate bar is more than 1000 bars before bar 1." }
+}

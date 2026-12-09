@@ -1,0 +1,8 @@
+{
+  "name": "offset-target-below-the-floor",
+  "description": "From bar 1 back 96,000,001 frames: the target is below the start of bar -999, named at the amount that moved it.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"offset\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"items\":[{\"from\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}},\"by\":{\"amount\":{\"numerator\":\"-96000001\",\"denominator\":\"1\"},\"unit\":\"frames\"}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "items[0].by",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Items[0] by is more than 1000 bars before bar 1." }
+}

@@ -18,8 +18,6 @@ use timetravel_engine::api::{
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
 
-const MAX_U128: u128 = i128::MAX as u128;
-
 fn tempo() -> TypedTempo {
     TypedTempo {
         value: "120".to_owned(),
@@ -72,7 +70,14 @@ const fn fraction(numerator: u128, denominator: u128) -> TypedFraction {
     }
 }
 
-const fn at(bar: u64, span: u64, numerator: u128, denominator: u128) -> TypedCoordinate {
+const fn signed_fraction(numerator: i128, denominator: u128) -> TypedSignedFraction {
+    TypedSignedFraction {
+        numerator,
+        denominator,
+    }
+}
+
+const fn at(bar: i64, span: u64, numerator: u128, denominator: u128) -> TypedCoordinate {
     TypedCoordinate {
         bar,
         span,
@@ -130,7 +135,7 @@ fn typed_locate_gives_the_same_result_as_the_encoded_and_the_decoded_request() {
                 frame: 3_428,
                 remainder: Some(fraction(4, 7)),
             },
-            TypedTime::Seconds(fraction(1, 7)),
+            TypedTime::Seconds(signed_fraction(1, 7)),
         ],
         vec![5, 6, 7],
         FrameRounding::Nearest,
@@ -235,7 +240,7 @@ fn typed_the_version_decides_whether_the_operation_exists() {
     // A malformed and an unsupported version, found before any identification.
     let error = answer_locate_typed(&request("99")).expect_err("a malformed version");
     assert_eq!(error.rule.as_deref(), Some("version-format"));
-    let error = answer_locate_typed(&request("0.6")).expect_err("not supported");
+    let error = answer_locate_typed(&request("0.7")).expect_err("not supported");
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
     assert_eq!(
         error.supported_versions.as_deref(),
@@ -245,7 +250,8 @@ fn typed_the_version_decides_whether_the_operation_exists() {
                 "0.2".to_owned(),
                 "0.3".to_owned(),
                 "0.4".to_owned(),
-                "0.5".to_owned()
+                "0.5".to_owned(),
+                "0.6".to_owned()
             ][..]
         )
     );
@@ -287,27 +293,33 @@ fn typed_a_decoded_request_built_with_the_wrong_version_is_refused_the_same_way(
 
 #[test]
 fn typed_extreme_values_are_refused_at_their_own_paths_and_never_wrapped() {
-    // A frame above 2^127 - 1.
-    let request = locate_request(
+    // A frame beyond the bound: below -(2^127 - 1), the one value of the signed
+    // type that is. A frame is signed from 0.6; before it, the sign is the refusal.
+    let mut request = locate_request(
         vec![
             TypedTime::Frame {
                 frame: 0,
                 remainder: None,
             },
             TypedTime::Frame {
-                frame: MAX_U128 + 1,
+                frame: i128::MIN,
                 remainder: None,
             },
         ],
         vec![],
         FrameRounding::Off,
     );
+    let before = answer_locate_typed(&request).expect_err("a sign before 0.6");
+    assert_eq!(before.rule.as_deref(), Some("decimal-text"));
+    assert_eq!(before.field.as_deref(), Some("times[1].frame"));
+    assert_eq!(before.version, "0.3");
+    request.version = "0.6".to_owned();
     let error = answer_locate_typed(&request).expect_err("beyond the bound");
     assert_eq!(error.code, ErrorCode::UnrepresentableValue);
     assert_eq!(error.field.as_deref(), Some("times[1].frame"));
-    assert_eq!(error.version, "0.3");
-    // The largest unsigned 128-bit value in a remainder's denominator, and in
-    // seconds.
+    assert_eq!(error.version, "0.6");
+    // The largest unsigned 128-bit value in a remainder's denominator, and the
+    // lowest signed one in seconds.
     let request = locate_request(
         vec![TypedTime::Frame {
             frame: 1,
@@ -323,11 +335,12 @@ fn typed_extreme_values_are_refused_at_their_own_paths_and_never_wrapped() {
             .as_deref(),
         Some("times[0].remainder.denominator")
     );
-    let request = locate_request(
-        vec![TypedTime::Seconds(fraction(u128::MAX, 1))],
+    let mut request = locate_request(
+        vec![TypedTime::Seconds(signed_fraction(i128::MIN, 1))],
         vec![],
         FrameRounding::Off,
     );
+    request.version = "0.6".to_owned();
     assert_eq!(
         answer_locate_typed(&request)
             .expect_err("beyond the bound")
@@ -352,7 +365,7 @@ fn typed_extreme_values_are_refused_at_their_own_paths_and_never_wrapped() {
         Some("allowed-range")
     );
     let request = locate_request(
-        vec![TypedTime::Seconds(fraction(1, 0))],
+        vec![TypedTime::Seconds(signed_fraction(1, 0))],
         vec![],
         FrameRounding::Off,
     );

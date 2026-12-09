@@ -1,0 +1,7 @@
+{
+  "name": "window-first-frame-leading-zero",
+  "description": "The window first frame \"-01\".",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"window\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"-01\",\"endFrameExclusive\":\"5\"},\"divisions\":[2]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "invalid-field", "field": "window.firstFrame", "rule": "decimal-text",
+                "message": "Window first frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3." }
+}

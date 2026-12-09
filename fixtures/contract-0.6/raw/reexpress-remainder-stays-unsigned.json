@@ -1,0 +1,7 @@
+{
+  "name": "reexpress-remainder-stays-unsigned",
+  "description": "A remainder is never signed: a negative remainder numerator is refused as before.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"reexpress\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"frame\":\"5\",\"remainder\":{\"numerator\":\"-1\",\"denominator\":\"2\"}}],\"sampleRates\":[44100]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "invalid-field", "field": "points[0].remainder.numerator", "rule": "decimal-text",
+                "message": "Points[0] remainder numerator must be written as digits with no sign and no leading zeros, such as 3 or 0." }
+}

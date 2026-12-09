@@ -1,0 +1,17 @@
+{
+  "name": "locate-uneven-7-8-fractional-bar-boundary",
+  "description": "7/8 grouped 2+2+3 at 128 BPM and 44.1 kHz: the bar line before the origin is at frame -72,352 and 7/16, so -72,352 is in bar -1, -72,351 is in bar 0, and the exact bar line is the start of bar 0.",
+  "request": {"version":"0.6","operation":"locate","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3],"sampleRate":44100,"times":[{"frame":"-1"},{"frame":"-36000"},{"frame":"-72351"},{"frame":"-72352"},{"frame":"-72352","remainder":{"numerator":"7","denominator":"16"}}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.6",
+    "located": [
+      {"point":{"coordinate":{"bar":0,"span":3,"fraction":{"numerator":"496109","denominator":"496125"}},"time":{"frame":"-1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"44100"},"frames":["-1"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"223","denominator":"294"}},"time":{"frame":"-36000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-40","denominator":"49"},"frames":["-36000"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"1","denominator":"36750"}},"time":{"frame":"-72351","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-8039","denominator":"4900"},"frames":["-72351"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":-1,"span":3,"fraction":{"numerator":"70874","denominator":"70875"}},"time":{"frame":"-72352","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2584","denominator":"1575"},"frames":["-72352"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-72352","remainder":{"numerator":"7","denominator":"16"}},"elapsedSeconds":{"numerator":"-105","denominator":"64"},"frames":["-72352","-72351"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

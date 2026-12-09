@@ -29,9 +29,9 @@ use timetravel_contract::{
     ContractError, ContractVersion, CoordinateInput, CountRequest, CountResult, CycleLengthInput,
     ErrorCode, ExactText, Fraction, FractionInput, InstantInput, LATEST_VERSION, MusicalCoordinate,
     Operation, PhasePoint, PhaseRequest, PhaseResult, SUPPORTED_VERSIONS, SignedExactText,
-    UnavailableSpan, UnphaseItem, UnphaseRequest, UnphaseResult, WholeNumber, WindowBounds,
-    WindowRequest, WindowResult, WindowSpec, decode_answer, decode_any_request, decode_request,
-    encode_answer, encode_answer_outcome, encode_error, limits,
+    SignedFractionInput, UnavailableSpan, UnphaseItem, UnphaseRequest, UnphaseResult, WholeNumber,
+    WindowBounds, WindowRequest, WindowResult, WindowSpec, decode_answer, decode_any_request,
+    decode_request, encode_answer, encode_answer_outcome, encode_error, limits,
 };
 
 const TIMELINE: &str = r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#;
@@ -162,6 +162,17 @@ fn exact(text: &str) -> ExactText {
     ExactText::parse(text).expect("canonical decimal text")
 }
 
+fn signed_exact(text: &str) -> SignedExactText {
+    SignedExactText::parse(text).expect("canonical signed decimal text")
+}
+
+fn signed_fraction_input(numerator: &str, denominator: &str) -> SignedFractionInput {
+    SignedFractionInput {
+        numerator: signed_exact(numerator),
+        denominator: exact(denominator),
+    }
+}
+
 fn fraction_input(numerator: &str, denominator: &str) -> FractionInput {
     FractionInput {
         numerator: exact(numerator),
@@ -181,17 +192,17 @@ fn cycle_length(numerator: &str, denominator: &str, unit: &str) -> CycleLengthIn
 // ---------------------------------------------------------------------------
 
 #[test]
-fn the_supported_set_ends_at_0_5_and_0_1_stays_the_error_version() {
+fn the_supported_set_ends_at_0_6_and_0_1_stays_the_error_version() {
     assert_eq!(
         SUPPORTED_VERSIONS.as_slice(),
-        ["0.1", "0.2", "0.3", "0.4", "0.5"]
+        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
     );
-    assert_eq!(LATEST_VERSION, "0.5");
-    assert_eq!(ContractVersion::latest().as_str(), "0.5");
+    assert_eq!(LATEST_VERSION, "0.6");
+    assert_eq!(ContractVersion::latest().as_str(), "0.6");
     assert_eq!(timetravel_contract::CURRENT_VERSION, "0.1");
     assert!(ContractVersion::parse("0.4").is_some_and(|version| version.is_supported()));
     assert!(ContractVersion::parse("0.5").is_some_and(|version| version.is_supported()));
-    assert!(ContractVersion::parse("0.6").is_some_and(|version| !version.is_supported()));
+    assert!(ContractVersion::parse("0.7").is_some_and(|version| !version.is_supported()));
 }
 
 #[test]
@@ -395,13 +406,13 @@ fn a_0_4_request_of_an_older_operation_is_the_0_3_request_with_the_new_version()
 }
 
 #[test]
-fn every_unsupported_version_lists_the_five_versions_and_0_5_is_no_longer_one() {
-    for requested in ["99.0", "0.6", "0.9", "1.0", "0.10", "0.30", "0.03"] {
+fn every_unsupported_version_lists_the_six_versions_and_0_6_is_no_longer_one() {
+    for requested in ["99.0", "0.7", "0.9", "1.0", "0.10", "0.30", "0.03"] {
         let text = format!(r#"{{"version":"{requested}"}}"#);
         assert_eq!(
             error_text(&text),
             format!(
-                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5.","supportedVersions":["0.1","0.2","0.3","0.4","0.5"]}}"#
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}}"#
             ),
             "{requested}"
         );
@@ -420,7 +431,7 @@ fn every_unsupported_version_lists_the_five_versions_and_0_5_is_no_longer_one() 
         error_of(&window_doc("window", WINDOW, r#","bogus":1"#)).version,
         "0.4"
     );
-    assert_eq!(error_of(r#"{"version":"0.6"}"#).version, "0.1");
+    assert_eq!(error_of(r#"{"version":"0.7"}"#).version, "0.1");
     assert_eq!(
         error_of(r#"{"version":"0.4","operation":"window","window":"#).version,
         "0.1",
@@ -448,8 +459,8 @@ fn window_decodes_every_field_and_keeps_the_values_as_supplied() {
     assert_eq!(
         request.window,
         WindowSpec {
-            first_frame: exact("3600"),
-            end_frame_exclusive: exact("4800"),
+            first_frame: signed_exact("3600"),
+            end_frame_exclusive: signed_exact("4800"),
         }
     );
     assert_eq!(request.divisions.len(), 3, "as supplied, with the repeat");
@@ -478,7 +489,10 @@ fn count_decodes_like_window_without_frame_rounding() {
     let request = count_of(&text);
     assert_eq!(request.version.as_str(), "0.4");
     assert_eq!(request.sample_rate, whole(48_000));
-    assert_eq!(request.window.end_frame_exclusive, exact("480096000"));
+    assert_eq!(
+        request.window.end_frame_exclusive,
+        signed_exact("480096000")
+    );
     assert_eq!(request.divisions.len(), 2);
     assert_eq!(request.assign.as_deref(), Some("time"));
     // `frameRounding` is a field of `window` only.
@@ -619,14 +633,17 @@ fn the_decoder_keeps_the_window_values_the_engine_judges() {
         r#"{"firstFrame":"4800","endFrameExclusive":"4000"}"#,
         "",
     ));
-    assert_eq!(request.window.first_frame, exact("4800"));
-    assert_eq!(request.window.end_frame_exclusive, exact("4000"));
+    assert_eq!(request.window.first_frame, signed_exact("4800"));
+    assert_eq!(request.window.end_frame_exclusive, signed_exact("4000"));
     let request = window_of(&window_doc(
         "window",
         &format!(r#"{{"firstFrame":"0","endFrameExclusive":"{ABOVE_BOUND}"}}"#),
         "",
     ));
-    assert_eq!(request.window.end_frame_exclusive, exact(ABOVE_BOUND));
+    assert_eq!(
+        request.window.end_frame_exclusive,
+        signed_exact(ABOVE_BOUND)
+    );
     let request = window_of(&window_doc(
         "window",
         WINDOW,
@@ -748,7 +765,7 @@ fn an_instant_is_a_coordinate_a_frame_with_an_optional_remainder_or_seconds() {
     assert_eq!(
         request.points.get(1),
         Some(&InstantInput::Frame {
-            frame: exact("4800"),
+            frame: signed_exact("4800"),
             remainder: None
         })
     );
@@ -756,13 +773,13 @@ fn an_instant_is_a_coordinate_a_frame_with_an_optional_remainder_or_seconds() {
     assert_eq!(
         request.points.get(2),
         Some(&InstantInput::Frame {
-            frame: exact("4800"),
+            frame: signed_exact("4800"),
             remainder: Some(fraction_input("2", "14")),
         })
     );
     assert_eq!(
         request.points.get(3),
-        Some(&InstantInput::Seconds(fraction_input("3", "2")))
+        Some(&InstantInput::Seconds(signed_fraction_input("3", "2")))
     );
 }
 
@@ -774,14 +791,14 @@ fn the_anchor_is_an_instant_and_is_none_when_omitted() {
     assert_eq!(
         request.anchor,
         Some(InstantInput::Frame {
-            frame: exact("10"),
+            frame: signed_exact("10"),
             remainder: Some(fraction_input("1", "2")),
         })
     );
     let anchor = format!(r#","anchor":{SECONDS}"#);
     assert_eq!(
         unphase_of(&unphase_doc(BARS, &anchor, "", "")).anchor,
-        Some(InstantInput::Seconds(fraction_input("3", "2")))
+        Some(InstantInput::Seconds(signed_fraction_input("3", "2")))
     );
     let anchor = format!(r#","anchor":{ORIGIN}"#);
     assert!(matches!(
@@ -940,7 +957,7 @@ fn the_decoder_keeps_the_instant_values_the_engine_judges() {
     assert_eq!(
         request.points.get(1),
         Some(&InstantInput::Frame {
-            frame: exact(ABOVE_BOUND),
+            frame: signed_exact(ABOVE_BOUND),
             remainder: Some(fraction_input("3", "2")),
         })
     );
@@ -2193,7 +2210,7 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case
     let case = raw_case("operation-count-in-0-1-request");
     assert_eq!(case.expected.version, "0.1");
     assert_eq!(case.expected.rule.as_deref(), Some("unknown-field"));
-    // The two changed existing cases list the five versions.
+    // The two changed existing cases list the six versions.
     for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
         let case = raw_case(name);
         assert_eq!(case.expected.version, "0.1", "{name}");
@@ -2206,7 +2223,8 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case
                     "0.2".to_owned(),
                     "0.3".to_owned(),
                     "0.4".to_owned(),
-                    "0.5".to_owned()
+                    "0.5".to_owned(),
+                    "0.6".to_owned()
                 ][..]
             ),
             "{name}"
@@ -2214,7 +2232,7 @@ fn the_decoder_returns_exactly_the_recorded_error_of_each_decoder_level_raw_case
         assert_eq!(
             case.expected.message,
             format!(
-                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5."
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6."
             ),
             "{name}"
         );

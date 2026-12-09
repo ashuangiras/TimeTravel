@@ -1,0 +1,12 @@
+{
+  "name": "count-full-bar-0-of-the-huge-grid",
+  "description": "The count of the whole of bar 0 for the same division: 1,200,000, answered although a window of it would be refused.",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"window":{"firstFrame":"-2000000","endFrameExclusive":"0"},"divisions":[300000]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-2000000","endFrameExclusive":"0","frameCount":"2000000"},
+    "count": "1200000",
+    "unavailableSpans": []
+  }
+}

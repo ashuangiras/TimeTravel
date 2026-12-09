@@ -76,7 +76,7 @@ use crate::request::{
     WindowRequest, WindowSpec,
 };
 use crate::scan;
-use crate::version::ContractVersion;
+use crate::version::{ContractVersion, PositionDomain};
 
 /// The fields of a `0.1` request, in the order of the checks.
 const ROOT_FIELDS: [&str; 9] = [
@@ -855,6 +855,37 @@ fn exact_text(node: &Node, path: &str) -> Result<ExactText, ContractError> {
     }
 }
 
+/// A frame, or another position written as a whole number of frames: signed
+/// canonical text from 0.6 ([`PositionDomain::Signed`]), canonical unsigned text
+/// (`decimal-text` for a sign) before it.
+fn position_text(
+    node: &Node,
+    path: &str,
+    domain: PositionDomain,
+) -> Result<SignedExactText, ContractError> {
+    match domain {
+        PositionDomain::Signed => signed_exact_text(node, path),
+        PositionDomain::NonNegative => exact_text(node, path).map(SignedExactText::from),
+    }
+}
+
+/// An amount of seconds: a signed numerator from 0.6, an unsigned one before it.
+fn read_seconds(
+    node: &Node,
+    path: &str,
+    domain: PositionDomain,
+) -> Result<SignedFractionInput, ContractError> {
+    match domain {
+        PositionDomain::Signed => read_signed_fraction(node, path),
+        PositionDomain::NonNegative => {
+            read_fraction(node, path).map(|fraction| SignedFractionInput {
+                numerator: SignedExactText::from(fraction.numerator),
+                denominator: fraction.denominator,
+            })
+        }
+    }
+}
+
 fn list<'a>(node: &'a Node, path: &str) -> Result<&'a [Node], ContractError> {
     match node {
         Node::List(items) => Ok(items),
@@ -906,7 +937,11 @@ fn read_coordinate(node: &Node, path: &str) -> Result<CoordinateInput, ContractE
 
 /// A `reexpress` point: exactly one of `{ coordinate }` and
 /// `{ frame, remainder? }`, judged before the parts of the form.
-fn read_reexpress_point(node: &Node, path: &str) -> Result<ReexpressPoint, ContractError> {
+fn read_reexpress_point(
+    node: &Node,
+    path: &str,
+    domain: PositionDomain,
+) -> Result<ReexpressPoint, ContractError> {
     let fields = object(node, path)?;
     match (
         member(fields, "coordinate"),
@@ -919,7 +954,7 @@ fn read_reexpress_point(node: &Node, path: &str) -> Result<ReexpressPoint, Contr
         )?)),
         (None, Some(frame), remainder) => {
             let frame_path = format!("{path}.frame");
-            let frame = exact_text(frame, &frame_path)?;
+            let frame = position_text(frame, &frame_path, domain)?;
             let remainder = match remainder {
                 Some(node) => Some(read_fraction(node, &format!("{path}.remainder"))?),
                 None => None,
@@ -959,11 +994,12 @@ fn read_reexpress(
     version: ContractVersion,
     root: &Members,
 ) -> Result<ReexpressRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
     let points = list(required(root, "points", "points")?, "points")?
         .iter()
         .enumerate()
-        .map(|(index, point)| read_reexpress_point(point, &format!("points[{index}]")))
+        .map(|(index, point)| read_reexpress_point(point, &format!("points[{index}]"), domain))
         .collect::<Result<Vec<_>, _>>()?;
     let sample_rates = whole_numbers(required(root, "sampleRates", "sampleRates")?, "sampleRates")?;
     let frame_rounding = read_frame_rounding(root)?;
@@ -1017,7 +1053,7 @@ fn read_signed_fraction(node: &Node, path: &str) -> Result<SignedFractionInput, 
 
 /// A `locate` time: exactly one of `{ frame, remainder? }` and `{ seconds }`,
 /// judged before the parts of the form (`item-form` at the time).
-fn read_time(node: &Node, path: &str) -> Result<TimeInput, ContractError> {
+fn read_time(node: &Node, path: &str, domain: PositionDomain) -> Result<TimeInput, ContractError> {
     let fields = object(node, path)?;
     match (
         member(fields, "frame"),
@@ -1025,16 +1061,17 @@ fn read_time(node: &Node, path: &str) -> Result<TimeInput, ContractError> {
         member(fields, "seconds"),
     ) {
         (Some(frame), remainder, None) => {
-            let frame = exact_text(frame, &format!("{path}.frame"))?;
+            let frame = position_text(frame, &format!("{path}.frame"), domain)?;
             let remainder = match remainder {
                 Some(node) => Some(read_fraction(node, &format!("{path}.remainder"))?),
                 None => None,
             };
             Ok(TimeInput::Frame { frame, remainder })
         }
-        (None, None, Some(seconds)) => Ok(TimeInput::Seconds(read_fraction(
+        (None, None, Some(seconds)) => Ok(TimeInput::Seconds(read_seconds(
             seconds,
             &format!("{path}.seconds"),
+            domain,
         )?)),
         _ => Err(ContractError::item_form(path)),
     }
@@ -1072,11 +1109,12 @@ fn read_optional_divisions(root: &Members) -> Result<Vec<WholeNumber>, ContractE
 /// Step 5 for `locate`: the timeline, then `times` and each entry, then the
 /// optional `divisions` and `frameRounding`.
 fn read_locate(version: ContractVersion, root: &Members) -> Result<LocateRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
     let times = list(required(root, "times", "times")?, "times")?
         .iter()
         .enumerate()
-        .map(|(index, time)| read_time(time, &format!("times[{index}]")))
+        .map(|(index, time)| read_time(time, &format!("times[{index}]"), domain))
         .collect::<Result<Vec<_>, _>>()?;
     let divisions = read_optional_divisions(root)?;
     let frame_rounding = read_frame_rounding(root)?;
@@ -1120,7 +1158,11 @@ fn read_offset(version: ContractVersion, root: &Members) -> Result<OffsetRequest
 /// judged before the parts of the form (`item-form` at the instant). The parts
 /// are then read in order: the coordinate's `bar`, `span` and `fraction`; the
 /// `frame` and its `remainder`; the `seconds`.
-fn read_instant(node: &Node, path: &str) -> Result<InstantInput, ContractError> {
+fn read_instant(
+    node: &Node,
+    path: &str,
+    domain: PositionDomain,
+) -> Result<InstantInput, ContractError> {
     let fields = object(node, path)?;
     match (
         member(fields, "coordinate"),
@@ -1132,7 +1174,7 @@ fn read_instant(node: &Node, path: &str) -> Result<InstantInput, ContractError> 
             read_coordinate(coordinate, &format!("{path}.coordinate")).map(InstantInput::Coordinate)
         }
         (None, Some(frame), remainder, None) => {
-            let frame = exact_text(frame, &format!("{path}.frame"))?;
+            let frame = position_text(frame, &format!("{path}.frame"), domain)?;
             let remainder = match remainder {
                 Some(node) => Some(read_fraction(node, &format!("{path}.remainder"))?),
                 None => None,
@@ -1140,16 +1182,19 @@ fn read_instant(node: &Node, path: &str) -> Result<InstantInput, ContractError> 
             Ok(InstantInput::Frame { frame, remainder })
         }
         (None, None, None, Some(seconds)) => {
-            read_fraction(seconds, &format!("{path}.seconds")).map(InstantInput::Seconds)
+            read_seconds(seconds, &format!("{path}.seconds"), domain).map(InstantInput::Seconds)
         }
         _ => Err(ContractError::instant_item_form(path)),
     }
 }
 
 /// The optional `anchor` of `phase`, `unphase` and `coincidence`.
-fn read_anchor(root: &Members) -> Result<Option<InstantInput>, ContractError> {
+fn read_anchor(
+    root: &Members,
+    domain: PositionDomain,
+) -> Result<Option<InstantInput>, ContractError> {
     match member(root, "anchor") {
-        Some(node) => read_instant(node, "anchor").map(Some),
+        Some(node) => read_instant(node, "anchor", domain).map(Some),
         None => Ok(None),
     }
 }
@@ -1168,13 +1213,20 @@ fn read_cycle_length(node: &Node, path: &str) -> Result<CycleLengthInput, Contra
 
 /// The `window` of `window` and `count`: `firstFrame`, then
 /// `endFrameExclusive`, each canonical decimal text.
-fn read_window_spec(root: &Members) -> Result<WindowSpec, ContractError> {
+fn read_window_spec(root: &Members, domain: PositionDomain) -> Result<WindowSpec, ContractError> {
     let window = object(required(root, "window", "window")?, "window")?;
     let first_path = "window.firstFrame";
     let end_path = "window.endFrameExclusive";
-    let first_frame = exact_text(required(window, "firstFrame", first_path)?, first_path)?;
-    let end_frame_exclusive =
-        exact_text(required(window, "endFrameExclusive", end_path)?, end_path)?;
+    let first_frame = position_text(
+        required(window, "firstFrame", first_path)?,
+        first_path,
+        domain,
+    )?;
+    let end_frame_exclusive = position_text(
+        required(window, "endFrameExclusive", end_path)?,
+        end_path,
+        domain,
+    )?;
     Ok(WindowSpec {
         first_frame,
         end_frame_exclusive,
@@ -1193,8 +1245,9 @@ fn read_assign(root: &Members) -> Result<Option<String>, ContractError> {
 /// Step 5 for `window`: the timeline, then `window`, the optional `divisions`,
 /// `assign` and `frameRounding`.
 fn read_window(version: ContractVersion, root: &Members) -> Result<WindowRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
-    let window = read_window_spec(root)?;
+    let window = read_window_spec(root, domain)?;
     let divisions = read_optional_divisions(root)?;
     let assign = read_assign(root)?;
     let frame_rounding = read_frame_rounding(root)?;
@@ -1214,8 +1267,9 @@ fn read_window(version: ContractVersion, root: &Members) -> Result<WindowRequest
 /// Step 5 for `count`: the timeline, then `window`, the optional `divisions`
 /// and `assign` (it has no `frameRounding`).
 fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
-    let window = read_window_spec(root)?;
+    let window = read_window_spec(root, domain)?;
     let divisions = read_optional_divisions(root)?;
     let assign = read_assign(root)?;
     Ok(CountRequest {
@@ -1233,14 +1287,15 @@ fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, 
 /// Step 5 for `phase`: the timeline, then `cycleLength`, the optional `anchor`,
 /// then `points` and each instant.
 fn read_phase(version: ContractVersion, root: &Members) -> Result<PhaseRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
     let cycle_length =
         read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
-    let anchor = read_anchor(root)?;
+    let anchor = read_anchor(root, domain)?;
     let points = list(required(root, "points", "points")?, "points")?
         .iter()
         .enumerate()
-        .map(|(index, point)| read_instant(point, &format!("points[{index}]")))
+        .map(|(index, point)| read_instant(point, &format!("points[{index}]"), domain))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(PhaseRequest {
         version,
@@ -1269,10 +1324,11 @@ fn read_unphase_item(node: &Node, path: &str) -> Result<UnphaseItem, ContractErr
 /// `anchor`, `items` and each entry, then the optional `divisions` and
 /// `frameRounding`.
 fn read_unphase(version: ContractVersion, root: &Members) -> Result<UnphaseRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
     let cycle_length =
         read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
-    let anchor = read_anchor(root)?;
+    let anchor = read_anchor(root, domain)?;
     let items = list(required(root, "items", "items")?, "items")?
         .iter()
         .enumerate()
@@ -1300,6 +1356,7 @@ fn read_coincidence(
     version: ContractVersion,
     root: &Members,
 ) -> Result<CoincidenceRequest, ContractError> {
+    let domain = version.position_domain();
     let timeline = read_timeline(root)?;
     let cycle_lengths = list(
         required(root, "cycleLengths", "cycleLengths")?,
@@ -1309,7 +1366,7 @@ fn read_coincidence(
     .enumerate()
     .map(|(index, cycle)| read_cycle_length(cycle, &format!("cycleLengths[{index}]")))
     .collect::<Result<Vec<_>, _>>()?;
-    let anchor = read_anchor(root)?;
+    let anchor = read_anchor(root, domain)?;
     let count = match member(root, "count") {
         Some(node) => Some(whole_number(node, "count")?),
         None => None,

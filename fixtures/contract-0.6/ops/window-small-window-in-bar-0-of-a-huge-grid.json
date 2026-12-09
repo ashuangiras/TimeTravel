@@ -1,0 +1,25 @@
+{
+  "name": "window-small-window-in-bar-0-of-a-huge-grid",
+  "description": "120 BPM at 1 MHz with division 300,000: a whole bar would hold 1,200,000 ticks, but this 20-frame window before the origin holds a dozen and is answered.",
+  "request": {"version":"0.6","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"window":{"firstFrame":"-1000020","endFrameExclusive":"-1000000"},"divisions":[300000]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-1000020","endFrameExclusive":"-1000000","frameCount":"20"},
+    "positions": [
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"24999","denominator":"25000"}},"time":{"frame":"-1000020","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-50001","denominator":"50000"},"frames":["-1000020"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"299989","denominator":"300000"}},"time":{"frame":"-1000019","remainder":{"numerator":"2","denominator":"3"}},"elapsedSeconds":{"numerator":"-600011","denominator":"600000"},"frames":["-1000019","-1000018"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"29999","denominator":"30000"}},"time":{"frame":"-1000017","remainder":{"numerator":"1","denominator":"3"}},"elapsedSeconds":{"numerator":"-60001","denominator":"60000"},"frames":["-1000017","-1000016"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"99997","denominator":"100000"}},"time":{"frame":"-1000015","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-200003","denominator":"200000"},"frames":["-1000015"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"37499","denominator":"37500"}},"time":{"frame":"-1000014","remainder":{"numerator":"2","denominator":"3"}},"elapsedSeconds":{"numerator":"-75001","denominator":"75000"},"frames":["-1000014","-1000013"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"299993","denominator":"300000"}},"time":{"frame":"-1000012","remainder":{"numerator":"1","denominator":"3"}},"elapsedSeconds":{"numerator":"-600007","denominator":"600000"},"frames":["-1000012","-1000011"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"49999","denominator":"50000"}},"time":{"frame":"-1000010","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-100001","denominator":"100000"},"frames":["-1000010"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"59999","denominator":"60000"}},"time":{"frame":"-1000009","remainder":{"numerator":"2","denominator":"3"}},"elapsedSeconds":{"numerator":"-120001","denominator":"120000"},"frames":["-1000009","-1000008"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"74999","denominator":"75000"}},"time":{"frame":"-1000007","remainder":{"numerator":"1","denominator":"3"}},"elapsedSeconds":{"numerator":"-150001","denominator":"150000"},"frames":["-1000007","-1000006"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"99999","denominator":"100000"}},"time":{"frame":"-1000005","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-200001","denominator":"200000"},"frames":["-1000005"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"149999","denominator":"150000"}},"time":{"frame":"-1000004","remainder":{"numerator":"2","denominator":"3"}},"elapsedSeconds":{"numerator":"-300001","denominator":"300000"},"frames":["-1000004","-1000003"],"divisions":[300000]},
+      {"coordinate":{"bar":0,"span":2,"fraction":{"numerator":"299999","denominator":"300000"}},"time":{"frame":"-1000002","remainder":{"numerator":"1","denominator":"3"}},"elapsedSeconds":{"numerator":"-600001","denominator":"600000"},"frames":["-1000002","-1000001"],"divisions":[300000]}
+    ],
+    "unavailableSpans": []
+  }
+}

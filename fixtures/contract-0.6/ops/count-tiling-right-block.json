@@ -1,0 +1,12 @@
+{
+  "name": "count-tiling-right-block",
+  "description": "The window [0, 96,000) (bar 1) with divisions 5 and 6: the tick at time 0 is here, not in [-96,000, 0).",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"96000"},"divisions":[5,6]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"0","endFrameExclusive":"96000","frameCount":"96000"},
+    "count": "40",
+    "unavailableSpans": []
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "count-at-the-lowest-start-by-time",
+  "description": "11 BPM at 1 Hz: the lowest time is -21,818.18 frames, so -21,819 is the lowest first frame by exact time.",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"11","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1,"window":{"firstFrame":"-21819","endFrameExclusive":"-21814"},"divisions":[1],"assign":"time"},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-21819","endFrameExclusive":"-21814","frameCount":"5"},
+    "count": "1",
+    "unavailableSpans": []
+  }
+}

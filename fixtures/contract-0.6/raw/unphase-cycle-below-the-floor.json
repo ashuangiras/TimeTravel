@@ -1,0 +1,8 @@
+{
+  "name": "unphase-cycle-below-the-floor",
+  "description": "Cycle -1,001 of one bar from the origin is bar -1,000, below the floor.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"unphase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"items\":[{\"cycle\":\"-1001\",\"phase\":{\"numerator\":\"0\",\"denominator\":\"1\"}}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "items[0].cycle",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Items[0] cycle is more than 1000 bars before bar 1." }
+}

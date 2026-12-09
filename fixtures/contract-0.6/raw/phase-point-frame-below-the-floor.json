@@ -1,0 +1,8 @@
+{
+  "name": "phase-point-frame-below-the-floor",
+  "description": "A phase point given as frame -96,000,001, after a valid point.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"phase\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"points\":[{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}},{\"frame\":\"-96000001\"}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "points[1]",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Points[1] is more than 1000 bars before bar 1." }
+}

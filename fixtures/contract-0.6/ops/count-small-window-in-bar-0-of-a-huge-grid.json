@@ -1,0 +1,12 @@
+{
+  "name": "count-small-window-in-bar-0-of-a-huge-grid",
+  "description": "120 BPM at 1 MHz with division 300,000: a whole bar would hold 1,200,000 ticks, but this 20-frame window before the origin holds a dozen and is answered.",
+  "request": {"version":"0.6","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":1000000,"window":{"firstFrame":"-1000020","endFrameExclusive":"-1000000"},"divisions":[300000]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.6",
+    "window": {"firstFrame":"-1000020","endFrameExclusive":"-1000000","frameCount":"20"},
+    "count": "12",
+    "unavailableSpans": []
+  }
+}

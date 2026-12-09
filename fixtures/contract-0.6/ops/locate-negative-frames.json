@@ -1,0 +1,17 @@
+{
+  "name": "locate-negative-frames",
+  "description": "A frame before the origin is located in bar 0 or below: -24,000 is bar 0 span 4; -96,000 is the start of bar 0 (the later bar); -96,001 is the last frame fraction of bar -1; -96,000,000 is the start of bar -999.",
+  "request": {"version":"0.6","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"-24000"},{"frame":"-1"},{"frame":"-96000"},{"frame":"-96001"},{"frame":"-96000000"}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.6",
+    "located": [
+      {"point":{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"2"},"frames":["-24000"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"time":{"frame":"-1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"48000"},"frames":["-1"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2","denominator":"1"},"frames":["-96000"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":-1,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"time":{"frame":"-96001","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-96001","denominator":"48000"},"frames":["-96001"],"divisions":[]}},
+      {"point":{"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

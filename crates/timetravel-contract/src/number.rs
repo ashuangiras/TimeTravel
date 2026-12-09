@@ -85,3 +85,12 @@ impl From<u64> for WholeNumber {
         }
     }
 }
+
+impl From<i64> for WholeNumber {
+    fn from(value: i64) -> Self {
+        Self {
+            negative: value < 0,
+            digits: value.unsigned_abs().to_string(),
+        }
+    }
+}

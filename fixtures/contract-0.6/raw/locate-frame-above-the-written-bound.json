@@ -1,0 +1,8 @@
+{
+  "name": "locate-frame-above-the-written-bound",
+  "description": "A frame of magnitude 2^127 is above the written bound: unrepresentable-value at the frame.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"-170141183460469231731687303715884105728\"}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "unrepresentable-value", "field": "times[0].frame", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

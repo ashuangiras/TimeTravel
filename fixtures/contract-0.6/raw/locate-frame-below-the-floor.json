@@ -1,0 +1,8 @@
+{
+  "name": "locate-frame-below-the-floor",
+  "description": "-96,000,001 is one frame below the start of bar -999 at 120 BPM and 48 kHz.",
+  "input": { "text": "{\"version\":\"0.6\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"-96000001\"}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "limit-exceeded", "field": "times[0]",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Times[0] is more than 1000 bars before bar 1." }
+}
