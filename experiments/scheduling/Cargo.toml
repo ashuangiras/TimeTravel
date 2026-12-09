@@ -1,0 +1,16 @@
+[package]
+name = "scheduling-experiment"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# Standalone: its own workspace, outside the TimeTravel workspace, so it is built
+# and checked only by the commands in the README.
+[workspace]
+
+# The two crates a Rust caller needs today: the request types and entry points
+# are in the engine, the result types are in the contract.
+[dependencies]
+timetravel-contract = { path = "../../crates/timetravel-contract" }
+timetravel-engine = { path = "../../crates/timetravel-engine" }
