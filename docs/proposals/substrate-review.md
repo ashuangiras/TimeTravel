@@ -1,6 +1,6 @@
 # TimeTravel as a time substrate: review and proposals
 
-**Status:** two layers. **(1) The original roadmap proposal (2026-12-04)**, everything below the decision record, is a proposal from a read-only review: no code, dependency, fixture or commit was changed by it; this file and the 0.2 contract draft beside it were the only additions. **(2) The accepted Tier 1 closeout (2026-12-08)** is the decision record immediately below: Tier 1 is complete, with explicitly accepted limitations. The proposal text is left as written; where a later decision superseded an entry, the record and a note in section 7 say so, and the record governs.
+**Status:** three layers. **(1) The original roadmap proposal (2026-12-04)**, everything below the decision records, is a proposal from a read-only review: no code, dependency, fixture or commit was changed by it; this file and the 0.2 contract draft beside it were the only additions. **(2) The accepted Tier 1 closeout (2026-12-08)** is the first decision record below: Tier 1 is complete, with explicitly accepted limitations. **(3) The Tier 2 closeout (2026-12-09)** is the second decision record: Tier 2 is complete, with explicitly accepted limitations, now that its fourth item, the exact-arithmetic crate, is on `origin/main`. The proposal text is left as written; where a later decision superseded an entry, the records and a note in section 7 say so, and the records govern.
 
 **Decisions taken (2026-12-04):** the owner approved drafting the 0.2 contract with D1, D2 (b), D4 (a, approximate bounds deferred), D5, D10, D11 and D13 as recommended here. The draft and its remaining decisions are in [contract-0.2.md](contract-0.2.md).
 
@@ -62,6 +62,59 @@ The release order (D3: 0.2 envelope, resolve and reexpress; 0.3 locate and offse
 **Benchmarks, kept separate from playback:** the Node/Wasm bulk runs of 0.2, 0.3 and 0.4 (for example 10,000 × 8 `reexpress`, 10,000 `locate` times, and the 200,000-position `window`, 51,381,004 bytes of response text) and the 0.4 native scheduling-preparation report (first-window preparation about 50 µs at p50, with 0 of 1,000 misses at the informational 1, 2 and 5 ms thresholds; dense divisions miss 1 ms). They are informational, not gates, and are attributed to the commits named in `construction/build-and-test/test-results.md` of the 0.4 record.
 
 **Recorded process gaps** (not correctness failures): tests and implementation were committed together in the 0.4 Code Generation work, so the history shows no red-first commit; `check.sh` took 15 min 03 s at `86903b3` against a five-minute aim (a measured miss, not a gate).
+
+## Decision record: Tier 2 is complete, with accepted limitations (2026-12-09)
+
+**Decision (owner, 2026-12-09, after B5 reached `origin/main`):** Tier 2, the structure-of-time family of section 3, is **complete**, with the limitations listed below accepted explicitly. The test used is the one applied to Tier 1: each of the four Tier 2 items of section 3 shipped to `origin/main`, is verified on the library, the command line tool and the compiled WebAssembly bridge (the crate on the library and by a standalone Rust package), and every earlier answer in the frozen records and the specified replays is preserved. The review defines no completion criterion for a tier, so this is the criterion applied. Tier 2 is recorded as complete only after its last item, B5, was on `origin/main` (`70b5b18`).
+
+**What shipped, by Bolt** (each squash commit is on `origin/main`, in this order; the build order was the review's section 7 step 6, rational tempo, then pre-roll, then maps, with the crate last):
+
+| Tier 2 item (section 3) | Bolt and release | Squash commit | Tested commit and local checks | Clean-delivery check on the squash commit |
+|---|---|---|---|---|
+| (enabling) a frozen 0.4 baseline before any source edit | B1, U0 | `e1413c8` | `5b50909`: `check.sh` 20 min 43 s, passed (the record's two files became required test data) | `Full run: yes` |
+| Exact rational tempo | B2, U1, contract 0.5 | `a040fae` | `9484a76`: `check.sh` 14 min 14 s, `check-recorded.sh` 4 min 46 s, both passed; 97.90% lines | `Full run: yes` |
+| Pre-roll and negative positions | B3, U2, contract 0.6 | `bc36cfe` | `1bff729`: `check.sh` 22 min 18 s, 97.89% lines; `check-recorded.sh` 6 min 00 s, both passed | `Full run: yes` |
+| Tempo and meter maps | B4, U3 and U4, contract 0.7 | `1b32b28` | `f0762fa` (full checks: `check.sh` 30 min 02 s, 97.94% lines; `check-recorded.sh` 7 min 49 s) and `4d92ad1` (targeted checks for the revision), both passed | `Full run: yes` |
+| Public exact-arithmetic crate | B5, U5 and U6, no wire change | `70b5b18` | `1743b5f`: `check.sh` 32 min 02 s, 98.02% lines; `check-recorded.sh` 7 min 56 s, both passed; the 70-case 0.7 baseline; a 20,000-request comparison with the `1b32b28` build, 0 mismatches | `Full run: yes` |
+
+The 80% line-coverage floor was never lowered. Evidence per Bolt: `docs/checkpoints/b1-u0-baseline-0-4.md`, `b2-u1-rational-tempo-0-5.md`, `b3-u2-pre-roll-0-6.md`, `b4-u3-u4-tempo-meter-maps-0-7.md` and `b5-u5-u6-exact-crate.md`, the Build and Test records under `aidlc/spaces/default/intents/` (`261208-baseline-0-4-freeze/`, `261208-rational-tempo-0-5/`, `261208-pre-roll-signed-0-6/`, `261209-tempo-meter-maps/`, `261209-exact-crate/`, in `construction/build-and-test/`), and the design record `261208-tier2-time-structure/` (roadmap and first increment: `inception/units-generation/tier2-roadmap-and-first-increment.md`; ADRs: `inception/domain-design/decisions.md`). The B5 decision record, with the exception to ADR-004, is `261209-exact-crate/construction/code-generation/decision-record.md`.
+
+**Tier 2 rows and status** (the four items of section 3, with the enabling step):
+
+| Requirement | Shipped as | Status |
+|---|---|---|
+| Exact rational tempo | `p/q` accepted in `tempo.value` from contract 0.5 (numerator at most 12 digits, denominator at most 7) | Met |
+| Pre-roll and negative positions | signed frames and times and bars 0 to -999 from contract 0.6, bar 1 fixed at frame 0, an exact half going to the later frame, windows across zero | Met, as scoped by option B (no pickup or origin field, no first bar other than 1, at most 1,000 pre-roll bars) |
+| Tempo and meter maps | piecewise-constant `changes` at bar boundaries from contract 0.7 (up to 256 complete entries), exact across a join, in every operation, with an internal timeline lookup built and proven first | Met, as scoped (no tempo ramps, no sample-rate changes, no changes inside a bar, coincidence only for cycles that share one anchor) |
+| Public exact-arithmetic crate | `crates/timetravel-exact` (`publish = false`): the exact arithmetic with a minimal documented stable tier (`MAX_MAGNITUDE`, `ExactError`, `ExactFraction`, `Num`) and a hidden support tier (`FramePosition`, `SplitTime`, `WIDE_FORCED` and seven `Num` helpers); the timeline logic (`BarLayout`, `Location`, the coprime counting) stays in the engine; `Num`'s failure conditions are documented apart from the reduced-result size bound; one downstream example serves as example, doctest and the program of a standalone package whose only direct dependency is the crate | Met, as scoped (a workspace crate for use by path or git revision, not published; the Rust API makes no promise to third parties) |
+
+**Governing scope decisions**, which take precedence over this document's original Tier 2 text wherever they differ:
+
+- **Maps are piecewise constant at bar boundaries.** The accumulated remainder of a map is exact, so a result whose reduced output component exceeds 2^127 - 1 is refused (`unrepresentable-value`), never approximated (D4, accepted at the B4 approval). **256 changes is an input limit; where the refusal begins depends on the tempo sequence**, not on the number of changes: with one 4/4 bar per segment at 48,000 Hz and tempos 100.0, 100.1, ... the start of bar 18 is answered and the start of bar 19 is refused (its elapsed seconds), while 256 changes that alternate two tempos answer bar 257. The same example is in the crate docs, `docs/api.md` and the frozen 0.7 baseline.
+- **The crate is a workspace crate, not a published one.** ADR-004's list put `SplitTime` in the engine; B5 moved `SplitTime` and `FramePosition` with the crate as support-tier types because `Num` names `SplitTime` in two conversions and `SplitTime` uses the wide path's private parts. The exception is recorded in the B5 decision record; ADR-004 itself is not edited.
+- **`timetravel_engine::exact` no longer exists** (it was documented as internal); a migration note is in `docs/api.md`. The Rust typed API source breaks of B3 and B4 (signed types, `changes`) are documented there too.
+- **Original roadmap entries superseded** (the entry, then what governs):
+
+| Original entry | Superseded by |
+|---|---|
+| Tier 2 table: "`Timeline` becomes a list of segments" | ADR-003 of `261208-tier2-time-structure`: a list of timelines behind a lookup built first (B4, U3) |
+| Tier 2 table, public exact crate: "None (Rust only)" for the contract | confirmed: no wire change; the crate's own API and stability policy are in `docs/api.md` |
+| Tier 1 record, "Deferred features": tempo and meter maps, rational tempo, pre-roll and negative positions, the exact crate | shipped in B2 to B5 as above; the other deferred features of that list are unchanged |
+| Section 7 step 5: "Alongside: the exact crate. Extract it, then move the viewer onto count, locate and resolve" | the crate shipped in B5; **the viewer's move is not part of Tier 2** (see below) |
+
+**Deferred features** (not built, by explicit decision; none is a Tier 2 requirement): **viewer adoption** of the new operations and of the crate (the viewer is unchanged since `1e5d6a6` apart from the type adaptation the signed results of 0.6 needed in `viewer-core` (B3: a result bar before bar 1 is refused as unshowable) and one `changes: Vec::new()` literal (B4); it still sends 0.1 decimal requests; its own decision, with the WebAssembly-size and latency measurements first); tempo ramps; sample-rate changes; changes inside a bar; differently anchored coincidence; a pickup or origin field and a first bar other than 1; more than 1,000 bars of pre-roll; approximate bounds; MIDI ticks; pulse trains; a caller-chosen minimum step; publishing the crate or a facade crate (A8); `#[non_exhaustive]` on `ExactError`.
+
+**Accepted limitations** (what Tier 2 is complete *with*):
+
+- **Browser evidence:** the only browser evidence is headless Chrome 158 on one platform (`check-recorded.sh` and the clean-delivery smoke step 9 on each squash commit). No browser path for 0.5, 0.6, 0.7 or the crate exists (the viewer does not use them). Safari, Firefox after Bolt 2, screen readers and VoiceOver, normal non-headless windows, a real trap outside headless Chrome and Node, and the 164-frame manual walkthrough stay unverified ([`browser-support.md`](../browser-support.md)).
+- **Schemas:** the request and outcome schemas of 0.6 and 0.7 are checked only by one-off hand-written scripts at writing time, by no committed test.
+- **Runtime:** `check.sh` grew from 14 min 14 s (B2) to 22 min 18 s (B3), 30 min 02 s (B4) and 32 min 02 s (B5) against a five-minute aim. A measured miss, not a gate; the cause is not examined and no check was dropped to save time.
+- **Test data:** 2,945,311 of 3,000,000 bytes after B5 (54,689 spare); the cap was raised twice by the owner (2,400,000 at B3, 3,000,000 at B4). The 0.7 baseline is 5 requests per operation plus 20 corner cases because the size-S first try exceeded the stop rule; breadth beyond it comes from the earlier records, the 821-request matrix and a one-off 20,000-request comparison.
+- **Exact-refusal reach:** the accumulated-remainder limit reaches further than "ordinary tempos stay small" suggests (reviewer evidence from one run: on `resolve` of the last bar of a one-bar-per-segment map the refusal begins at 31 distinct integer tempos or 19 distinct one-decimal tempos). Raising it needs a different representation of bar starts, a later increment.
+- **Performance:** measured, never gated. The typical grid request stayed at about 0.1 ms p95 across B3 to B5; one single-run heavy case (B5, case h) read about 6 percent slower at p50 on the candidate, not repeated.
+- **Process gaps:** B2 ran the full checks on two candidates (`4c88a67`, then `9484a76`) before the later practice of one full run on a frozen SHA after the advisory review (B5); the clean-delivery check on the exact squash commit (`Full run: yes`) ran for every Tier 2 squash commit.
+
+**What this does not claim:** that the viewer, a renderer or any consumer uses the new capabilities (none exists in the repository), that the crate is ready for third parties, or that the deferred features above are unnecessary.
 
 The review header below is unchanged from 2026-12-04.
 
@@ -996,7 +1049,7 @@ RE1 in full, the request and then the result:
 
 The release plan follows D3 as revised, in the brief's own priority order:
 
-> **Superseded entries (decision record of 2026-12-08, at the top of this document):** MIDI ticks (A4) in step 3, the minimum step (A5) and the loop length (A6) as written in step 4, and the viewer and exact-crate move of step 5 were changed or deferred by later owner decisions. The record names the governing decision for each.
+> **Superseded entries (decision records of 2026-12-08 and 2026-12-09, at the top of this document):** MIDI ticks (A4) in step 3, the minimum step (A5) and the loop length (A6) as written in step 4, and the viewer and exact-crate move of step 5 were changed or deferred by later owner decisions. The records name the governing decision for each. Step 5's exact crate and step 6's rational tempo, pre-roll and tempo and meter maps all shipped (B2 to B5), in the order of step 6 with the crate last; the viewer's move did not, and is deferred (Tier 2 record, "Deferred features").
 
 1. **Decide and approve.** Settle D1, D2, D4, D5, D9, D11 and D13, and approve the 0.2 contract text, including the inverse-fixture format and the coordinate rule. The tests read the approved text (R1).
 2. **Version 0.2: the envelope, resolve and reexpress.**
