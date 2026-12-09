@@ -1,0 +1,7 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["B5-U5-U6"],
+  "coverage": [
+    { "id": "B5-U5-U6", "status": "OK", "target": "crates/timetravel-exact/tests/failure_conditions.rs" }
+  ]
+}

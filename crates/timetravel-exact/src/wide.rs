@@ -1,4 +1,4 @@
-//! The wide path of the exact-arithmetic module (BR5.2, NFR1.3).
+//! The wide path of the exact-arithmetic crate (BR5.2, NFR1.3).
 //!
 //! When a step of the checked 128-bit path overflows, `ExactFraction` repeats
 //! the operation here on arbitrary-size integers, reduces the result to lowest
@@ -6,10 +6,11 @@
 //! `2^127 - 1` is [`ExactError::Overflow`]: a result whose reduced parts fit is
 //! kept however large the intermediate was (BR5.3).
 //!
-//! This is the only file in the engine that names the big-integer crate. It is
-//! a private child module of `exact` (declared there with a `path` attribute),
+//! This is the only file in the workspace that names the big-integer crate. It
+//! is a private child module of the crate root (`lib.rs` declares it with
+//! `mod wide;`),
 //! and nothing in it is public: no wide value appears in a public type. `Big`
-//! is held privately by `exact::Num` (contract 0.3), which keeps a value in its
+//! is held privately by `Num` (contract 0.3), which keeps a value in its
 //! 128-bit form whenever it has one. Every
 //! operation uses the crate's checked methods, so the lint
 //! `arithmetic_side_effects` (which also flags `BigInt` operators) needs no
@@ -227,7 +228,7 @@ pub(super) fn scaled(
 }
 
 /// An exact rational of any size, in lowest terms with a positive denominator:
-/// the unbounded intermediate of the 0.3 operations. `exact::Num` holds one only
+/// the unbounded intermediate of the 0.3 operations. `Num` holds one only
 /// when its value has no 128-bit form, so a `Big` is rare and short-lived; the
 /// bound `2^127 - 1` is applied by whoever turns a `Big` into a required output
 /// (`to_small`), never here.

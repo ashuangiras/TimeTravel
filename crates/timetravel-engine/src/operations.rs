@@ -19,10 +19,10 @@
 //! are available in its span (a step of one frame or more, as for the grid) and
 //! whose ticks include the point; `unavailableSpans` is the grid's own list.
 
-use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 use crate::generator::{Availability, Division, FrameRounding, UnavailableSpan};
 use crate::runs::unavailable_runs_of_bars;
 use crate::timeline::TimelineMap;
+use timetravel_exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 
 /// A musical coordinate that passed its value checks: a bar (from 1, or from -999 at
 /// contract 0.6, bar 0 and below being the bars before bar 1), a beat span

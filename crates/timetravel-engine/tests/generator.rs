@@ -5,13 +5,13 @@
 use std::collections::BTreeSet;
 
 use timetravel_contract::limits;
-use timetravel_engine::exact::{ExactFraction, FramePosition};
 use timetravel_engine::generator::{
     Division, FrameRounding, Grid, GridError, GridPosition, check_divisions, generate, plan,
 };
 use timetravel_engine::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 use timetravel_engine::range::{BarRange, resolve};
 use timetravel_engine::timeline::{CountedNote, Timeline};
+use timetravel_exact::{ExactFraction, FramePosition};
 
 /// The documented positions limit, as `EngineApi` supplies it.
 const MAX_POSITIONS: u64 = 200_000;

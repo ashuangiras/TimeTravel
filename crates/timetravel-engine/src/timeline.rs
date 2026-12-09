@@ -20,10 +20,11 @@
 
 use std::cmp::Ordering;
 
-use crate::exact::{BarLayout, ExactError, ExactFraction, Location, Num};
 use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
+use crate::layout::{BarLayout, Location};
 use crate::timing::OffsetUnit;
 use timetravel_contract::TempoForms;
+use timetravel_exact::{ExactError, ExactFraction, Num};
 
 /// The note value a tempo counts.
 ///

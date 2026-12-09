@@ -1,0 +1,29 @@
+[package]
+name = "timetravel-exact"
+description = "Exact rational arithmetic for TimeTravel: checked 128-bit fractions with a wide fallback."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Exact big integers for the wide fallback, in `src/wide.rs`, the only file that
+# names it (NFR1.7, NFR10.9). Pinned to an exact version; the resolved set is
+# committed in Cargo.lock.
+num-bigint = "=0.5.1"
+
+[dev-dependencies]
+# The tests' independent exact model (BigRational), used only by tests (NFR2.6).
+# Its default features need num-bigint 0.4, so the test build holds a second,
+# older num-bigint beside the crate's 0.5.1.
+num-rational = "0.4.2"
+
+[lints]
+workspace = true
+
+[features]
+# Test and measurement harness: try the wide arithmetic path first on every
+# operation. Off by default and never enabled in a shipped build; the check
+# script proves it by a marker string, a feature list and a control build
+# (NFR3.5, NFR10.9).
+force-wide = []

@@ -39,11 +39,11 @@
 //! contract 0.7 and are not built here.
 
 use crate::cycle::{Anchor, CycleError, CycleLength, Instant, equal_spans, unit_length};
-use crate::exact::{ExactError, ExactFraction, Num};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::ResolvedPoint;
 use crate::timeline::TimelineMap;
 use crate::timing::{BarBounds, Context, OffsetUnit};
+use timetravel_exact::{ExactError, ExactFraction, Num};
 
 /// The index of the first cycle whose kind (`spans` or not) differs from the
 /// first cycle's, when the beat spans of the timeline are not all equal

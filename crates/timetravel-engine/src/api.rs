@@ -78,7 +78,6 @@ use crate::coincidence::{Coincidences, class_mix_at, coincidences, unit_mix_at};
 use crate::cycle::{
     CycleError, CycleLength, Instant, Phased, UnphaseInput, Unphased, phase_points, unphase_items,
 };
-use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 use crate::generator::{
     Division, FrameRounding, Grid, GridError, UnavailableSpan, check_divisions,
     grid_unavailable_runs, plan_map as plan_grid,
@@ -99,6 +98,7 @@ use crate::timing::{
     BarBounds, ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
 };
 use crate::window::{Assignment, Counted, Window, WindowError, count_ticks, window_positions};
+use timetravel_exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 
 // ---------------------------------------------------------------------------
 // The typed request

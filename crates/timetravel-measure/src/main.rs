@@ -40,7 +40,7 @@ use std::time::{Duration, Instant};
 
 use timetravel_contract::encode_outcome;
 use timetravel_engine::api::answer_encoded;
-use timetravel_engine::exact::WIDE_FORCED;
+use timetravel_exact::WIDE_FORCED;
 
 // The case-list reader and the nearest-rank percentile, shared with `cli_measure`.
 #[path = "shared.rs"]

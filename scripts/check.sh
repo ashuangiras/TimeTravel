@@ -1,22 +1,25 @@
 #!/usr/bin/env bash
 # The local pre-merge check for TimeTravel (NFR8.2, NFR8.3, NFR8.6).
 #
-# Runs, in order: 0 environment, 1 format, 2 lint, 2b lint with the engine's
-# force-wide feature, 3 build (with the shipped-build marker checks), 3b
-# dependency confinement, 3c test-data size and presence, 4 tests, 4b the engine
-# suite with force-wide, 4c the cross-surface matrix, 5 coverage. It stops at the
+# Runs, in order: 0 environment, 1 format, 2 lint, 2b lint with the force-wide
+# feature (engine and exact crate), 3 build (with the shipped-build marker
+# checks), 3b dependency confinement, 3c test-data size and presence, 3d the
+# downstream example as a standalone package, 4 tests,
+# 4b the engine and exact-crate suites with force-wide, 4c the cross-surface
+# matrix, 5 coverage. It stops at the
 # first failure, prints the name of the failed step and exits non-zero. Each
 # step's wall-clock time is printed when it ends, and a table of the times and the
 # total at the end (or at the failure), so a slow step can be named (the aim is
 # about five minutes; a slow step is reported, never dropped).
 #
-# From U2: the engine's `force-wide` feature (a test-and-measurement harness that
-# tries the wide arithmetic path first) is linted and tested as separate steps,
+# From U2: the `force-wide` feature (a test-and-measurement harness that
+# tries the wide arithmetic path first; the engine's feature forwards to the
+# exact crate's) is linted and tested as separate steps,
 # and the shipped command line tool and bridge are searched for the marker
 # string it compiles in (TT_FORCE_WIDE_MARKER); control builds with the feature,
 # each in its own target directory (target/marker-cli, target/marker-bridge), must
 # contain it so the search is proven. Step 3b keeps the big-integer crate inside
-# the engine's exact-arithmetic file; step 3c keeps committed test data small.
+# the exact crate's wide-arithmetic file; step 3c keeps committed test data small.
 #
 # The script makes no network call of its own: tools are installed by the
 # separate scripts/setup-tools.sh. (Cargo itself fetches a crate that is not
@@ -91,8 +94,8 @@ fi
 SETUP="scripts/setup-tools.sh"
 
 # The packages the unit's commands name (unit-test-instructions.md).
-COVERAGE_PACKAGES="-p timetravel-contract -p timetravel-engine -p timetravel-cli -p timetravel-bridge -p timetravel-viewer-core"
-# Report only the engine and contract packages (NFR Design Q4).
+COVERAGE_PACKAGES="-p timetravel-contract -p timetravel-exact -p timetravel-engine -p timetravel-cli -p timetravel-bridge -p timetravel-viewer-core"
+# Report only the engine, exact-arithmetic and contract packages (NFR Design Q4).
 COVERAGE_IGNORE='crates/timetravel-(cli|bridge|viewer-core|viewer|measure)/'
 
 # ---------------------------------------------------------------------------
@@ -383,48 +386,53 @@ build() {
 
 # ---------------------------------------------------------------------------
 # The force-wide harness must leave no trace in a shipped build (NFR3.5,
-# NFR10.9). The engine compiles the marker string only under its `force-wide`
-# feature. Three proofs: the dependency listing of the shipped command line tool
-# and bridge shows the engine without the feature; the shipped outputs do not
-# contain the marker; and a control build of each with the feature on, in its own
-# target directory so it never touches the main build cache, does contain it (so
-# the search is shown to work).
+# NFR10.9). The `force-wide` marker string is compiled only under the feature
+# of the exact crate (`crates/timetravel-exact/src/wide.rs`), which the engine's
+# `force-wide` feature forwards. Three proofs: the dependency listing of the
+# shipped command line tool and bridge shows the engine and the exact crate
+# without the feature; the shipped outputs do not contain the marker; and a
+# control build of each with the feature on, in its own target directory so it
+# never touches the main build cache, does contain it (so the search is shown to
+# work).
 # ---------------------------------------------------------------------------
 
 FORCE_WIDE_MARKER="TT_FORCE_WIDE_MARKER"
 MARKER_CLI_TARGET="target/marker-cli"
 MARKER_BRIDGE_TARGET="target/marker-bridge"
 
-# The engine's line of a package's normal dependency list, with its enabled
-# features: engine_line <package> [more cargo tree arguments]
-engine_line() {
-  pkg="$1"; shift
-  cargo tree -p "$pkg" -e normal --locked --format '{p} [{f}]' --prefix none "$@" | grep '^timetravel-engine ' | sort -u
+# The line of one crate in a package's normal dependency list, with its enabled
+# features: crate_line <crate> <package> [more cargo tree arguments]
+crate_line() {
+  crate="$1"; pkg="$2"; shift 2
+  cargo tree -p "$pkg" -e normal --locked --format '{p} [{f}]' --prefix none "$@" | grep "^$crate " | sort -u
 }
 
 # expect_features <label> <package> [more cargo tree arguments for the shipped form]
+# Checked for the engine and for the exact crate, which the engine's feature forwards to.
 check_engine_features_of() {
   label="$1"; pkg="$2"; shift 2
-  shipped="$(engine_line "$pkg" "$@")"
-  if [ -z "$shipped" ]; then
-    echo "check: cargo tree shows no engine under $pkg ($label); the feature check cannot be trusted." >&2
-    return 1
-  fi
-  case "$shipped" in
-    *force-wide*)
-      echo "check: the shipped $label enables the engine's force-wide feature:" >&2
-      echo "  $shipped" >&2
-      return 1 ;;
-  esac
-  control="$(engine_line "$pkg" "$@" --features timetravel-engine/force-wide)"
-  case "$control" in
-    *force-wide*) ;;
-    *)
-      echo "check: the control listing of $label with --features timetravel-engine/force-wide does not show force-wide, so the feature check proves nothing:" >&2
-      echo "  $control" >&2
-      return 1 ;;
-  esac
-  echo "  shipped $label: engine features [] (cargo tree); the control listing shows force-wide"
+  for crate in timetravel-engine timetravel-exact; do
+    shipped="$(crate_line "$crate" "$pkg" "$@")"
+    if [ -z "$shipped" ]; then
+      echo "check: cargo tree shows no $crate under $pkg ($label); the feature check cannot be trusted." >&2
+      return 1
+    fi
+    case "$shipped" in
+      *force-wide*)
+        echo "check: the shipped $label enables the force-wide feature of $crate:" >&2
+        echo "  $shipped" >&2
+        return 1 ;;
+    esac
+    control="$(crate_line "$crate" "$pkg" "$@" --features timetravel-engine/force-wide)"
+    case "$control" in
+      *force-wide*) ;;
+      *)
+        echo "check: the control listing of $label with --features timetravel-engine/force-wide does not show force-wide on $crate, so the feature check proves nothing:" >&2
+        echo "  $control" >&2
+        return 1 ;;
+    esac
+    echo "  shipped $label: $crate features [] (cargo tree); the control listing shows force-wide"
+  done
 }
 
 check_force_wide_features() {
@@ -508,26 +516,27 @@ check_viewer_features() {
 
 run_step 1 "format" cargo fmt --all --check
 run_step 2 "lint" lint
-# The engine's force-wide feature is linted on its own, next to the ordinary run
+# The force-wide feature is linted on its own, next to the ordinary run
 # (a separate invocation, so the feature never changes the ordinary result).
 lint_force_wide() {
-  cargo clippy -p timetravel-engine --all-targets --features force-wide --locked -- -D warnings
+  cargo clippy -p timetravel-engine -p timetravel-exact --all-targets --features force-wide --locked -- -D warnings
 }
-run_step 2b "lint (engine, force-wide)" lint_force_wide
+run_step 2b "lint (engine and exact, force-wide)" lint_force_wide
 run_step 3 "build and shipped-build marker checks" build
 
 # ---------------------------------------------------------------------------
 # Step 3b: dependency confinement (NFR10.9, NFR1.7, NFR2.6)
 #
-# The big-integer crate is used in the engine's exact-arithmetic file only. The
-# engine, the command line tool and the bridge (for WebAssembly) depend on
-# num-bigint 0.5.1 through the engine and on no num-rational; the test-only
+# The big-integer crate is used in the exact crate's wide-arithmetic file only. The
+# exact crate depends on num-bigint 0.5.1 and the engine reaches it only through
+# the exact crate; the engine, the command line tool and the bridge (for
+# WebAssembly) depend on no num-rational in their normal tree; the test-only
 # num-rational (and with it a second num-bigint 0.4.x) is the only thing that
 # depends on the 0.4 copy; the contract depends on serde and serde_json only.
 # tests/ (the reference model) is not searched.
 # ---------------------------------------------------------------------------
 
-BIGINT_ONLY_FILE="crates/timetravel-engine/src/exact_wide.rs"
+BIGINT_ONLY_FILE="crates/timetravel-exact/src/wide.rs"
 BIGINT_PINNED="num-bigint v0.5.1"
 
 # (1) the source search: the names of the big-integer family in code appear in the
@@ -545,17 +554,17 @@ check_bigint_source() {
     printf '%s\n' "$exposed" >&2
     return 1
   fi
-  direct="$(grep -E '^(num-integer|num-traits)[[:space:]]*=' crates/timetravel-engine/Cargo.toml || true)"
+  direct="$(grep -E '^(num-integer|num-traits)[[:space:]]*=' crates/timetravel-exact/Cargo.toml || true)"
   if [ -n "$direct" ]; then
-    echo "  the engine manifest lists these as direct dependencies (pinned by Cargo.lock):"
+    echo "  the exact crate's manifest lists these as direct dependencies (pinned by Cargo.lock):"
     printf '    %s\n' "$direct"
   fi
   echo "  big-integer crates are named only in $BIGINT_ONLY_FILE, and no public item or re-export mentions them"
 }
 
 # (2) <label> <cargo tree selection arguments>: num-bigint 0.5.1 is in the normal
-# tree, only the engine depends on it, and num-rational and the 0.4 copy are not
-# there.
+# tree, only timetravel-exact depends on it, only the engine depends on
+# timetravel-exact, and num-rational and the 0.4 copy are not there.
 check_bigint_tree() {
   label="$1"; shift
   forward="$(cargo tree "$@" -e normal --locked --prefix none)" || return 1
@@ -569,12 +578,18 @@ check_bigint_tree() {
     return 1
   fi
   dependents="$(cargo tree "$@" -e normal --locked -i "num-bigint@0.5.1" --prefix depth --depth 1 | grep -v '^0' || true)"
-  if [ -z "$dependents" ] || printf '%s\n' "$dependents" | grep -qv '^1timetravel-engine '; then
-    echo "check: in the normal tree ($label), $BIGINT_PINNED must be reached only through timetravel-engine; its dependents are:" >&2
+  if [ -z "$dependents" ] || printf '%s\n' "$dependents" | grep -qv '^1timetravel-exact '; then
+    echo "check: in the normal tree ($label), $BIGINT_PINNED must be reached only through timetravel-exact; its dependents are:" >&2
     printf '%s\n' "${dependents:-<none>}" >&2
     return 1
   fi
-  echo "  $label: $BIGINT_PINNED only through timetravel-engine; no num-rational, no num-bigint 0.4"
+  exact_dependents="$(cargo tree "$@" -e normal --locked -i "timetravel-exact" --prefix depth --depth 1 | grep -v '^0' || true)"
+  if [ -z "$exact_dependents" ] || printf '%s\n' "$exact_dependents" | grep -qv '^1timetravel-engine '; then
+    echo "check: in the normal tree ($label), timetravel-exact must be reached only through timetravel-engine; its dependents are:" >&2
+    printf '%s\n' "${exact_dependents:-<none>}" >&2
+    return 1
+  fi
+  echo "  $label: $BIGINT_PINNED only through timetravel-exact (reached only through timetravel-engine); no num-rational, no num-bigint 0.4"
 }
 
 # (3) the inverted query: num-rational is the only crate that depends on the 0.4
@@ -635,7 +650,7 @@ run_step 3b "dependency confinement" confinement
 # ---------------------------------------------------------------------------
 
 TEST_DATA_LIMIT_BYTES=3000000
-TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl fixtures/compat/outcomes-0-4.tsv fixtures/compat/generated-0-4.jsonl fixtures/compat/outcomes-0-5.tsv fixtures/compat/generated-0-5.jsonl fixtures/compat/outcomes-0-6.tsv fixtures/compat/generated-0-6.jsonl fixtures/contract-0.6/e3-expected.tsv fixtures/contract-0.7/changes-probes-expected.tsv"
+TEST_DATA_REQUIRED="fixtures/matrix/requests.jsonl fixtures/matrix/manifest.json fixtures/compat/groups.json fixtures/compat/variants.json fixtures/compat/frozen-fixtures.sha256 fixtures/compat/outcomes-0-1.tsv fixtures/compat/outcomes-0-2.tsv fixtures/compat/generated-0-2.jsonl fixtures/compat/outcomes-0-3.tsv fixtures/compat/generated-0-3.jsonl fixtures/compat/outcomes-0-4.tsv fixtures/compat/generated-0-4.jsonl fixtures/compat/outcomes-0-5.tsv fixtures/compat/generated-0-5.jsonl fixtures/compat/outcomes-0-6.tsv fixtures/compat/generated-0-6.jsonl fixtures/compat/outcomes-0-7.tsv fixtures/compat/generated-0-7.jsonl fixtures/contract-0.6/e3-expected.tsv fixtures/contract-0.7/changes-probes-expected.tsv"
 
 test_data_bytes() {
   { find fixtures -type f; find crates -path '*/tests/*' -type f ! -name '*.rs'; } |
@@ -660,6 +675,12 @@ test_data() {
 
 run_step 3c "test-data size and presence" test_data
 
+# The documented stable API of the exact crate is enough for an outside caller:
+# a standalone package that depends on `timetravel-exact` alone, by path, builds
+# and runs the crate's example offline (checks (a) to (d) in the script). The
+# script removes its package directory, target/exact-example, when it ends.
+run_step 3d "downstream example (standalone package)" bash scripts/verify-exact-example.sh
+
 # ---------------------------------------------------------------------------
 # Step 4: tests
 # ---------------------------------------------------------------------------
@@ -677,13 +698,14 @@ run_tests() {
 
 if [ "$ENABLE_TESTS" -eq 1 ]; then
   run_step 4 "tests" run_tests
-  # The whole engine suite with the wide arithmetic path forced (every operation
-  # tries it first); it must pass with the same results as the default run. A
-  # separate invocation, with its own build of the engine.
+  # The whole engine suite and the exact crate's suite with the wide arithmetic
+  # path forced (every operation tries it first); they must pass with the same
+  # results as the default run. Separate invocations, each with its own build.
   test_force_wide() {
-    cargo test -p timetravel-engine --features force-wide --locked
+    cargo test -p timetravel-engine --features force-wide --locked || return 1
+    cargo test -p timetravel-exact --features force-wide --locked
   }
-  run_step 4b "tests (engine, force-wide)" test_force_wide
+  run_step 4b "tests (engine and exact, force-wide)" test_force_wide
 
   # Step 4c: the cross-surface matrix (NFR3.4, NFR3.6, NFR10.10). The tests are
   # marked #[ignore] so that step 4 and the coverage run never run them; this
@@ -745,14 +767,14 @@ else
 fi
 
 # ---------------------------------------------------------------------------
-# Step 5: coverage (engine, EngineApi, shared contract and decoder only)
+# Step 5: coverage (exact arithmetic, engine, EngineApi, shared contract and decoder only)
 # ---------------------------------------------------------------------------
 
 if [ "$ENABLE_COVERAGE" -eq 1 ]; then
   # shellcheck disable=SC2086  # the package list is words on purpose
   run_step 5 "coverage" cargo llvm-cov test $COVERAGE_PACKAGES \
     --locked --ignore-filename-regex "$COVERAGE_IGNORE" --fail-under-lines "$COVERAGE_FLOOR"
-  echo "  line coverage floor $COVERAGE_FLOOR% met; scope: engine, EngineApi, shared contract, decoder"
+  echo "  line coverage floor $COVERAGE_FLOOR% met; scope: exact arithmetic, engine, EngineApi, shared contract, decoder"
 else
   skip_step 5 "coverage" "switched on at B1 checkpoint 2, when the first engine tests exist"
 fi

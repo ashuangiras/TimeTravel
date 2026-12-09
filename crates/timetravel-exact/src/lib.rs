@@ -1,49 +1,167 @@
-//! **Internal**: not part of the consumer API; it may change without notice.
+//! Exact rational arithmetic for exact musical time.
 //!
-//! Exact arithmetic (`ExactArithmetic`): fractions of checked 128-bit integers
-//! in lowest terms, and frame positions (BR5.1 to BR5.5, NFR1.1 to NFR1.5).
+//! This crate adds, subtracts, multiplies and divides fractions **exactly**.
+//! There are no floating-point numbers anywhere in it, and no operation wraps
+//! around, rounds silently or panics. A fraction is always kept in lowest terms
+//! with a positive denominator, so equal values are equal fractions.
 //!
-//! No operation here wraps, rounds or panics. The bound [`MAX_MAGNITUDE`]
-//! (`2^127 - 1`) applies to the **reduced** result only: an operation reduces
-//! common factors before it multiplies, tries the checked 128-bit path first,
-//! and when a step of that path overflows repeats the operation on the wide
-//! path (`wide`, the only file that names the big-integer crate) and reduces. A
-//! reduced numerator or denominator above the bound is an
-//! [`ExactError::Overflow`] value; a result that fits is kept even when an
-//! intermediate product was larger. The wide form is an internal detail and
-//! appears in no public type.
+//! Two kinds of number are provided:
 //!
-//! [`SplitTime`] holds a time as a whole frame and a remainder for the 0.2
-//! operations, so that a time whose single reduced fraction is beyond the bound
-//! is still answered when every reduced part of the answer fits. [`Num`] is the
-//! unbounded intermediate of the 0.3 operations, [`BarLayout`] finds the
-//! coordinate of a time with it, and only a required output is judged against
-//! the bound.
+//! - [`ExactFraction`] is a fraction whose numerator and denominator are checked
+//!   128-bit integers. It is the type for a **result you keep or hand on**.
+//! - [`Num`] is a fraction with no size limit, for the **steps in between**. It
+//!   works on the 128-bit form while that is enough and switches by itself to a
+//!   wider form when a step needs it, so a long calculation is never refused for
+//!   being large half way through. You turn it back into an [`ExactFraction`]
+//!   with [`Num::to_fraction`] when you need the answer.
+//!
+//! # The size bound (applies to results only)
+//!
+//! [`MAX_MAGNITUDE`] is `2^127 - 1`. It bounds the numerator and the
+//! denominator of each **reduced output**: a value that leaves this crate as an
+//! [`ExactFraction`]. It is **never** applied to an intermediate. A wide
+//! intermediate alone never refuses: `(2^129 - 4) / 8` is answered because the
+//! reduced result, `(2^127 - 1) / 2`, fits, even though the number before the
+//! division did not.
+//!
+//! # Two tiers
+//!
+//! **Stable tier.** This is what a downstream caller should use, and it is
+//! everything this page documents: [`MAX_MAGNITUDE`], [`ExactError`],
+//! [`ExactFraction`] and [`Num`].
+//!
+//! **Support tier.** A few more items are public only because the TimeTravel
+//! engine, which is another crate, needs them. They are hidden from this
+//! documentation on purpose, each one is marked "Support tier" in the source,
+//! and **there is no promise about them: they may change in any commit**. Do not
+//! use them.
+//!
+//! # Stability policy
+//!
+//! 1. The crate is **pre-1.0**. It is meant to be used by path or by git
+//!    revision **inside this repository family only**. It is not published to a
+//!    registry (`publish = false`) and carries **no semver promise** to third
+//!    parties.
+//! 2. The stable tier changes only with an **owner-approved entry** in
+//!    `docs/api.md`, section "Exact crate changes", together with a migration
+//!    note. Its **behaviour** is frozen by this crate's tests and by the
+//!    recorded answers of the engine's contract versions 0.1 to 0.7: exactness;
+//!    the floor and nearest rules (an exact half goes to the later value); the
+//!    `2^127 - 1` bound on **reduced results only**; and "a wide intermediate
+//!    alone never refuses".
+//! 3. The support tier may change without notice. [`ExactError`] gains a variant
+//!    only as a stable-tier change (the enum is not `#[non_exhaustive]`, so a
+//!    new variant breaks an exhaustive `match`).
+//! 4. The `force-wide` feature is a **test and measurement switch**, not part of
+//!    the API: it makes every operation try the wide path first. A shipped build
+//!    never enables it.
+//! 5. The minimum Rust is 1.93 (`rust-version`), edition 2024, as the rest of
+//!    the workspace.
+//!
+//! # When an operation fails
+//!
+//! Two different things can make an operation return `Err`. They are described
+//! apart, because they have different causes:
+//!
+//! - an **operation fault**: a division by zero, or a negative operand where the
+//!   operation needs a positive one. It does not depend on how big the numbers
+//!   are;
+//! - the **size bound** above, which applies only when a value becomes an
+//!   output.
+//!
+//! ## [`Num`]: what can fail before `to_fraction`
+//!
+//! | Operation | Returns | Can it fail before `to_fraction`? | Error and condition |
+//! |---|---|---|---|
+//! | `from_integer`, `from_fraction`, `compare`, `is_zero`, `is_negative` | a plain value | no | infallible |
+//! | `plus`, `minus`, `times`, `negated`, `floor`, `ceil` | `Result` | **no input makes them fail in this version** | The `Result` is kept for the arithmetic's own checked steps. A 128-bit overflow is taken over by the wide form, so there is no size refusal here. Handle the `Result`; an `Ok` says nothing about the bound |
+//! | `divided_by` | `Result` | **yes** | [`ExactError::DivisionByZero`] when the divisor is zero (checked first) |
+//! | `gcd`, `lcm` | `Result` | **yes** | [`ExactError::Negative`] when either operand is negative (checked first); [`ExactError::DivisionByZero`] when either is zero; never for size |
+//! | `to_fraction` | `Result` | this is the size bound itself | [`ExactError::Overflow`] when the reduced numerator or denominator exceeds [`MAX_MAGNITUDE`]. The only size refusal in `Num`'s stable API |
+//!
+//! ## [`ExactFraction`]: results are outputs, so the bound applies
+//!
+//! | Operation | Error and condition |
+//! |---|---|
+//! | `new` | [`ExactError::DivisionByZero`] for a zero denominator; [`ExactError::Overflow`] for a part of magnitude `2^127` (`i128::MIN`) |
+//! | `from_integer` | [`ExactError::Overflow`] for `i128::MIN` |
+//! | `checked_add`, `checked_sub`, `checked_mul` | [`ExactError::Overflow`] when the **reduced** result is beyond the bound (a wide intermediate alone is not refused) |
+//! | `checked_div` | [`ExactError::DivisionByZero`] for a zero divisor; otherwise as above |
+//! | `ceil`, `nearest` | [`ExactError::Overflow`] only if the result would leave the `i128` range, which cannot happen for a value inside the bound |
+//! | `numerator`, `denominator`, `is_zero`, `is_integer`, `floor` | infallible |
+//!
+//! ## A refusal can depend on the sequence of numbers
+//!
+//! Whether a result is refused depends on the numbers combined and on which
+//! components are asked for. Example from the engine's tempo maps: with one 4/4
+//! bar per segment at 48,000 Hz and one-decimal tempos 100.0, 100.1, ... the
+//! start of bar 18 is answered exactly and the start of bar 19 is refused (its
+//! elapsed seconds need a numerator above 2^127 - 1), while a map of 256 changes
+//! that alternates 100.0 and 100.1 answers bar 257. 256 changes is an input
+//! limit; where the refusal begins depends on the tempo sequence, not on the
+//! number of changes. Which component is asked for matters too: the sum of those
+//! bar lengths taken as one reduced fraction is already refused after 16 terms,
+//! earlier than the position, which is answered as a whole frame, a remainder and
+//! elapsed seconds, each judged on its own (`tests/failure_conditions.rs` pins
+//! both).
+//!
+//! # A working example
+//!
+//! This program uses the stable tier only. It checks its own results, so
+//! running it as a documentation test proves it still works. The same file is
+//! `examples/downstream.rs` (`cargo run -p timetravel-exact --example
+//! downstream`) and is what `scripts/verify-exact-example.sh` builds as a
+//! standalone package.
+//!
+//! ```rust
+#![doc = include_str!("../examples/downstream.rs")]
+//! ```
+
+#![forbid(unsafe_code)]
+#![deny(
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::panic,
+    clippy::indexing_slicing,
+    clippy::float_arithmetic,
+    clippy::float_cmp
+)]
+// Input-dependent arithmetic is checked (NFR8.2, NFR10.3). Unit tests inside
+// `src` are exempt; the integration tests under `tests/` are separate crates and
+// are not subject to this attribute.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
 
 use std::cmp::Ordering;
 use std::fmt;
-// The wide path lives in one private file, `exact_wide.rs`, declared as a child
-// of this module so it can reach the private parts of `ExactFraction`; it is the
+// The wide path lives in one private file, `wide.rs`, declared as a child of the
+// crate root so it can reach the private parts of `ExactFraction`; it is the
 // only file that names the big-integer crate.
-#[path = "exact_wide.rs"]
 mod wide;
 
 /// The largest magnitude of a normalized numerator or denominator: `2^127 - 1`.
 pub const MAX_MAGNITUDE: i128 = i128::MAX;
 
+/// Support tier: not part of the stable API, no promise, may change in any
+/// commit. Public only because the engine, another crate, reads it.
+///
 /// Whether this build tries the wide path first (the `force-wide` test and
 /// measurement harness, never enabled in a shipped build; NFR3.5).
+#[doc(hidden)]
 pub const WIDE_FORCED: bool = cfg!(feature = "force-wide");
 
 /// Why an exact operation produced no value.
+///
+/// Which operations return which error is in the failure tables of the crate
+/// documentation: a **fault** of the operation (`DivisionByZero`, `Negative`)
+/// is a different thing from the size bound (`Overflow`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExactError {
     /// A component of the exact result would exceed [`MAX_MAGNITUDE`].
     Overflow,
     /// A fraction with denominator zero, or a division by zero, was requested.
     DivisionByZero,
-    /// A remainder or another quantity that may not be negative was negative (a
-    /// time before the origin is not one: it has a negative whole frame).
+    /// A quantity that may not be negative was negative. In the stable tier,
+    /// `Num::gcd` and `Num::lcm` return it for a negative operand.
     Negative,
 }
 
@@ -349,8 +467,12 @@ impl Ord for ExactFraction {
     }
 }
 
-/// A point on the timeline in sample frames: a whole-frame address (the floor)
+/// Support tier: not part of the stable API, no promise, may change in any
+/// commit. Public only because the engine, another crate, uses it.
+///
+/// A point in sample frames: a whole-frame address (the floor)
 /// plus an exact leftover fraction of one frame in `[0, 1)`.
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct FramePosition {
     frame: i128,
@@ -425,13 +547,16 @@ impl FramePosition {
     }
 }
 
+/// Support tier: not part of the stable API, no promise, may change in any
+/// commit. Public only because the engine, another crate, uses it.
+///
 /// A time in frames held as a whole frame (negative before the origin, from
 /// contract 0.6) and a remainder in `[0, 1)`, never as one fraction (contract
 /// 0.2, decision D4).
 ///
 /// The grid forms every time as one reduced fraction, so a time whose reduced
 /// numerator is beyond `2^127 - 1` is refused even when its whole frame and its
-/// remainder both fit. A `resolve` or `reexpress` point is answered whenever
+/// remainder both fit. A point whose time is split this way is answered whenever
 /// every reduced **output** fits, so its time is built here from parts that are
 /// kept apart: the whole frame is added to the whole frame, the two remainders
 /// are added with a carry, and a product or a scaling is split into whole frame
@@ -443,6 +568,7 @@ impl FramePosition {
 ///
 /// The grid's own path (`FramePosition::from_fraction`) is not changed, so 0.1
 /// answers stay byte-identical.
+#[doc(hidden)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct SplitTime {
     whole: i128,
@@ -549,7 +675,7 @@ impl SplitTime {
         Ok(Self { whole, remainder })
     }
 
-    /// The time divided by `divisor` (a sample rate), as one reduced fraction:
+    /// The time divided by `divisor` (a rate in frames per second), as one reduced fraction:
     /// elapsed seconds when the time is in frames at that rate.
     ///
     /// # Errors
@@ -676,22 +802,26 @@ fn carry_out(sum: ExactFraction) -> Result<(bool, ExactFraction), ExactError> {
 }
 
 // ---------------------------------------------------------------------------
-// Contract 0.3: unbounded intermediates, the coordinate of a time, distances
+// Contract 0.3: unbounded intermediates and distances
 // ---------------------------------------------------------------------------
 
-/// An exact rational with **no bound** on its parts, for the intermediates of
-/// `locate`, quantization and `offset` (contract 0.3, decision C1).
+/// An exact rational with **no bound** on its parts, for the steps between an
+/// input and an output (contract 0.3, decision C1).
 ///
 /// Every operation tries the checked 128-bit path first and, when a step of it
 /// overflows (or always, under the `force-wide` harness), repeats the operation
-/// on the wide path in `exact_wide.rs`, so no operation here refuses a value
-/// for its size; only a division by zero is an error. A value is kept in
-/// lowest terms with a positive denominator, and it is held in its 128-bit form
-/// whenever it has one, so the common case costs what an [`ExactFraction`] does.
+/// on the wide path in `wide.rs`, so no arithmetic operation refuses a value for
+/// its size. A value is kept in lowest terms with a positive denominator, and it
+/// is held in its 128-bit form whenever it has one, so the common case costs
+/// what an [`ExactFraction`] does.
+///
+/// What can fail before the end is in the failure tables of the crate
+/// documentation: `divided_by` for a zero divisor, `gcd` and `lcm` for a
+/// negative or zero operand, and nothing else.
 ///
 /// The bound `2^127 - 1` is applied where a value becomes a **required
-/// output**: [`Num::to_fraction`] and [`Num::to_split_time`] refuse a reduced
-/// part beyond it with [`ExactError::Overflow`], and nothing else does.
+/// output**: [`Num::to_fraction`] refuses a reduced part beyond it with
+/// [`ExactError::Overflow`], and no other stable operation does.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Num(Repr);
 
@@ -732,10 +862,14 @@ impl Num {
         )
     }
 
-    /// The time of a [`SplitTime`], `whole + remainder`, as one exact value.
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
+    /// The time of a `SplitTime`, `whole + remainder`, as one exact value.
     ///
     /// # Errors
     /// Only a fault of the arithmetic itself, which no time can cause.
+    #[doc(hidden)]
     pub fn from_split_time(time: &SplitTime) -> Result<Self, ExactError> {
         Self::from_integer(time.whole()).plus(&Self::from_fraction(time.remainder()))
     }
@@ -838,6 +972,14 @@ impl Num {
     ///
     /// # Errors
     /// [`ExactError::DivisionByZero`] when `other` is zero.
+    ///
+    /// ```
+    /// use timetravel_exact::{ExactError, Num};
+    ///
+    /// let one = Num::from_integer(1);
+    /// let zero = Num::from_integer(0);
+    /// assert_eq!(one.divided_by(&zero).err(), Some(ExactError::DivisionByZero));
+    /// ```
     pub fn divided_by(&self, other: &Self) -> Result<Self, ExactError> {
         self.times(&other.reciprocal()?)
     }
@@ -853,10 +995,14 @@ impl Num {
         }
     }
 
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
     /// `|self - other|`, the distance between two values.
     ///
     /// # Errors
     /// Only a fault of the arithmetic itself, which no values can cause.
+    #[doc(hidden)]
     pub fn distance(&self, other: &Self) -> Result<Self, ExactError> {
         let difference = self.minus(other)?;
         if difference.is_negative() {
@@ -895,6 +1041,18 @@ impl Num {
     ///
     /// # Errors
     /// [`ExactError::Overflow`] when a reduced part is beyond the bound.
+    ///
+    /// ```
+    /// use timetravel_exact::{ExactError, Num};
+    ///
+    /// // 2^128 - 2 is a fine intermediate but is beyond the bound as an output.
+    /// let big = Num::from_integer(i128::MAX).times(&Num::from_integer(2))?;
+    /// assert_eq!(big.to_fraction().err(), Some(ExactError::Overflow));
+    /// // Halved, the reduced result fits again.
+    /// let half = big.divided_by(&Num::from_integer(2))?;
+    /// assert!(half.to_fraction().is_ok());
+    /// # Ok::<(), ExactError>(())
+    /// ```
     pub const fn to_fraction(&self) -> Result<ExactFraction, ExactError> {
         match &self.0 {
             Repr::Small(value) => Ok(*value),
@@ -902,6 +1060,9 @@ impl Num {
         }
     }
 
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
     /// The value as a time, a whole frame and a remainder: a **required
     /// output**, so each reduced part must be within the bound, although the
     /// value as one fraction may not be.
@@ -909,6 +1070,7 @@ impl Num {
     /// # Errors
     /// [`ExactError::Overflow`] when the whole frame or the remainder is beyond
     /// the bound.
+    #[doc(hidden)]
     pub fn to_split_time(&self) -> Result<SplitTime, ExactError> {
         match &self.0 {
             Repr::Small(value) => SplitTime::from_fraction(*value),
@@ -919,10 +1081,14 @@ impl Num {
         }
     }
 
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
     /// The whole number of the value as a `u64`, saturating: 0 for a value below
-    /// zero and `u64::MAX` for one above the largest `u64`. A bar number is read
+    /// zero and `u64::MAX` for one above the largest `u64`. A count is read
     /// this way, so one beyond any integer is still beyond every limit.
     #[must_use]
+    #[doc(hidden)]
     pub fn floor_u64(&self) -> u64 {
         match &self.0 {
             Repr::Small(value) => {
@@ -936,10 +1102,14 @@ impl Num {
         }
     }
 
-    /// The whole number of the value as an `i64`, saturating at both ends: a bar
-    /// number is read this way, so one beyond any integer is still beyond every
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
+    /// The whole number of the value as an `i64`, saturating at both ends: a
+    /// count is read this way, so one beyond any integer is still beyond every
     /// limit.
     #[must_use]
+    #[doc(hidden)]
     pub fn floor_i64(&self) -> i64 {
         match &self.0 {
             Repr::Small(value) => i64::try_from(value.floor()).unwrap_or(if value.numerator < 0 {
@@ -959,22 +1129,30 @@ impl Num {
         self.negated()?.floor()?.negated()
     }
 
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
     /// The smallest whole number not below the value as an `i64`, saturating at
-    /// both ends as [`Num::floor_i64`] does.
+    /// both ends as `Num::floor_i64` does.
     ///
     /// # Errors
     /// Only a fault of the arithmetic itself, which no value can cause.
+    #[doc(hidden)]
     pub fn ceil_i64(&self) -> Result<i64, ExactError> {
         Ok(self.ceil()?.floor_i64())
     }
 
+    /// Support tier: not part of the stable API, no promise, may change in any
+    /// commit.
+    ///
     /// The smallest whole number not below the value as a `u64`, saturating as
-    /// [`Num::floor_u64`] does: 0 for a value at or below zero and `u64::MAX`
-    /// for one above the largest `u64`. A frame or a count of ticks inside a
-    /// bounded span is read this way.
+    /// `Num::floor_u64` does: 0 for a value at or below zero and `u64::MAX`
+    /// for one above the largest `u64`. A frame or a count inside a
+    /// bounded range is read this way.
     ///
     /// # Errors
     /// Only a fault of the arithmetic itself, which no value can cause.
+    #[doc(hidden)]
     pub fn ceil_u64(&self) -> Result<u64, ExactError> {
         if self.is_negative() {
             return Ok(0);
@@ -1071,300 +1249,4 @@ fn small_gcd(left: ExactFraction, right: ExactFraction) -> Option<ExactFraction>
         i128::try_from(denominator).ok()?,
     )
     .ok()
-}
-
-/// The distinct prime factors of `n`, ascending: 12 gives `[2, 3]`, and 0 and 1
-/// give none. Trial division, which is cheap for the denominators it serves (a
-/// division is at most 1,000,000, so at most 1,000 candidates).
-#[must_use]
-pub fn distinct_prime_factors(n: u64) -> Vec<u64> {
-    let mut primes = Vec::new();
-    let mut rest = n;
-    let mut candidate: u64 = 2;
-    while candidate
-        .checked_mul(candidate)
-        .is_some_and(|square| square <= rest)
-    {
-        if rest.checked_rem(candidate) == Some(0) {
-            primes.push(candidate);
-            while rest.checked_rem(candidate) == Some(0) {
-                rest = rest.checked_div(candidate).unwrap_or(1);
-            }
-        }
-        let step = if candidate == 2 { 1 } else { 2 };
-        candidate = candidate.saturating_add(step);
-    }
-    if rest > 1 {
-        primes.push(rest);
-    }
-    primes
-}
-
-/// How many whole numbers `p` in `[lo, hi)` have no prime factor in `primes`,
-/// as an alternating sum over the squarefree products `e` of the primes
-/// (Moebius): the sum of `mu(e) x (floor((hi - 1) / e) - floor((lo - 1) / e))`.
-/// For the distinct primes of a denominator `q` it is the number of numerators
-/// in the range that are coprime to `q`; `p = 0` counts only when there are no
-/// primes (`q = 1`, the fraction `0/1`). An empty or reversed range holds none.
-///
-/// # Errors
-/// [`ExactError::Overflow`] only for more primes than any `u64` has.
-pub fn coprime_count_by_primes(primes: &[u64], lo: u64, hi: u64) -> Result<u64, ExactError> {
-    if hi <= lo {
-        return Ok(0);
-    }
-    let upper = i128::from(hi).checked_sub(1).ok_or(ExactError::Overflow)?;
-    let lower = i128::from(lo).checked_sub(1).ok_or(ExactError::Overflow)?;
-    // The squarefree products of the primes, each with its sign (even count of
-    // primes: positive).
-    let mut products: Vec<(i128, bool)> = vec![(1, true)];
-    for prime in primes {
-        let prime = i128::from(*prime);
-        let mut extended = Vec::with_capacity(products.len().saturating_mul(2));
-        for (product, positive) in &products {
-            extended.push((
-                product.checked_mul(prime).ok_or(ExactError::Overflow)?,
-                !positive,
-            ));
-        }
-        products.extend(extended);
-    }
-    let mut total: i128 = 0;
-    for (product, positive) in products {
-        let above = upper
-            .checked_div_euclid(product)
-            .ok_or(ExactError::Overflow)?;
-        let below = lower
-            .checked_div_euclid(product)
-            .ok_or(ExactError::Overflow)?;
-        let term = above.checked_sub(below).ok_or(ExactError::Overflow)?;
-        total = if positive {
-            total.checked_add(term)
-        } else {
-            total.checked_sub(term)
-        }
-        .ok_or(ExactError::Overflow)?;
-    }
-    u64::try_from(total).map_err(|_| ExactError::Overflow)
-}
-
-/// How many numerators `p` in `[lo, hi)` are coprime to `denominator`: the
-/// number of fractions `p / denominator` in lowest terms in that range of
-/// numerators. `coprime_count(q, 0, q)` is Euler's totient of `q`.
-///
-/// # Errors
-/// [`ExactError::DivisionByZero`] for a denominator of 0.
-pub fn coprime_count(denominator: u64, lo: u64, hi: u64) -> Result<u64, ExactError> {
-    if denominator == 0 {
-        return Err(ExactError::DivisionByZero);
-    }
-    coprime_count_by_primes(&distinct_prime_factors(denominator), lo, hi)
-}
-
-/// One beat span of a bar, worked out once: where it starts and ends within the
-/// bar and its length, with the reciprocal of the length.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct SpanSlot {
-    start: Num,
-    end: Num,
-    length: Num,
-    length_reciprocal: Num,
-}
-
-/// The coordinate of a time on a timeline: the inverse of `resolve`.
-///
-/// Built once from the length of a bar and of each beat span (in frames), it
-/// finds the bar, span and fraction of any time at or after the origin, and the
-/// time of any coordinate, with [`Num`] throughout, so no intermediate is
-/// refused for its size.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct BarLayout {
-    bar_length: Num,
-    bar_reciprocal: Num,
-    spans: Vec<SpanSlot>,
-}
-
-/// Where a time is: a bar counting from 1 (saturating at both ends of `i64`; bar
-/// 0 and below lie before bar 1), a span counting from 0 and the exact fraction
-/// of the span.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Location {
-    bar: i64,
-    span: usize,
-    fraction: Num,
-}
-
-impl Location {
-    /// A location in a bar, built by the timeline map when it shifts a
-    /// segment's own coordinate to the bar number of the whole timeline.
-    pub(crate) const fn new(bar: i64, span: usize, fraction: Num) -> Self {
-        Self {
-            bar,
-            span,
-            fraction,
-        }
-    }
-
-    /// The bar, counting from 1 (0 and below before bar 1); `i64::MAX` or
-    /// `i64::MIN` for a bar beyond any `i64`.
-    #[must_use]
-    pub const fn bar(&self) -> i64 {
-        self.bar
-    }
-
-    /// The beat span within the bar, counting from 0.
-    #[must_use]
-    pub const fn span(&self) -> usize {
-        self.span
-    }
-
-    /// The fraction of the span, at least 0 and below 1, exact.
-    #[must_use]
-    pub const fn fraction(&self) -> &Num {
-        &self.fraction
-    }
-}
-
-impl BarLayout {
-    /// A layout for a bar of `bar_length` frames made of spans of the given
-    /// lengths, in order.
-    ///
-    /// # Errors
-    /// [`ExactError::DivisionByZero`] for no spans, or a bar or a span of zero
-    /// length.
-    pub fn new(
-        bar_length: ExactFraction,
-        span_lengths: &[ExactFraction],
-    ) -> Result<Self, ExactError> {
-        if span_lengths.is_empty() {
-            return Err(ExactError::DivisionByZero);
-        }
-        let one = Num::from_integer(1);
-        let bar_length = Num::from_fraction(bar_length);
-        let bar_reciprocal = one.divided_by(&bar_length)?;
-        let mut start = Num::from_integer(0);
-        let mut spans = Vec::with_capacity(span_lengths.len());
-        for length in span_lengths {
-            let length = Num::from_fraction(*length);
-            let end = start.plus(&length)?;
-            spans.push(SpanSlot {
-                length_reciprocal: one.divided_by(&length)?,
-                start: start.clone(),
-                end: end.clone(),
-                length,
-            });
-            start = end;
-        }
-        Ok(Self {
-            bar_length,
-            bar_reciprocal,
-            spans,
-        })
-    }
-
-    /// How many beat spans a bar has.
-    #[must_use]
-    pub fn span_count(&self) -> usize {
-        self.spans.len()
-    }
-
-    /// The length of a bar, in frames.
-    #[must_use]
-    pub const fn bar_length(&self) -> &Num {
-        &self.bar_length
-    }
-
-    /// Where span `index` (counting from 0) starts within a bar, in frames, or
-    /// `None` for a span the bar does not have.
-    #[must_use]
-    pub fn span_start(&self, index: usize) -> Option<&Num> {
-        self.spans.get(index).map(|slot| &slot.start)
-    }
-
-    /// The length of span `index` (counting from 0), in frames, or `None` for a
-    /// span the bar does not have.
-    #[must_use]
-    pub fn span_length(&self, index: usize) -> Option<&Num> {
-        self.spans.get(index).map(|slot| &slot.length)
-    }
-
-    /// The time, in frames, of a bar (bar 1 is the first; bar 0 and below come
-    /// before it, from contract 0.6), a span (from 0) and a fraction of it:
-    /// `(bar - 1) x barLength + spanStart + fraction x spanLength`.
-    ///
-    /// # Errors
-    /// [`ExactError::DivisionByZero`] for a span the bar does not have (a
-    /// coordinate that names nothing).
-    pub fn time_of(&self, bar: i64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
-        let slot = self.spans.get(span).ok_or(ExactError::DivisionByZero)?;
-        let bars_before = i128::from(bar).saturating_sub(1);
-        let bar_start = Num::from_integer(bars_before).times(&self.bar_length)?;
-        bar_start
-            .plus(&slot.start)?
-            .plus(&fraction.times(&slot.length)?)
-    }
-
-    /// The coordinate of a time: bar = floor(time / barLength) + 1, the span
-    /// whose half-open interval holds the rest, and the fraction of it. A time
-    /// on a span boundary belongs to the later span, one on a bar line to the
-    /// later bar. A time before the origin is in bar 0 or below.
-    ///
-    /// # Errors
-    /// Only a fault of the arithmetic itself, which no time can cause.
-    pub fn locate(&self, time: &Num) -> Result<Location, ExactError> {
-        let bars = time.times(&self.bar_reciprocal)?.floor()?;
-        let offset = time.minus(&bars.times(&self.bar_length)?)?;
-        for (index, slot) in self.spans.iter().enumerate() {
-            if offset.compare(&slot.end) == Ordering::Less {
-                return Ok(Location {
-                    bar: bars.floor_i64().saturating_add(1),
-                    span: index,
-                    fraction: offset.minus(&slot.start)?.times(&slot.length_reciprocal)?,
-                });
-            }
-        }
-        // The last span ends where the bar does, so a rest below the bar is
-        // always inside one of them.
-        Err(ExactError::DivisionByZero)
-    }
-
-    /// The span count of a coordinate: `(bar - 1) x spans + span + fraction`,
-    /// counting every span as one whatever its length. It is negative before
-    /// the origin (bar 0 and below, contract 0.6).
-    ///
-    /// # Errors
-    /// [`ExactError::DivisionByZero`] for a span the bar does not have.
-    pub fn span_count_of(&self, bar: i64, span: usize, fraction: &Num) -> Result<Num, ExactError> {
-        if span >= self.spans.len() {
-            return Err(ExactError::DivisionByZero);
-        }
-        let bars_before = i128::from(bar).saturating_sub(1);
-        let per_bar =
-            Num::from_integer(i128::try_from(self.spans.len()).map_err(|_| ExactError::Overflow)?);
-        Num::from_integer(bars_before)
-            .times(&per_bar)?
-            .plus(&Num::from_integer(
-                i128::try_from(span).map_err(|_| ExactError::Overflow)?,
-            ))?
-            .plus(fraction)
-    }
-
-    /// The coordinate of a span count: the inverse of [`BarLayout::span_count_of`].
-    /// A count below zero is in bar 0 or below.
-    ///
-    /// # Errors
-    /// Only a fault of the arithmetic itself, which no count can cause.
-    pub fn locate_span_count(&self, count: &Num) -> Result<Location, ExactError> {
-        let per_bar =
-            Num::from_integer(i128::try_from(self.spans.len()).map_err(|_| ExactError::Overflow)?);
-        let bars = count.divided_by(&per_bar)?.floor()?;
-        let within = count.minus(&bars.times(&per_bar)?)?;
-        let whole = within.floor()?;
-        let span = usize::try_from(whole.floor_u64()).map_err(|_| ExactError::Overflow)?;
-        Ok(Location {
-            bar: bars.floor_i64().saturating_add(1),
-            span,
-            fraction: within.minus(&whole)?,
-        })
-    }
 }

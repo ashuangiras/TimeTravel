@@ -29,6 +29,7 @@ path = "src/schedule_measure.rs"
 [dependencies]
 timetravel-contract = { path = "../timetravel-contract" }
 timetravel-engine = { path = "../timetravel-engine" }
+timetravel-exact = { path = "../timetravel-exact" }
 
 [features]
 # Test and measurement only: forward the engine's force-wide harness, so case b

@@ -9,9 +9,9 @@
 //! the range end, so adjacent ranges meet with no gap and no overlap. The
 //! resolver takes any timeline, start bar and bar count (BR2.4).
 
-use crate::exact::{ExactError, ExactFraction, FramePosition};
 use crate::input::{Field, LimitName, Limits, Rejection, WholeInput};
 use crate::timeline::{Segment, Timeline, TimelineMap};
+use timetravel_exact::{ExactError, ExactFraction, FramePosition};
 
 /// Checks the start bar: a whole number of 1 or more, at most the supplied
 /// limit (BR1.5). A value exactly at the limit is accepted.

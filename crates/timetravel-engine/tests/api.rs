@@ -17,9 +17,9 @@ use timetravel_engine::api::{
     TypedGridRequest, TypedMeter, TypedTempo, ValidatedRequest, answer, answer_any_encoded,
     answer_encoded, answer_typed, answer_with, map_exact_error,
 };
-use timetravel_engine::exact::ExactError;
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
+use timetravel_exact::ExactError;
 
 const ONE_BAR: &str = r#"{"version":"0.1","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":1,"divisions":[5,6]}"#;
 

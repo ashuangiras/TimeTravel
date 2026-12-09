@@ -9,15 +9,13 @@ publish.workspace = true
 [dependencies]
 # The engine depends on the contract, never the reverse.
 timetravel-contract = { path = "../timetravel-contract" }
-# Exact big integers for the wide fallback of the exact-arithmetic module, the
-# only file that names it (NFR1.7, NFR10.9). Pinned to an exact version; the
-# resolved set is committed in Cargo.lock.
-num-bigint = "=0.5.1"
+# The exact arithmetic lives in its own crate; the engine keeps the timeline logic.
+timetravel-exact = { path = "../timetravel-exact" }
 
 [dev-dependencies]
 # The independent reference model's exact rational arithmetic (BigRational),
 # used only by tests (NFR2.6). Its default features need num-bigint 0.4, so the
-# test build holds a second, older num-bigint beside the engine's 0.5.1.
+# test build holds a second, older num-bigint beside the exact crate's 0.5.1.
 num-rational = "0.4.2"
 
 [lints]
@@ -28,4 +26,4 @@ workspace = true
 # operation. Off by default and never enabled in a shipped build; the check
 # script proves it by a marker string, a feature list and a control build
 # (NFR3.5, NFR10.9).
-force-wide = []
+force-wide = ["timetravel-exact/force-wide"]

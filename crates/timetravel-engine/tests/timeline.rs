@@ -4,12 +4,12 @@
 //! constant such as 24,000 frames per beat.
 
 use timetravel_contract::limits;
-use timetravel_engine::exact::ExactFraction;
 use timetravel_engine::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 use timetravel_engine::timeline::{
     CountedNote, Timeline, TimelineError, check_beat_grouping, check_meter_denominator,
     check_meter_numerator, check_sample_rate, parse_tempo,
 };
+use timetravel_exact::ExactFraction;
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
     ExactFraction::new(numerator, denominator).expect("a valid fraction")

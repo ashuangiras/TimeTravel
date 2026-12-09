@@ -60,13 +60,14 @@
 
 use std::cmp::Ordering;
 
-use crate::exact::{ExactError, ExactFraction, Location, Num, SplitTime};
 use crate::generator::{
     Availability, Division, FrameRounding, SegmentAvailability, UnavailableSpan,
 };
+use crate::layout::Location;
 use crate::operations::{Coordinate, Resolved, ResolvedPoint, distinct, frames_of, members};
 use crate::runs::unavailable_runs_of_bars;
 use crate::timeline::{Segment, TimelineMap};
+use timetravel_exact::{ExactError, ExactFraction, Num, SplitTime};
 
 /// A time to locate, in the form a request gave it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

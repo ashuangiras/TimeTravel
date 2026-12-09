@@ -13,7 +13,7 @@
 //! exact 128-bit rationals, so that no result is checked against engine code.
 //!
 //! The typed entries are tested in `timing_typed.rs`, the exact helpers in
-//! `exact.rs`, the independent `BigRational` model in `reference_model.rs`, and
+//! `crates/timetravel-exact/tests/exact.rs`, the independent `BigRational` model in `reference_model.rs`, and
 //! the inverse pairs in `inverse.rs`.
 
 use std::cmp::Ordering;

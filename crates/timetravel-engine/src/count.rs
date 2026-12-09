@@ -23,9 +23,10 @@
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use crate::exact::{ExactError, Num, coprime_count_by_primes, distinct_prime_factors};
+use crate::coprime::{coprime_count_by_primes, distinct_prime_factors};
 use crate::generator::{Availability, Division};
 use crate::timeline::{Segment, TimelineMap};
+use timetravel_exact::{ExactError, Num};
 
 /// The reduced denominators of a set of divisions: every divisor of every
 /// division, once, each with its distinct prime factors.

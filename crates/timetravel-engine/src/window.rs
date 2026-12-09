@@ -45,12 +45,12 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
 use crate::count::{Bars, Counter, clip_span};
-use crate::exact::{ExactError, ExactFraction, Num};
 use crate::generator::{Availability, Division, FrameRounding, UnavailableSpan};
 use crate::operations::ResolvedPoint;
 use crate::runs::{ReportedBars, unavailable_runs};
 use crate::timeline::TimelineMap;
 use crate::timing::{BarBounds, Context};
+use timetravel_exact::{ExactError, ExactFraction, Num};
 
 /// How a tick is assigned to a window of whole frames.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

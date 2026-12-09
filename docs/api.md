@@ -1385,7 +1385,124 @@ fn main() {
 The result printed by `main`: `{"kind":"resolve-result","version":"0.7","points":[{"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"24","denominator":"7"},"frames":["164571","164572"],"divisions":[]},{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-82286","remainder":{"numerator":"2","denominator":"7"}},"elapsedSeconds":{"numerator":"-12","denominator":"7"},"frames":["-82286","-82285"],"divisions":[]}],"unavailableSpans":[]}`. This example was compiled and run against the library as it stands at this change (as a project outside the workspace); it is not a doc test (this file is not compiled by `cargo test`).
 
 - **The limit to know about.** With several different rational tempos a bar start's remainder can pass 2^127 − 1; the output is then `unrepresentable-value` (never an approximation), as [An accumulated remainder can be unrepresentable](wire-reference.md#an-accumulated-remainder-can-be-unrepresentable) explains. Ordinary tempos (120, 133.5, 400/3) are nowhere near it.
-- **Not in 0.7.** Tempo ramps, sample-rate changes, a change before bar 2 (a count-in at another tempo), a change inside a bar, differently anchored cycles in `coincidence`, extracting the exact-arithmetic crate, and a viewer that sends `changes`. The viewer is unchanged and still sends 0.1 decimal requests.
+- **Not in 0.7.** Tempo ramps, sample-rate changes, a change before bar 2 (a count-in at another tempo), a change inside a bar, differently anchored cycles in `coincidence`, and a viewer that sends `changes`. The viewer is unchanged and still sends 0.1 decimal requests. (The exact arithmetic was moved into its own crate, `timetravel-exact`, in the delivery after 0.7, with no change to any answer; see [The exact-arithmetic crate](#the-exact-arithmetic-crate).)
+
+## The exact-arithmetic crate
+
+Since delivery B5 the exact arithmetic that the engine uses lives in a crate of its own, `timetravel-exact` (`crates/timetravel-exact`, library name `timetravel_exact`). It adds, subtracts, multiplies and divides fractions **exactly**: no floating-point numbers, no silent rounding, no wrap-around, no panic. A fraction is always kept in lowest terms. It knows nothing about music: it has no tempo, meter or bar in it. The engine builds the timeline on top of it, and so can another Rust program that needs exact fractions. Moving it changed no answer: every recorded answer of contract 0.1 to 0.7 is unchanged.
+
+There are two kinds of number:
+
+- `ExactFraction`: a fraction of two checked 128-bit integers. Use it for a result you keep or hand on.
+- `Num`: a fraction with no size limit, for the steps in between. It stays in the 128-bit form while that is enough and switches by itself to a wider form when a step needs it. You turn it back into an `ExactFraction` with `to_fraction` when you want the answer.
+
+### The size bound, on results only
+
+`MAX_MAGNITUDE` is `2^127 - 1`. It limits the numerator and the denominator of each **reduced output**, a value that leaves the crate as an `ExactFraction`. It is **never** applied to an intermediate: a wide intermediate alone never refuses. For example `(2^129 - 4) / 8` is answered, because its reduced result, `(2^127 - 1) / 2`, fits, even though the number before the division did not. In the engine this is the rule behind the error `unrepresentable-value`.
+
+### Two tiers
+
+**The stable tier** is what a caller should use. It is exactly:
+
+| Item | What it offers |
+|---|---|
+| `MAX_MAGNITUDE: i128` | `2^127 - 1`, the bound on a reduced result |
+| `ExactError` | `Overflow`, `DivisionByZero`, `Negative` (`Debug`, `Clone`, `Copy`, `PartialEq`, `Eq`; not `#[non_exhaustive]`) |
+| `ExactFraction` | `new`, `from_integer`, `numerator`, `denominator`, `is_zero`, `is_integer`, `floor`, `ceil`, `nearest`, `checked_add`, `checked_sub`, `checked_mul`, `checked_div`; `Ord`, `PartialOrd`, `Hash`, `Copy`, `Clone`, `Debug`, `PartialEq`, `Eq` |
+| `Num` | `from_integer`, `from_fraction`, `plus`, `minus`, `times`, `divided_by`, `negated`, `floor`, `ceil`, `compare`, `is_zero`, `is_negative`, `gcd`, `lcm`, `to_fraction`; `Display`, `Clone` (and `Debug`, `PartialEq`, `Eq`). Never refused for size; only `to_fraction` judges the bound |
+
+**The support tier** is public only because the engine, another crate, needs it. It is hidden from the crate's generated documentation, each item is marked "Support tier" in the source, and there is **no promise about it: it may change in any commit**. Do not use it. It is `FramePosition`, `SplitTime`, `WIDE_FORCED`, and the `Num` methods `from_split_time`, `to_split_time`, `floor_u64`, `floor_i64`, `ceil_u64`, `ceil_i64` and `distance`. (`SplitTime` and `FramePosition` travel with the crate because `Num` converts to and from `SplitTime`; the engine's own timeline items stayed in the engine.)
+
+### Stability policy
+
+1. The crate is **pre-1.0**. Use it by path or by git revision **inside this repository family only**. It is not published to any registry (`publish = false`), and there is **no semver promise** to third parties.
+2. The stable tier changes only with an **owner-approved entry** in [Exact crate changes](#exact-crate-changes) below, together with a migration note. Its **behaviour** is frozen by the crate's tests and by the recorded 0.1 to 0.7 answers: exactness; the floor and nearest rules (an exact half goes to the later value); the `2^127 - 1` bound on reduced results only; and "a wide intermediate alone never refuses".
+3. The support tier may change without notice. `ExactError` gains a variant only as a stable-tier change (it is not `#[non_exhaustive]`, so a new variant would break an exhaustive `match`).
+4. The `force-wide` feature is a test and measurement switch, not part of the API. It makes every operation try the wide path first. A shipped build never enables it.
+5. Rust 1.93 (`rust-version`), edition 2024, as the rest of the workspace.
+
+### When an operation fails
+
+Two different things can make an operation return `Err`, and they are kept apart here as in the crate's documentation and in its test `tests/failure_conditions.rs`: an **operation fault** (a division by zero, or a negative operand where a positive one is needed; it does not depend on size) and the **size bound** above (which applies only when a value becomes an output).
+
+`Num`, read from the code:
+
+| Operation | Returns | Can it fail before `to_fraction`? | Error and condition |
+|---|---|---|---|
+| `from_integer`, `from_fraction`, `compare`, `is_zero`, `is_negative` | a plain value | no | infallible |
+| `plus`, `minus`, `times`, `negated`, `floor`, `ceil` | `Result` | **no input makes them fail in this version** | The `Result` is kept for the arithmetic's own checked steps. A 128-bit overflow is taken over by the wide form, so there is no size refusal here. Handle the `Result`; an `Ok` says nothing about the bound |
+| `divided_by` | `Result` | **yes** | `DivisionByZero` when the divisor is zero (checked first) |
+| `gcd`, `lcm` | `Result` | **yes** | `Negative` when either operand is negative (checked first); `DivisionByZero` when either is zero; never for size |
+| `to_fraction` | `Result` | this is the size bound itself | `Overflow` when the reduced numerator or denominator exceeds `MAX_MAGNITUDE`. The only size refusal in `Num`'s stable API |
+
+`ExactFraction`, the bounded type (its results are outputs, so the bound applies to them):
+
+| Operation | Error and condition |
+|---|---|
+| `new` | `DivisionByZero` for a zero denominator; `Overflow` for a part of magnitude `2^127` (`i128::MIN`) |
+| `from_integer` | `Overflow` for `i128::MIN` |
+| `checked_add`, `checked_sub`, `checked_mul` | `Overflow` when the **reduced** result is beyond the bound (a wide intermediate alone is not refused) |
+| `checked_div` | `DivisionByZero` for a zero divisor; otherwise as above |
+| `ceil`, `nearest` | `Overflow` only if the result would leave the `i128` range, which cannot happen for a value inside the bound |
+| `numerator`, `denominator`, `is_zero`, `is_integer`, `floor` | infallible |
+
+**A refusal can depend on the sequence of numbers.** Whether a result is refused depends on the numbers combined and on which components are asked for. Example from the engine's tempo maps: with one 4/4 bar per segment at 48,000 Hz and one-decimal tempos 100.0, 100.1, ... the start of bar 18 is answered exactly and the start of bar 19 is refused (its elapsed seconds need a numerator above 2^127 - 1), while a map of 256 changes that alternates 100.0 and 100.1 answers bar 257. 256 changes is an input limit; where the refusal begins depends on the tempo sequence, not on the number of changes. Which component is asked for matters too: the sum of those bar lengths taken as one reduced fraction is already refused after 16 terms, earlier than the position, which is answered as a whole frame, a remainder and elapsed seconds, each judged on its own (the crate's `tests/failure_conditions.rs` pins both).
+
+### Using the exact crate from another Rust program
+
+Add the crate by path (replace `/path/to/TimeTravel` with the folder of your checkout), or by git revision once a commit has been pushed (see [Getting the crates from the private repository](#getting-the-crates-from-the-private-repository); the revision is still a placeholder there):
+
+```toml
+[dependencies]
+timetravel-exact = { path = "/path/to/TimeTravel/crates/timetravel-exact" }
+```
+
+It brings one dependency of its own, `num-bigint`, pinned to exactly 0.5.1. The program below uses the stable tier only, checks its own results and prints three lines. It is the file `crates/timetravel-exact/examples/downstream.rs`: run it with `cargo run -p timetravel-exact --example downstream`. The same file is the crate's documentation test, and `scripts/verify-exact-example.sh` (step 3d of `scripts/check.sh`) builds it offline as a standalone package whose only dependency is `timetravel-exact`.
+
+```rust
+use timetravel_exact::{ExactError, ExactFraction, Num};
+
+fn main() -> Result<(), ExactError> {
+    // 400/3 quarter notes a minute at 48 kHz: frames per quarter = 60 * 48000 / (400/3).
+    let tempo = ExactFraction::new(400, 3)?;
+    let frames_per_minute = ExactFraction::from_integer(60 * 48_000)?;
+    let per_quarter = frames_per_minute.checked_div(tempo)?;
+    assert_eq!(
+        (per_quarter.numerator(), per_quarter.denominator()),
+        (21_600, 1)
+    );
+    println!("frames per quarter: {}", per_quarter.floor());
+    // Exact, never float: 1/3 + 1/6 = 1/2.
+    let half = ExactFraction::new(1, 3)?.checked_add(ExactFraction::new(1, 6)?)?;
+    assert_eq!((half.numerator(), half.denominator()), (1, 2));
+    println!("1/3 + 1/6 = {}/{}", half.numerator(), half.denominator());
+    // A wide intermediate is fine; only a reduced result beyond 2^127 - 1 is refused.
+    let wide = Num::from_integer(i128::MAX).times(&Num::from_integer(4))?;
+    assert!(wide.to_fraction().is_err()); // 2^129 - 4: beyond the bound as an output
+    let back = wide.divided_by(&Num::from_integer(8))?; // i128::MAX / 2: fits
+    assert!(back.to_fraction().is_ok());
+    println!("wide intermediate refused as an output, reduced result kept: true");
+    Ok(())
+}
+```
+
+Output:
+
+```text
+frames per quarter: 21600
+1/3 + 1/6 = 1/2
+wide intermediate refused as an output, reduced result kept: true
+```
+
+### Exact crate changes
+
+The log of changes to the stable tier of `timetravel-exact`. An entry needs the owner's approval and carries a migration note. The support tier is not logged.
+
+| Delivery | Change | Migration |
+|---|---|---|
+| B5 | The crate is introduced. Its stable tier is the one listed above, and it is documented here and in the crate. No answer of any contract version changed. | See the next note. |
+
+**Migration note: `timetravel_engine::exact` no longer exists.** That module was documented as internal (see [What is internal](#what-is-internal)), so this is not a break of the consumer API, but a program that reached into it must change. Use `timetravel_exact` instead, and add it to your `Cargo.toml` as shown above. The names that moved to it are `ExactFraction`, `FramePosition`, `SplitTime`, `Num`, `ExactError`, `MAX_MAGNITUDE` and `WIDE_FORCED`; of these only `ExactFraction`, `Num`, `ExactError` and `MAX_MAGNITUDE` are the stable tier, the rest are the support tier. `BarLayout`, `Location`, `coprime_count`, `coprime_count_by_primes` and `distinct_prime_factors`, which used to sit in the same module, are now `timetravel_engine::layout` and `timetravel_engine::coprime`; they are still internal. `timetravel-engine` has no re-export of the new crate. The engine's `force-wide` feature still exists and forwards to the crate's.
 
 ## Compatibility and toolchain
 
@@ -1397,7 +1514,7 @@ The result printed by `main`: `{"kind":"resolve-result","version":"0.7","points"
 - **The error version.** An error carries the request's version once it was identified, so an error of a 0.4 request says `"0.4"` (for the grid too), while an error found before the version is known (an empty or malformed document, a bad version, a command line argument) says `"0.1"`. `CURRENT_VERSION` is still `"0.1"` and `LATEST_VERSION` is now `"0.7"`. Code that matched on an error's `version` should match on its `code` and `rule` instead.
 - **Not in 0.4, kept for later decisions (no release dates).** MIDI ticks as an offset unit, a caller-chosen minimum step, pulse trains, per-cycle anchors (so `coincidence` covers only cycles that share one anchor), window paging by a cursor, `count` per division, mixing `spans` with time cycles in an unequal grouping (`unit-mix`, lifted later without changing any 0.4 answer), elapsed-time phase beside span phase for a `spans` cycle, tempo and meter maps, a request-wide duration for `offset`, a quantize direction option, and audio playback and GPU work are outside 0.4.
 - **The viewer is unchanged by 0.4.** It still sends 0.1 grid requests and reads grid results. The bridge module it loads changed again, and its browser evidence is unverified for 0.4 (see the checkpoint summary). The viewer worker rejects an answer larger than 8,388,608 UTF-16 code units, which any future viewer use of these operations must respect: a `window` of more than about 29,000 to 32,600 positions does not fit it (computed; see the [sizes](wire-reference.md#result-sizes-of-the-04-operations)).
-- **Rust API.** The crates are at version 0.1.0 and unpublished (`publish = false`). They make no stability promise for the Rust API: names, types and signatures may change from one commit to the next, so pin a commit.
+- **Rust API.** The crates are at version 0.1.0 and unpublished (`publish = false`). They make no stability promise for the Rust API: names, types and signatures may change from one commit to the next, so pin a commit. The one exception is the stable tier of `timetravel-exact`, which changes only by an owner-approved entry in [Exact crate changes](#exact-crate-changes) (inside this repository family, still with no promise to third parties).
 - **The viewer is unchanged by 0.5.** It still sends 0.1 grid requests and writes decimal tempos, which keep every rule. Its recorded mode keys on the tempo text as written, so a ratio spelling is a different key from its decimal spelling. It is unchanged by 0.6 too: it still sends 0.1 decimal requests, and by 0.7 as well: it sends no `changes`.
 - **Rust toolchain.** The crates declare Rust 1.93 as their minimum (`rust-version`, edition 2024). They are verified with Rust 1.93.1 only, the toolchain this repository pins in `rust-toolchain.toml`.
 - **Platform.** Built and verified on Apple-silicon macOS only; other systems are unverified.
@@ -1407,6 +1524,6 @@ The result printed by `main`: `{"kind":"resolve-result","version":"0.7","points"
 
 These items are public only so that TimeTravel's own crates, tests and tools can reach them. They are not part of the consumer API and may change without notice:
 
-- in `timetravel-engine`: the modules `exact`, `input`, `operations` and `range`; everything in `timeline` (`TimelineMap` included) and `generator` other than `CountedNote` and `FrameRounding`; `api::ValidatedRequest`, `api::answer_with` and `api::map_exact_error`; and the crate feature `force-wide`, a test and measurement switch;
+- in `timetravel-engine`: the modules `input`, `operations`, `range`, `layout` and `coprime`; everything in `timeline` (`TimelineMap` included) and `generator` other than `CountedNote` and `FrameRounding`; `api::ValidatedRequest`, `api::answer_with` and `api::map_exact_error`; and the crate feature `force-wide`, a test and measurement switch (it forwards to the same feature of `timetravel-exact`). The module `exact` no longer exists: the exact arithmetic is the separate crate `timetravel-exact`, whose stable tier is documented in [The exact-arithmetic crate](#the-exact-arithmetic-crate) and whose support tier (`FramePosition`, `SplitTime`, `WIDE_FORCED` and a few `Num` methods) is internal in the same sense as this list;
 - in `timetravel-contract`: the `fixtures` module and the recorded-response lookup (`RecordedSet`, `RecordedExample`, `RecordedSetError`, `RecordedSetErrorKind`); and the constructor functions of `ContractError`, such as `ContractError::version_format` and `ContractError::engine_failure`, with which TimeTravel builds its own errors (read an error through its fields instead);
 - the `timetravel-cli` runner library (use the `timetravel` program), and the viewer and measurement crates.

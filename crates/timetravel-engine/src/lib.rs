@@ -167,8 +167,9 @@
 //!
 //! These are public so that the workspace's own tests, measurements and tools
 //! can reach them. They are not part of the consumer API and may change
-//! without notice: the modules [`coincidence`], [`count`], [`cycle`], [`exact`],
-//! [`input`], [`operations`], [`range`], [`timing`] and [`window`]; everything in
+//! without notice: the modules [`coincidence`], [`coprime`], [`count`], [`cycle`],
+//! [`input`], [`layout`], [`operations`], [`range`], [`timing`] and
+//! [`window`]; everything in
 //! [`timeline`] and [`generator`] other than [`timeline::CountedNote`] and
 //! [`generator::FrameRounding`];
 //! [`api::ValidatedRequest`], [`api::answer_with`] and [`api::map_exact_error`];
@@ -181,11 +182,11 @@
 //! the 0.2, 0.3 and 0.4 operations take plain values and know nothing of the wire
 //! contract; `api` is the one place that maps between the contract's vocabulary
 //! and the engine's (ADR-002). A `resolve` or `reexpress` time is kept as a
-//! whole frame and a remainder ([`exact::SplitTime`]), never as one fraction, so
+//! whole frame and a remainder (`timetravel_exact::SplitTime`), never as one fraction, so
 //! a point whose reduced outputs fit is answered even when one fraction for its
 //! time would not fit (contract 0.2, decision D4); the intermediates of
 //! `locate`, quantization, `offset`, `phase`, `unphase` and `coincidence` are
-//! [`exact::Num`] values that are never refused for their size (contract 0.3,
+//! `timetravel_exact::Num` values that are never refused for their size (contract 0.3,
 //! decision C1), and the ticks of a window are counted by reduced denominators
 //! (a Moebius sum, [`count`]) and enumerated only inside the window ([`window`]).
 //! Every operation that can
@@ -214,11 +215,12 @@
 
 pub mod api;
 pub mod coincidence;
+pub mod coprime;
 pub mod count;
 pub mod cycle;
-pub mod exact;
 pub mod generator;
 pub mod input;
+pub mod layout;
 pub mod operations;
 pub mod range;
 mod runs;

@@ -2,6 +2,7 @@
 resolver = "3"
 members = [
     "crates/timetravel-contract",
+    "crates/timetravel-exact",
     "crates/timetravel-engine",
     "crates/timetravel-cli",
     "crates/timetravel-bridge",

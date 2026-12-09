@@ -34,11 +34,11 @@
 use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
-use crate::exact::{ExactError, ExactFraction, FramePosition};
 use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 use crate::range::{Bar, BarRange, BeatSpan};
 use crate::runs::{ReportedBars, unavailable_runs};
 use crate::timeline::{Segment, Timeline, TimelineMap};
+use timetravel_exact::{ExactError, ExactFraction, FramePosition};
 
 /// A whole number of equal parts a beat span is split into; division 1 is the
 /// beat group itself.

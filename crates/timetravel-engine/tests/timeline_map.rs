@@ -24,9 +24,9 @@
 //! The expected values of the two- and three-segment maps are the proposal's
 //! (section 2) and an independent exact model written in Python for this file.
 
-use timetravel_engine::exact::{ExactError, ExactFraction, Num};
 use timetravel_engine::timeline::{CountedNote, Timeline, TimelineMap};
 use timetravel_engine::timing::OffsetUnit;
+use timetravel_exact::{ExactError, ExactFraction, Num};
 
 const UNITS: [OffsetUnit; 5] = [
     OffsetUnit::Frames,

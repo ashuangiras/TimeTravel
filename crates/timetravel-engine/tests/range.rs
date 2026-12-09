@@ -1,10 +1,10 @@
 //! Tests for the range resolver (BR3.1, BR3.2, BR2.4). Written before the behaviour.
 
 use timetravel_contract::limits;
-use timetravel_engine::exact::ExactFraction;
 use timetravel_engine::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
 use timetravel_engine::range::{BarRange, RangeError, check_bar_count, check_start_bar, resolve};
 use timetravel_engine::timeline::{CountedNote, Timeline};
+use timetravel_exact::ExactFraction;
 
 fn frac(numerator: i128, denominator: i128) -> ExactFraction {
     ExactFraction::new(numerator, denominator).expect("a valid fraction")
@@ -483,7 +483,7 @@ fn range_the_largest_frame_address_the_limits_allow_stays_inside_the_exact_bound
         62_054_338_560_000_000_000_000,
         "1,009,999 bars of 61,440,000,000,000,000 frames"
     );
-    assert!(range.end_frame_exclusive() < timetravel_engine::exact::MAX_MAGNITUDE);
+    assert!(range.end_frame_exclusive() < timetravel_exact::MAX_MAGNITUDE);
     let last = range.bars().last().unwrap();
     assert_eq!(last.beat_spans().len(), 32);
     assert_eq!(last.beat_spans().last().unwrap().end(), last.end());

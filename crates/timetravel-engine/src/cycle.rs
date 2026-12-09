@@ -31,11 +31,11 @@
 //! item. The first item that cannot be answered stops the whole request
 //! ([`CycleError`]; nothing partial is returned, decision D5).
 
-use crate::exact::{ExactError, ExactFraction, Num, SplitTime};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::{Coordinate, ResolvedPoint};
 use crate::timeline::{Timeline, TimelineMap};
 use crate::timing::{BarBounds, Context, ItemFault, OffsetUnit};
+use timetravel_exact::{ExactError, ExactFraction, Num, SplitTime};
 
 /// An instant of a request, in the form it was given.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

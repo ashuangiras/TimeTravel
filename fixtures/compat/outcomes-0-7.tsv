@@ -1,0 +1,79 @@
+# The frozen 0.7 baseline (contract 0.7, B5 commit 1). Never rewritten.
+# commit: 1b32b28da50bad72e1683e30ded895ce13db827f
+# tree crates/timetravel-contract/src: 8ab97838a4a879f10f207ffdcd33254f87f80954
+# tree crates/timetravel-engine/src: 11a3e86a008b78d2347e8353f5fbe33e8e9f6156
+# tree crates/timetravel-cli/src: 33d1142e28bcd6b1c01950855f7bcdc0bb6891d4
+# tree crates/timetravel-bridge/src: 0e5fe84828cdc83523c196588d8c28bfaf2a0352
+# cases: 70
+# generated requests and corner cases: fixtures/compat/generated-0-7.jsonl (SplitMix64 seed 0x7202612090002, 5 for each of the ten operations, then 20 arithmetic corner cases), SHA-256 9534450238a83b42a9b81ed80d137e1d3f77132c27893b8b8cc266f900a53285
+# columns: label, kind (a result kind or error), byte length of the response text, SHA-256 of it, - (no fixture request), and for an error the full text
+gen/grid/1	grid-result	27971	3a92be0cfe1bb996008f936e78e8a493437a79d542f37931a4179e66e4bc502c	-
+gen/grid/2	grid-result	33493	f85fec96f47471d4827eb8098bc620bc62e1e32b5c9af248855b36ff5095c593	-
+gen/grid/3	grid-result	12248	71333616719196b8d833eacb4026e0806cd7ae49a5cc967a1922b22dcce6e754	-
+gen/grid/4	grid-result	7846	1c27ed39669ca3b0f66ef944a11f0578d7e3aff78469e84e17a1629783483933	-
+gen/grid/5	grid-result	59226	d8689df0523549453d56a6837b78be5e69efe8e1730b1f64ba68b47fcd7e1e8f	-
+gen/resolve/1	resolve-result	575	23078c450d0fa7effc8df4481c4f545f10e3c3da5dc7e2b352a7e3a981883f6f	-
+gen/resolve/2	resolve-result	1132	1c0d1737e61b7b26cae3fc76fe027c84f0526e116204bcd0caf2608f879b190d	-
+gen/resolve/3	resolve-result	1129	27ae69ebfd35dd92b73d938d61a401ad6d1eecbb62c71b1c17b2c33f032781ed	-
+gen/resolve/4	resolve-result	349	2c7d309ead68db14f37b7610e044722cbca734b62a4e8458179dfb89c668f13a	-
+gen/resolve/5	resolve-result	1139	ed73cc5da5373a9ca605d5b70a89c7cb6ab80492552e3625be7b49b301fa8ada	-
+gen/reexpress/1	reexpress-result	1795	3943fc3a1eb2ba19c53a783a3508a3a60b7113d76490df4eab5291566f260d6c	-
+gen/reexpress/2	reexpress-result	1898	f3344246ada43525d437ddcf4634819e1ac824725cd46e0e9b5e52257867391c	-
+gen/reexpress/3	reexpress-result	1092	dc0a88096f01da4c52a67105ba1e072f52af35028d0bdbbe67b688062b49a695	-
+gen/reexpress/4	reexpress-result	788	e5c50f7aa1c7f46bad982b9674fe1fb082584a3c37fa0df1356a74f6066a46e2	-
+gen/reexpress/5	reexpress-result	459	1d033cc3dbbfea40a4402eb557d41dbf642e4f9034535803e080bc3642dbe120	-
+gen/locate/1	locate-result	1452	d95780f7dec5d60dcba61c88a715857e1d4ed6c7b1927df3662c813db9b672ca	-
+gen/locate/2	locate-result	662	1e8b39f339b8fb836975000ae747fa25f94aafc5d92031f4d57c2466a9cf2901	-
+gen/locate/3	locate-result	1843	4424504b4ef243b1854d68c79b01b0c6915e308e177368fd4ef8d64412e72de0	-
+gen/locate/4	locate-result	1888	6cad7d6f513c7ae9074c5f742a9a015f695e5479217a1883403d02d6512ad20a	-
+gen/locate/5	locate-result	1266	6b53aa56646ba686f5b4a2ac89f8d8bbdcfdde51f6aeae566b00d2fcc567d9e0	-
+gen/offset/1	offset-result	593	aa85fcad510855c2f110f94ea7b9e3c02e1995e7e45af3b5ed6edb4103b8a484	-
+gen/offset/2	offset-result	344	4df2068daad55c9cb94fc0fd8f9719eb0e89b700afde328ca3e2292a19c08ddf	-
+gen/offset/3	offset-result	745	456f110aefa5341f8751b5ac9bd57a24004b39dcdd6d583e0eb2a7dc1f28ca65	-
+gen/offset/4	offset-result	361	722e42506bdff2eb459f7af2014b42b09299ea069750deb0515f145b44380ac5	-
+gen/offset/5	offset-result	586	82eb99b52122ba4206608e1d2abe079fcde3828e7733d82907f525ef1f3509ea	-
+gen/window/1	window-result	4590	2258cf40a4ef6ee47b295a4162c9f0e9a8eb16000aca9e8eed3f304f77a3f290	-
+gen/window/2	window-result	1332	8f0d4959880faa4d6d8c9cd2d76542818815b8a24742ab13b6579b8b85a38874	-
+gen/window/3	window-result	967	56b6e98f8b3d14c4512c90401d93b483c5fece31da3ca0188cc48e3543490c6d	-
+gen/window/4	window-result	698	05d623d9b4af00290abd403336c5d9ca66cf74d6addf4951761de13e0520c9a5	-
+gen/window/5	window-result	451	aca8c87dc35f64a46bd4f9fec2bdacbed9a6a11dcf1cce006996324fe3a0e560	-
+gen/count/1	count-result	159	327cc88e02e20d78b991158f6a8e3a28b06d62a8531707cbfac487366b9d7771	-
+gen/count/2	count-result	156	7efd3813aead8c255f2a819e3057d6c69535d8a3eab863f95d1106d46cf88bf2	-
+gen/count/3	count-result	158	fe89fe6fd40a38a92bcf58cac279208ebf38468ded8b9c6aec0c3fcc7c430193	-
+gen/count/4	count-result	159	444472a2a0cb802e2a35fd081830b7449d103fc103ad48dad8520536beb1d667	-
+gen/count/5	count-result	159	2e704f4953c3369fb3cf6cedc57edd06ac2dd0fbe6b3edf1ae1840e1ef7ce18e	-
+gen/phase/1	phase-result	478	2ee071f16df3022f78678910fcf29011078cb59707180fde32e170bd9c328b19	-
+gen/phase/2	phase-result	472	efb2c230c76699ca7f8140e8e676903c5f451b58fa63eb5c983d3f5b8325e949	-
+gen/phase/3	phase-result	856	47495d336f2790b76d7692af67941f0f5945f5ab8e506fa9d5ad553b85aadccf	-
+gen/phase/4	phase-result	289	e4b2957f9e51f507578aa1d29a5d3393f9e019e05279caa011c9bb95e16c8bf6	-
+gen/phase/5	phase-result	330	a6fe999ee7ba38f4626fe2707b509db3d586ddae7ceb1e9538135e6cc81b4a03	-
+gen/unphase/1	unphase-result	1397	6e5a4b687f5efe579e6e50bb4d813f729a1912a20075088aef587bb064f6d793	-
+gen/unphase/2	unphase-result	1011	c0eaceb1eda724d10d667746111ecc199186da96c32ed58e22c5a6246b45a71c	-
+gen/unphase/3	unphase-result	443	c2f87ec1685ee85106abda51cf6c77b661c6980624af5ea45fd1d69380cfa630	-
+gen/unphase/4	unphase-result	460	622bb8fdd9caf6c36537e33dfabda5a6b066b59d0bafdb8f17362a48a0dec061	-
+gen/unphase/5	unphase-result	342	529d3549741f58d598ae73d422253d1a708d0e3e49d7bc45b78116549a09de87	-
+gen/coincidence/1	coincidence-result	841	b39b51df52afdbdc77b5c11bd9c9b3a5358287132e93cd8f515da5f954cce33b	-
+gen/coincidence/2	coincidence-result	1007	947669a4655975620ca6ea3c84b4ff7baf6e52c5eabacceccc925c909fbfa4d2	-
+gen/coincidence/3	coincidence-result	985	b1bfa5f3915dcfa490bc1d5ce38a2b99c8ce181296a6768ef545f86e65775afc	-
+gen/coincidence/4	coincidence-result	980	057c2b10913f5980bee5df0dd266c295d881e833a1eb61e1cb913835dd316956	-
+gen/coincidence/5	coincidence-result	875	8144af2df4719837084a8ced22edcfcc8436b2ba3e00e82eb13278eadff0a51a	-
+corner/seq-onedecimal-bar-17	resolve-result	5477	a111935ea24621c1b6888c4af9ca811c6f9fbdd2de637b105da277af0083a96f	-
+corner/seq-onedecimal-bar-18	resolve-result	5872	97a4fc331a18c1176ea20df55b42ea9f87ffe5e48d723f44443b0bc1ec6c00c2	-
+corner/seq-onedecimal-bar-19	error	266	349f09e59deaa524869219ead3b8d3d82b9478199e08c10b067181b30753a901	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"points[18]","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+corner/seq-alternating-256-bar-257	resolve-result	348	c2578decf392163014a0b4f519d7684f350306083471bddf9bd41a6d1aa7fc18	-
+corner/four-coprime-12-digit-bar-4	resolve-result	438	98f174e5aac9596af49bb6109d73f462ca046da8abbc1932425c27edc291de1a	-
+corner/four-coprime-12-digit-bar-5	error	265	60b4ee73f3e02bf36f6fa5e7b13a5bf6e54c9f4646b409181b14f0d13f5422b9	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"points[0]","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+corner/slowest-largest-bar-grid	grid-result	1436	340dfdb470cab4d1a4ea347bdcb41ad68c8fb09692186c4c9500c5b2dd6c0e3d	-
+corner/slowest-largest-bar-count	count-result	191	aa066c1edf6250110859e3e03ff1245fabb83fe5553687ef2be0b728152bcabf	-
+corner/slowest-largest-bar-window	window-result	497	707cdc17a499bf0df71f7eb1787e3e2e2fe598aef6334fc56ef665fa29b60bd3	-
+corner/coincidence-wide-intermediate-fits	coincidence-result	1389	7e8dbe21f265658d73a5873f7ab891e7ac0bc356736a94cc3db13cbedd80b4d0	-
+corner/phase-wide-intermediate-fits	phase-result	466	9a33e62f84051d097c8c6884ccb7872e3b6587fdd0a19dc5808a0d23a2311212	-
+corner/unphase-wide-intermediate-fits	unphase-result	729	63f44d0e61e1d177d7c92ca18a47201eb41d50809bf1a7abf40bd6c9229b8bdf	-
+corner/coincidence-period-beyond-bound	error	268	711dd7a0429a71a261d08def63283cf6ca034b5e9d6e124f7d35e8a7217ac62c	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"cycleLengths","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+corner/phase-cycle-index-beyond-bound	error	265	60b4ee73f3e02bf36f6fa5e7b13a5bf6e54c9f4646b409181b14f0d13f5422b9	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"points[0]","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+corner/reexpress-wide-frame-fits	reexpress-result	545	6b1967bb41df1bb49b6526b46c1b30f475953df506205fff43360a0617d81ac2	-
+corner/reexpress-frame-beyond-bound	error	265	60b4ee73f3e02bf36f6fa5e7b13a5bf6e54c9f4646b409181b14f0d13f5422b9	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"points[0]","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+corner/locate-wide-time-fits	locate-result	442	b9ed07ce02940eef6fd3fe17911c8f6ce6fbd32c0eb395a4a4095c4c53630596	-
+corner/locate-remainder-beyond-bound	error	264	1b90b81d093447072133e7660242c0fe85dee6c37b28e910d24868e8b011b74c	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"times[0]","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+corner/offset-wide-amount-fits	offset-result	504	4052260e405254a99ace9cd2005a4511e5482dc9b1e4a55eb869a33669c0ceb1	-
+corner/offset-wide-target-beyond-bound	error	264	09a978af6c91377c972a9e748d5bea76ebc78bf3d427c22837368e1dec982914	-	{"kind":"error","version":"0.7","code":"unrepresentable-value","field":"items[0]","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
