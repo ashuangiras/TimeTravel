@@ -1,0 +1,15 @@
+{
+  "name": "worked-coincidence-3-and-4-bars-count-2",
+  "description": "Cycles of 3 and 4 bars from bar 1 meet every 12 bars (periodBars 12): the points are bar 1 and bar 13 = 8,992,000/7 = frame 1,284,571 remainder 3/7.",
+  "request": {"version":"0.7","operation":"coincidence","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"3","denominator":"1"},"unit":"bars"},{"amount":{"numerator":"4","denominator":"1"},"unit":"bars"}],"count":2,"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.7",
+    "periodBars": {"numerator":"12","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":13,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"1284571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"562","denominator":"21"},"frames":["1284571","1284572"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

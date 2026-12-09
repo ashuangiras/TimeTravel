@@ -74,6 +74,7 @@ fn display_name(path: &str) -> String {
         ("times", "Times"),
         ("items", "Items"),
         ("cycleLengths", "Cycle lengths"),
+        ("changes", "Changes"),
     ] {
         let Some((index, tail)) = path
             .strip_prefix(prefix)
@@ -124,6 +125,7 @@ fn display_name(path: &str) -> String {
         "assign" => "Assign",
         "cycleLength" => "Cycle length",
         "cycleLengths" => "Cycle lengths",
+        "changes" => "Changes",
         "anchor" => "Anchor",
         "count" => "Count",
         other => other,
@@ -1015,6 +1017,70 @@ impl ContractError {
         )
     }
 
+    /// The request lists more than 256 `changes`, counted as supplied and before
+    /// any entry is read (0.7): `limit-exceeded` at `changes`.
+    #[must_use]
+    pub fn changes_per_request() -> Self {
+        Self::limit_exceeded(
+            Some("changes"),
+            "changes-per-request",
+            &limits::CHANGES_PER_REQUEST.to_string(),
+            &format!(
+                "The request lists more than {} changes.",
+                limits::CHANGES_PER_REQUEST
+            ),
+        )
+    }
+
+    /// The bar of a change (`changes[0].at.bar`) is below 2 (0.7): the request's
+    /// own tempo and meter hold from the start of time through bar 1, so a change
+    /// starts at bar 2 or later.
+    #[must_use]
+    pub fn change_bar_range(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "allowed-range",
+            format!(
+                "{} must be 2 or more: the tempo and meter of the request hold up to the first change.",
+                display_name(path)
+            ),
+        )
+    }
+
+    /// The bar of a change is not greater than the bar of the change before it
+    /// (0.7): `invalid-field`, rule `change-order`, at `changes[i].at.bar`.
+    #[must_use]
+    pub fn change_order(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "change-order",
+            format!(
+                "{} must be greater than the bar of the change before it.",
+                display_name(path)
+            ),
+        )
+    }
+
+    /// The list of unavailable spans of one answer would hold more than 10,000
+    /// entries after equal runs of bars are merged (0.7). It is a computed bound
+    /// on a derived list, so it names no field, as for `positions`.
+    #[must_use]
+    pub fn unavailable_entries() -> Self {
+        ErrorBody {
+            suggestion: Some("Use fewer divisions, fewer changes or a narrower range.".to_owned()),
+            ..Self::limit_exceeded_body(
+                None,
+                "unavailable-entries",
+                &limits::UNAVAILABLE_ENTRIES.to_string(),
+                &format!(
+                    "This request would list more than {} unavailable spans.",
+                    limits::UNAVAILABLE_ENTRIES
+                ),
+            )
+        }
+        .into()
+    }
+
     /// The `count` of a `coincidence` request is below 0 (0.4).
     #[must_use]
     pub fn coincidence_count_range() -> Self {
@@ -1065,6 +1131,17 @@ impl ContractError {
                 "{} cannot mix spans with another unit when the beat spans are not all equal.",
                 display_name(path)
             ),
+        )
+    }
+
+    /// A `coincidence` request that has `changes` (0.7) names a cycle whose
+    /// kind of unit differs from the first cycle's: `unit-mix` at `path`.
+    #[must_use]
+    pub fn unit_mix_with_changes(path: &str) -> Self {
+        Self::field_rule(
+            path,
+            "unit-mix",
+            "Cycle lengths must be in one kind of unit when changes are present: all elapsed (frames and seconds), all whole-notes, all bars or all spans.".to_owned(),
         )
     }
 

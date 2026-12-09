@@ -621,7 +621,7 @@ def build_raw():
 
 
 # ============================================================================= the two changed files
-SUPPORTED = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
+SUPPORTED = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"]
 
 
 def changed_version_files():
@@ -629,7 +629,7 @@ def changed_version_files():
     for name, version, desc in [
         ("version-99-0", "99.0", 'The version "99.0" is well formed but not supported.'),
         ("unsupported-version-0-9", "0.9",
-         "A well-formed version no build supports: the error lists every supported version, now including 0.6."),
+         "A well-formed version no build supports: the error lists every supported version, now including 0.7."),
     ]:
         req = request(None, TA, version=version, startBar=1, barCount=1, divisions=[5, 6])
         exp = error("0.1", "unsupported-version", requested=version,

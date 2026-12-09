@@ -1,0 +1,7 @@
+{
+  "name": "changes-grouping-entry-zero",
+  "description": "A beat grouping entry of 0 in an entry: positive-whole-number at changes[0].beatGrouping[0].",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[0,3,2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0].beatGrouping[0]", "rule": "positive-whole-number",
+                "message": "Each beat grouping entry must be a whole number of 1 or more." }
+}

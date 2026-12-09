@@ -160,6 +160,12 @@ pub struct Position {
 /// there are at most 2,048 entries (64 divisions by 32 groups), listed by
 /// division and then by span. A step of exactly one frame or more is
 /// available.
+///
+/// From contract 0.7, in an answer to a request that has `changes`, an entry is
+/// one **run** of consecutive bars (`first_bar` to `last_bar`, inclusive) in
+/// which that division is unavailable in that span with that step, taken from the
+/// bars the operation reports; the two members are absent otherwise, and then an
+/// entry applies to every bar, as above.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UnavailableSpan {
@@ -167,6 +173,12 @@ pub struct UnavailableSpan {
     pub division: u64,
     /// The beat-group number within a bar.
     pub span: u64,
+    /// The first bar of the run (0.7, requests with `changes`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_bar: Option<i64>,
+    /// The last bar of the run, inclusive (0.7, requests with `changes`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_bar: Option<i64>,
     /// Always `step-shorter-than-one-frame`.
     pub reason: String,
     /// The exact length of one step, in frames.
@@ -466,6 +478,14 @@ pub struct CoincidenceResult {
     /// The period in beat spans, when every cycle is in `spans`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub period_spans: Option<Fraction>,
+    /// The period in bars (0.7): present only when every cycle is in `bars` and
+    /// the request has `changes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_bars: Option<Fraction>,
+    /// The period in whole notes (0.7): present only when every cycle is in
+    /// `whole-notes` and the request has `changes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub period_whole_notes: Option<Fraction>,
     /// The anchor plus `k` periods for `k` from 0 to `count` - 1: empty when
     /// `count` is 0.
     pub points: Vec<Position>,

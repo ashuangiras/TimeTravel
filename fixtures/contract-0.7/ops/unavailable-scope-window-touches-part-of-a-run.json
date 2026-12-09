@@ -1,0 +1,20 @@
+{
+  "name": "unavailable-scope-window-touches-part-of-a-run",
+  "description": "Eight Hz; bar 1 and 2 at 120 BPM 4/4 (spans of 4 frames), bars 3 to 5 in 2/4, bar 6 in 1/4 at 60 BPM (one span of 8 frames, so division 5 is available there), from bar 7 at 240 BPM 4/4 (spans of 2 frames). Division 5 is unavailable in a span shorter than 5 frames. Window [41, 61) holds bars 4 and 5 (frames 40 to 56) and the first 5 frames of bar 6: the runs are cut to the bars it touches, [4, 5] for spans 1 and 2, although the first segments' run is [1, 5].",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":8,"window":{"firstFrame":"41","endFrameExclusive":"61"},"divisions":[5],"changes":[{"at":{"bar":3},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":2,"denominator":4},"beatGrouping":[1,1]},{"at":{"bar":6},"tempo":{"value":"60","note":"quarter"},"meter":{"numerator":1,"denominator":4},"beatGrouping":[1]},{"at":{"bar":7},"tempo":{"value":"240","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"41","endFrameExclusive":"61","frameCount":"20"},
+    "positions": [
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"56","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"1"},"frames":["56"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"57","remainder":{"numerator":"3","denominator":"5"}},"elapsedSeconds":{"numerator":"36","denominator":"5"},"frames":["57","58"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"2","denominator":"5"}},"time":{"frame":"59","remainder":{"numerator":"1","denominator":"5"}},"elapsedSeconds":{"numerator":"37","denominator":"5"},"frames":["59","60"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"3","denominator":"5"}},"time":{"frame":"60","remainder":{"numerator":"4","denominator":"5"}},"elapsedSeconds":{"numerator":"38","denominator":"5"},"frames":["60","61"],"divisions":[5]}
+    ],
+    "unavailableSpans": [
+      {"division":5,"span":1,"firstBar":4,"lastBar":5,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":4,"lastBar":5,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

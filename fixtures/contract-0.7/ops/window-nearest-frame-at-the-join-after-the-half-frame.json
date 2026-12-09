@@ -1,0 +1,14 @@
+{
+  "name": "window-nearest-frame-at-the-join-after-the-half-frame",
+  "description": "128 BPM, 44.1 kHz; bar 2 starts at frame 82,687 + 1/2 and a 100 BPM 3/4 segment starts there. Assign nearest-frame, division 1, frames [82,688, 82,689): the join (bar 2 span 1 at 0) is in this window and in no other.",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"128","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":44100,"window":{"firstFrame":"82688","endFrameExclusive":"82689"},"divisions":[1],"assign":"nearest-frame","changes":[{"at":{"bar":2},"tempo":{"value":"100","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"82688","endFrameExclusive":"82689","frameCount":"1"},
+    "positions": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"82687","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"15","denominator":"8"},"frames":["82687","82688"],"nearestFrame":"82688","divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

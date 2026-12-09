@@ -35,7 +35,8 @@ pub enum ErrorCode {
     /// with another unit in an unequal grouping; the engine raises it), and
     /// from 0.5 also `tempo-ratio-text` and `tempo-ratio-denominator` (a ratio
     /// tempo such as `400/3` that is badly written, or whose denominator is
-    /// zero).
+    /// zero), and from 0.7 also `change-order` (the bar of a `changes` entry is
+    /// not greater than the bar of the entry before it).
     InvalidField,
     /// The version is well formed but not supported.
     ///
@@ -100,7 +101,9 @@ impl ErrorCode {
 /// `sample-rates-per-request`, and `exact-integer-magnitude`
 /// (`unrepresentable-value`). Contract 0.3 adds no limit name:
 /// `points-per-request` counts `times` and `items` too, and `bar-number` bounds
-/// a located bar, a quantized tick's bar and an offset target's bar.
+/// a located bar, a quantized tick's bar and an offset target's bar. Contract
+/// 0.7 adds `changes-per-request` (at `changes`; `bar-number` also bounds the
+/// bar of a change) and `unavailable-entries` (no `field`: a computed bound).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Limit {
     /// The public limit name, for example `tempo-whole-digits`.

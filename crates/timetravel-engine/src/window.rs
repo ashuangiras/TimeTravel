@@ -45,10 +45,11 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 
 use crate::count::{Bars, Counter, clip_span};
-use crate::exact::{BarLayout, ExactError, ExactFraction, Num};
-use crate::generator::{Division, FrameRounding, UnavailableSpan};
+use crate::exact::{ExactError, ExactFraction, Num};
+use crate::generator::{Availability, Division, FrameRounding, UnavailableSpan};
 use crate::operations::ResolvedPoint;
-use crate::timeline::Timeline;
+use crate::runs::{ReportedBars, unavailable_runs};
+use crate::timeline::TimelineMap;
 use crate::timing::{BarBounds, Context};
 
 /// How a tick is assigned to a window of whole frames.
@@ -71,6 +72,9 @@ pub enum WindowError {
     PreRoll,
     /// The window holds more positions than the limit supplied. Nothing was built.
     TooManyPositions,
+    /// The request has changes and the list of unavailable spans would hold more
+    /// than the cap (contract 0.7); decided last, after every other refusal.
+    UnavailableEntries,
     /// A calculation failed; [`ExactError::Overflow`] is a required reduced
     /// output beyond `2^127 - 1`.
     Exact(ExactError),
@@ -128,40 +132,30 @@ impl Counted {
     }
 }
 
-/// What the two operations share: the request's context, the unavailable spans
-/// of every division and the exact interval cut to the timeline.
+/// What the two operations share: the request's context and the exact interval
+/// cut to the timeline.
 struct Prepared<'a> {
     context: Context<'a>,
-    unavailable: Vec<UnavailableSpan>,
     /// `None` when no instant of the timeline lies in the window.
     interval: Option<(Num, Num)>,
 }
 
-/// The exact end of the timeline: `last_bar` bars.
-fn timeline_end(layout: &BarLayout, last_bar: i64) -> Result<Num, ExactError> {
-    Num::from_integer(i128::from(last_bar)).times(layout.bar_length())
-}
-
-/// The exact start of the timeline: where bar `first_bar` starts, 0 for bar 1.
-fn timeline_start(layout: &BarLayout, first_bar: i64) -> Result<Num, ExactError> {
-    Num::from_integer(i128::from(first_bar).saturating_sub(1)).times(layout.bar_length())
-}
-
 /// Checks the first frame and the endpoint and works out the exact interval of
 /// the window cut to `[start, L)`, where the start is the start of the first bar
-/// (0 before contract 0.6). The first frame is checked first, then the endpoint,
-/// as the contract's step 7 has it.
+/// (0 before contract 0.6) and `L` the end of the last bar, both through the map.
+/// The first frame is checked first, then the endpoint, as the contract's step 7
+/// has it.
 fn prepare<'a>(
-    timeline: &'a Timeline,
+    map: &'a TimelineMap,
     divisions: &[Division],
     window: (i128, i128),
     assignment: Assignment,
     rounding: FrameRounding,
     bars: BarBounds,
 ) -> Result<Prepared<'a>, WindowError> {
-    let (context, unavailable) = Context::new(timeline, divisions, rounding, bars)?;
-    let end_of_timeline = timeline_end(&context.layout, bars.max)?;
-    let start_of_timeline = timeline_start(&context.layout, bars.min)?;
+    let (context, _) = Context::new(map, divisions, rounding, bars)?;
+    let end_of_timeline = map.bar_end(bars.max)?;
+    let start_of_timeline = map.bar_start(bars.min)?;
     let half = Num::from_fraction(ExactFraction::new(1, 2)?);
     let lowest = match assignment {
         Assignment::Time => start_of_timeline.floor()?,
@@ -190,49 +184,117 @@ fn prepare<'a>(
         hi = end_of_timeline;
     }
     let interval = (hi.compare(&lo) == Ordering::Greater).then_some((lo, hi));
-    Ok(Prepared {
-        context,
-        unavailable,
-        interval,
-    })
+    Ok(Prepared { context, interval })
 }
 
 /// The beat-span numbers (counting from 0) that the interval overlaps in at
-/// least one bar: all of them when it is a bar or longer.
-fn touched_spans(layout: &BarLayout, lo: &Num, hi: &Num) -> Result<Vec<bool>, ExactError> {
-    let spans = layout.span_count();
-    if hi.minus(lo)?.compare(layout.bar_length()) != Ordering::Less {
-        return Ok(vec![true; spans]);
-    }
-    let bars = Bars::of(layout.bar_length(), lo, hi)?;
-    let mut touched = vec![false; spans];
-    for bar in bars.first..=bars.last {
-        for (span, flag) in touched.iter_mut().enumerate() {
-            if !*flag && clip_span(layout, bar, span, lo, hi)?.is_some() {
-                *flag = true;
+/// least one bar, for each segment it overlaps: all of them when it is a bar or
+/// longer.
+fn touched_spans(
+    map: &TimelineMap,
+    lo: &Num,
+    hi: &Num,
+) -> Result<Vec<(usize, Vec<bool>)>, ExactError> {
+    let overlapped = map.segments_of_interval(lo, hi);
+    let mut touched = Vec::new();
+    for index in overlapped.0..=overlapped.1 {
+        let Some(segment) = map.segment(index) else {
+            continue;
+        };
+        let (from, to) = map.clip_to_segment(index, overlapped, lo, hi);
+        let spans = segment.span_count();
+        if to.minus(from)?.compare(segment.bar_length()) != Ordering::Less {
+            touched.push((index, vec![true; spans]));
+            continue;
+        }
+        let bars = Bars::of(segment, from, to)?;
+        let mut flags = vec![false; spans];
+        for bar in bars.first..=bars.last {
+            for (span, flag) in flags.iter_mut().enumerate() {
+                if !*flag && clip_span(segment, bar, span, from, to)?.is_some() {
+                    *flag = true;
+                }
             }
         }
+        touched.push((index, flags));
     }
     Ok(touched)
 }
 
+/// The unavailable spans a window or a count lists: without changes the spans of
+/// the one segment's list that the interval touches, with changes the runs of the
+/// bars it touches (contract 0.7), which are the last thing decided, so that
+/// [`WindowError::UnavailableEntries`] never hides an earlier refusal.
+fn listed_unavailable(
+    context: &Context<'_>,
+    lo: &Num,
+    hi: &Num,
+) -> Result<Vec<UnavailableSpan>, WindowError> {
+    let map = context.map;
+    if !map.has_changes() {
+        let touched = touched_spans(map, lo, hi)?;
+        return Ok(touched_unavailable(&context.availability, &touched));
+    }
+    let reported = touched_bars(map, lo, hi)?;
+    unavailable_runs(map, &context.availability, &reported).ok_or(WindowError::UnavailableEntries)
+}
+
+/// The bars the interval overlaps, for each segment it overlaps: the bars it
+/// holds whole (every span, one stretch) and the at most two bars it cuts (each
+/// with the spans it overlaps).
+fn touched_bars(map: &TimelineMap, lo: &Num, hi: &Num) -> Result<Vec<ReportedBars>, ExactError> {
+    let overlapped = map.segments_of_interval(lo, hi);
+    let mut reported = Vec::new();
+    for index in overlapped.0..=overlapped.1 {
+        let Some(segment) = map.segment(index) else {
+            continue;
+        };
+        let (from, to) = map.clip_to_segment(index, overlapped, lo, hi);
+        let bars = Bars::of(segment, from, to)?;
+        if bars.whole_count() > 0 {
+            reported.push(ReportedBars::all_spans(bars.whole_first, bars.whole_last));
+        }
+        for bar in bars.cut_bars() {
+            let mut flags = Vec::with_capacity(segment.span_count());
+            for span in 0..segment.span_count() {
+                flags.push(clip_span(segment, bar, span, from, to)?.is_some());
+            }
+            reported.push(ReportedBars::some_spans(bar, flags));
+        }
+    }
+    Ok(reported)
+}
+
 /// The unavailable spans of the divisions that fall in a touched span, in the
-/// grid's order (by division, then span).
+/// grid's order (by division, then span). With several segments, a provisional
+/// union over the segments the interval overlaps (without changes there is one).
 fn touched_unavailable(
-    unavailable: Vec<UnavailableSpan>,
-    touched: &[bool],
+    availability: &Availability,
+    touched: &[(usize, Vec<bool>)],
 ) -> Vec<UnavailableSpan> {
-    unavailable
-        .into_iter()
-        .filter(|entry| {
-            usize::try_from(entry.span())
-                .ok()
-                .and_then(|number| number.checked_sub(1))
-                .and_then(|index| touched.get(index))
-                .copied()
-                .unwrap_or(false)
-        })
-        .collect()
+    let mut list: Vec<UnavailableSpan> = Vec::new();
+    for (index, flags) in touched {
+        list.extend(
+            availability
+                .segment(*index)
+                .unavailable()
+                .iter()
+                .filter(|entry| {
+                    usize::try_from(entry.span())
+                        .ok()
+                        .and_then(|number| number.checked_sub(1))
+                        .and_then(|position| flags.get(position))
+                        .copied()
+                        .unwrap_or(false)
+                })
+                .cloned(),
+        );
+    }
+    if touched.len() > 1 {
+        list.sort_by_key(|entry| (entry.division(), entry.span()));
+        list.dedup();
+    }
+    list
 }
 
 /// One division's next tick in a merge: `numerator / division`, ordered by exact
@@ -332,7 +394,7 @@ fn ticks_in(
 /// [`WindowError::Exact`] when a calculation fails or a required output is beyond
 /// `2^127 - 1`.
 pub fn window_positions(
-    timeline: &Timeline,
+    map: &TimelineMap,
     window: (i128, i128),
     divisions: &[Division],
     assignment: Assignment,
@@ -340,60 +402,65 @@ pub fn window_positions(
     limits: (BarBounds, u64),
 ) -> Result<Window, WindowError> {
     let (bars, max_positions) = limits;
-    let Prepared {
-        context,
-        unavailable,
-        interval,
-    } = prepare(timeline, divisions, window, assignment, rounding, bars)?;
+    let Prepared { context, interval } =
+        prepare(map, divisions, window, assignment, rounding, bars)?;
     let Some((lo, hi)) = interval else {
         return Ok(Window {
             positions: Vec::new(),
             unavailable_spans: Vec::new(),
         });
     };
-    let layout = &context.layout;
-    let touched = touched_spans(layout, &lo, &hi)?;
-    let unavailable_spans = touched_unavailable(unavailable, &touched);
 
     // The size, from the count alone: nothing is built for a refused window.
-    let total = Counter::new(layout, &context.available).total(&lo, &hi)?;
+    let total = Counter::new(map, &context.availability).total(&lo, &hi)?;
     if total > u128::from(max_positions) {
         return Err(WindowError::TooManyPositions);
     }
     let capacity = usize::try_from(total).unwrap_or(0);
     let mut positions = Vec::with_capacity(capacity);
     if total > 0 {
-        let bars = Bars::of(layout.bar_length(), &lo, &hi)?;
+        let overlapped = map.segments_of_interval(&lo, &hi);
         let (zero, one) = (Num::from_integer(0), Num::from_integer(1));
-        // The ticks of a whole span are the same in every whole bar.
-        let mut whole: Vec<Option<Vec<ExactFraction>>> = vec![None; layout.span_count()];
-        for bar in bars.first..=bars.last {
-            for span in 0..layout.span_count() {
-                let available = context.available.get(span).map_or(&[][..], Vec::as_slice);
-                let fresh;
-                let fractions: &[ExactFraction] = if bars.is_whole(bar) {
-                    let slot = whole.get_mut(span).ok_or(ExactError::DivisionByZero)?;
-                    if slot.is_none() {
-                        *slot = Some(ticks_in(available, &zero, &one)?);
+        for index in overlapped.0..=overlapped.1 {
+            let Some(segment) = map.segment(index) else {
+                continue;
+            };
+            let availability = context.availability.segment(index);
+            if !availability.any_active() {
+                continue;
+            }
+            let (from, to) = map.clip_to_segment(index, overlapped, &lo, &hi);
+            let in_bars = Bars::of(segment, from, to)?;
+            // The ticks of a whole span are the same in every whole bar.
+            let mut whole: Vec<Option<Vec<ExactFraction>>> = vec![None; segment.span_count()];
+            for bar in in_bars.first..=in_bars.last {
+                for span in 0..segment.span_count() {
+                    let available = availability.available(span);
+                    let fresh;
+                    let fractions: &[ExactFraction] = if in_bars.is_whole(bar) {
+                        let slot = whole.get_mut(span).ok_or(ExactError::DivisionByZero)?;
+                        if slot.is_none() {
+                            *slot = Some(ticks_in(available, &zero, &one)?);
+                        }
+                        slot.as_deref().unwrap_or(&[])
+                    } else if let Some((first, last)) = clip_span(segment, bar, span, from, to)? {
+                        fresh = ticks_in(available, &first, &last)?;
+                        &fresh
+                    } else {
+                        continue;
+                    };
+                    for fraction in fractions {
+                        let fraction = Num::from_fraction(*fraction);
+                        let time = segment.time_of(bar, span, &fraction)?;
+                        positions.push(context.position(bar, span, &fraction, &time)?);
                     }
-                    slot.as_deref().unwrap_or(&[])
-                } else if let Some((from, to)) = clip_span(layout, bar, span, &lo, &hi)? {
-                    fresh = ticks_in(available, &from, &to)?;
-                    &fresh
-                } else {
-                    continue;
-                };
-                for fraction in fractions {
-                    let fraction = Num::from_fraction(*fraction);
-                    let time = layout.time_of(bar, span, &fraction)?;
-                    positions.push(context.position(bar, span, &fraction, &time)?);
                 }
             }
         }
     }
     Ok(Window {
         positions,
-        unavailable_spans,
+        unavailable_spans: listed_unavailable(&context, &lo, &hi)?,
     })
 }
 
@@ -405,35 +472,23 @@ pub fn window_positions(
 /// [`WindowError::PreRoll`] and [`WindowError::Endpoint`] as for
 /// [`window_positions`]; [`WindowError::Exact`] when a calculation fails.
 pub fn count_ticks(
-    timeline: &Timeline,
+    map: &TimelineMap,
     window: (i128, i128),
     divisions: &[Division],
     assignment: Assignment,
     bars: BarBounds,
 ) -> Result<Counted, WindowError> {
-    let Prepared {
-        context,
-        unavailable,
-        interval,
-    } = prepare(
-        timeline,
-        divisions,
-        window,
-        assignment,
-        FrameRounding::Off,
-        bars,
-    )?;
+    let Prepared { context, interval } =
+        prepare(map, divisions, window, assignment, FrameRounding::Off, bars)?;
     let Some((lo, hi)) = interval else {
         return Ok(Counted {
             count: 0,
             unavailable_spans: Vec::new(),
         });
     };
-    let layout = &context.layout;
-    let touched = touched_spans(layout, &lo, &hi)?;
-    let count = Counter::new(layout, &context.available).total(&lo, &hi)?;
+    let count = Counter::new(map, &context.availability).total(&lo, &hi)?;
     Ok(Counted {
         count,
-        unavailable_spans: touched_unavailable(unavailable, &touched),
+        unavailable_spans: listed_unavailable(&context, &lo, &hi)?,
     })
 }

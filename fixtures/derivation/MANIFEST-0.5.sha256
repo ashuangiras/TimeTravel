@@ -63,7 +63,7 @@ f4ad86269a4f261e8be4166400c666b55d0eb4db0a22c0ef10f0199227ba9be9  fixtures/contr
 5e6f67890be3bb6fa14c61d6d188df5d5da44fe39cbb33ece2458a0ab8966055  fixtures/contract-0.5/raw/tempo-ratio-at-0-2.json
 273bf7db6ee989dc5b2e819bb288adc2ab86a2af8c948ce6f5a9890d52bae088  fixtures/contract-0.5/raw/tempo-ratio-at-0-3.json
 bbd2611a2ba1b15431c17530275cc6a524922b56ec5bc775f0061cee182f4f91  fixtures/contract-0.5/raw/tempo-ratio-at-0-4.json
-986ef1f8acefc24c207282fdf251aee414c42543116bf380fe3b4166e550c407  fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json
+8ddabc81d41a885e693de99fc61dae9fe7eafc68e3a2c3583b52265e23f7d4bc  fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json
 41cbf28f2e348854ff1275d1d58ac05bbed331fdbbf04febd140d3ccf3e6fc2c  fixtures/contract-0.5/raw/tempo-ratio-both-limits-numerator-first.json
 ac1601a178ba654ed536a39834bc0479b9a5911d1a8c588d43056c1ce31c6d2e  fixtures/contract-0.5/raw/tempo-ratio-denominator-8-digits.json
 a5eafdd551f28ce870cf57395093aae249a4b19469e4f4cda100cea7eb343dd9  fixtures/contract-0.5/raw/tempo-ratio-denominator-leading-zeros-8-digits.json
@@ -91,7 +91,7 @@ c6c2727a486aed976c07d395aaad58252b8ff61c896ed77c624c117daee9a601  fixtures/contr
 f8434c015bb8f4ff32042056fcaad2e9f22a6805d2779567a6f2caa2df2ecc08  fixtures/contract-0.5/raw/tempo-ratio-zero-numerator-0-over-3.json
 64a6ecaa986b31dddf2c88a0730eba7ecf0f356a0bba8043f93606440330fc9d  fixtures/contract-0.5/raw/tempo-ratio-zero-numerator-zeros-over-1.json
 757d2d25d15c40bbfbf7c3d1da6c8b1df8f393daad26c9b54851455651439a4c  fixtures/contract-0.5/raw/window-frame-bound-above-the-limit-at-a-ratio-tempo.json
-4b58db1a9f6027285f270052571314a061425749180a96213e9ef5bfd97a15fc  fixtures/derivation/generate_fixtures.py
-1e092d6f97aded28ffaba4a261029620bcba0f93f7d5f3b071e824481c0a476e  fixtures/derivation/generate_fixtures_0_5.py
+8da43ec6f2857abb64fb3427cc7a7951b2900d0b388afba3585e8562acd9f6f6  fixtures/derivation/generate_fixtures.py
+ac4a3b657745fa6b4b46b11f780d0ce42c88aade5d39aef3b70d81a2de956df2  fixtures/derivation/generate_fixtures_0_5.py
 6b321b43b6235445a8b2a307d811e37cc5b26f9d54459bccd1b2ed5cf18ada32  fixtures/derivation/model.py
 0418ae92316fda2b67dddc391d6688dcad9c1be24c466bf71564ae3547b65abe  fixtures/derivation/model_0_5.py

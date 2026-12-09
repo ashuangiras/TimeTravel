@@ -1,0 +1,7 @@
+{
+  "name": "changes-unknown-member-sample-rate",
+  "description": "An entry cannot change the sample rate (one per request): sampleRate is an unknown field at changes[0].sampleRate.",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[3,2,2],\"sampleRate\":44100}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0].sampleRate", "rule": "unknown-field",
+                "message": "The request has a field the resolve operation does not define: changes[0].sampleRate." }
+}

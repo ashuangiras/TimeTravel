@@ -18,9 +18,10 @@
 //! # Locate
 //!
 //! The coordinate of a time *t* is the inverse of `resolve`
-//! ([`BarLayout::locate`]): bar = floor(t / B) + 1, the span whose half-open
-//! interval holds the rest, and the fraction of it. A bar above the limit the
-//! caller supplies is [`ItemFault::LocatedBar`].
+//! ([`TimelineMap::locate`]): the segment of *t* is found by binary search on the
+//! segments' start times, then, in that segment, bar = floor(t / B) + 1, the span
+//! whose half-open interval holds the rest, and the fraction of it. A bar above
+//! the limit the caller supplies is [`ItemFault::LocatedBar`].
 //!
 //! # Quantization
 //!
@@ -46,20 +47,26 @@
 //!
 //! # Offset
 //!
-//! For `frames`, `seconds`, `whole-notes` and `bars` the target time is the
-//! time of `from` plus `amount` times the unit's length in frames; for `spans`
-//! the span count of `from` (every span one unit, whatever its length) plus
-//! `amount`, the fraction kept. A target before the origin is
+//! For `frames` and `seconds` the target time is the time of `from` plus `amount`
+//! frames or seconds (elapsed time); for `whole-notes` and `bars` it is the time
+//! at which the unit's measure through the map ([`TimelineMap::measure`]) is that
+//! of `from` plus `amount` ([`TimelineMap::time_at`]), which in one segment is
+//! the time plus `amount` times the unit's length; for `spans` the span count of
+//! `from` (every span one unit, whatever its length) plus `amount`, the fraction
+//! kept. A target before the origin is
 //! [`ItemFault::BeforeOrigin`] (from 0.6, one more than 1,000 bars before bar 1
 //! is [`ItemFault::PreRoll`]), never clamped; one in a bar above the limit is
 //! [`ItemFault::OffsetBar`].
 
 use std::cmp::Ordering;
 
-use crate::exact::{BarLayout, ExactError, ExactFraction, Location, Num, SplitTime};
-use crate::generator::{Division, FrameRounding, UnavailableSpan, split_by_availability};
+use crate::exact::{ExactError, ExactFraction, Location, Num, SplitTime};
+use crate::generator::{
+    Availability, Division, FrameRounding, SegmentAvailability, UnavailableSpan,
+};
 use crate::operations::{Coordinate, Resolved, ResolvedPoint, distinct, frames_of, members};
-use crate::timeline::Timeline;
+use crate::runs::unavailable_runs_of_bars;
+use crate::timeline::{Segment, TimelineMap};
 
 /// A time to locate, in the form a request gave it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -135,6 +142,9 @@ pub enum TimingError {
         /// What failed.
         fault: ItemFault,
     },
+    /// The request has changes and its list of unavailable spans would hold more
+    /// than the cap (contract 0.7); decided after every item is answered.
+    UnavailableEntries,
 }
 
 /// One answered time of a `locate` request.
@@ -234,15 +244,14 @@ struct Tick {
     fraction: ExactFraction,
 }
 
-/// Everything a request shares, worked out once: the layout of a bar, the
-/// divisions available in each span and the choices of the request. The 0.4
-/// operations (`window`, `unphase`, `coincidence`) answer with the same
-/// positions, so they build one too.
+/// Everything a request shares, worked out once: the timeline map, the
+/// divisions available in each span of each segment and the choices of the
+/// request. The 0.4 operations (`window`, `unphase`, `coincidence`) answer with
+/// the same positions, so they build one too.
 pub(crate) struct Context<'a> {
-    pub(crate) timeline: &'a Timeline,
-    pub(crate) layout: BarLayout,
+    pub(crate) map: &'a TimelineMap,
+    pub(crate) availability: Availability,
     pub(crate) sample_rate: Num,
-    pub(crate) available: Vec<Vec<Division>>,
     pub(crate) rounding: FrameRounding,
     pub(crate) bars: BarBounds,
 }
@@ -317,19 +326,18 @@ fn neighbours_in_span(
 
 impl<'a> Context<'a> {
     pub(crate) fn new(
-        timeline: &'a Timeline,
+        map: &'a TimelineMap,
         divisions: &[Division],
         rounding: FrameRounding,
         bars: BarBounds,
     ) -> Result<(Self, Vec<UnavailableSpan>), ExactError> {
-        let layout = timeline.layout()?;
-        let (unavailable_spans, available) = split_by_availability(timeline, &distinct(divisions))?;
+        let availability = Availability::of(map, &distinct(divisions))?;
+        let unavailable_spans = availability.union_of_all();
         Ok((
             Self {
-                timeline,
-                layout,
-                sample_rate: Num::from_integer(i128::from(timeline.sample_rate())),
-                available,
+                map,
+                availability,
+                sample_rate: map.sample_rate().clone(),
                 rounding,
                 bars,
             },
@@ -337,14 +345,28 @@ impl<'a> Context<'a> {
         ))
     }
 
-    fn active(&self, span: usize) -> bool {
-        self.available
-            .get(span)
-            .is_some_and(|divisions| !divisions.is_empty())
+    /// What the requested divisions can do in the segment bar `bar` is in.
+    fn availability_of(&self, bar: i64) -> &SegmentAvailability {
+        self.availability.of_bar(self.map, bar)
     }
 
     fn any_active(&self) -> bool {
-        self.available.iter().any(|divisions| !divisions.is_empty())
+        self.availability.any_active()
+    }
+
+    /// The unavailable spans of a request, once its items are answered: the
+    /// segment list `union` without changes; with changes (contract 0.7) the runs
+    /// of the bars the answered items reported, `None` over the cap.
+    pub(crate) fn listed_unavailable(
+        &self,
+        union: Vec<UnavailableSpan>,
+        bars: impl IntoIterator<Item = i64>,
+    ) -> Option<Vec<UnavailableSpan>> {
+        if self.map.has_changes() {
+            unavailable_runs_of_bars(self.map, &self.availability, bars)
+        } else {
+            Some(union)
+        }
     }
 
     /// A position: the coordinate, the exact time, its elapsed seconds, its
@@ -361,7 +383,7 @@ impl<'a> Context<'a> {
         let split = time.to_split_time()?;
         let elapsed = time.divided_by(&self.sample_rate)?.to_fraction()?;
         let (frames, nearest_frame) = frames_of(&split, self.rounding)?;
-        let available = self.available.get(span).map_or(&[][..], Vec::as_slice);
+        let available = self.availability_of(bar).available(span);
         let number = u32::try_from(span)
             .ok()
             .and_then(|index| index.checked_add(1))
@@ -377,61 +399,117 @@ impl<'a> Context<'a> {
     }
 
     fn tick_time(&self, tick: &Tick) -> Result<Num, ExactError> {
-        self.layout
+        self.map
             .time_of(tick.bar, tick.span, &Num::from_fraction(tick.fraction))
     }
 
     /// The start of the next span after `span` of `bar` that has an available
-    /// division, in this bar or the next.
+    /// division, in this bar or a later one: the rest of the bar, then the
+    /// first such span of the next bar of the segment, then (when the segment
+    /// has none) the first such span of the next segment that has one.
     fn first_after(&self, bar: i64, span: usize) -> Result<Option<Tick>, ExactError> {
-        let spans = self.available.len();
-        for step in 1..=spans {
-            let total = span.checked_add(step).ok_or(ExactError::Overflow)?;
-            let index = total.checked_rem(spans).ok_or(ExactError::DivisionByZero)?;
-            if self.active(index) {
-                let carry = total.checked_div(spans).ok_or(ExactError::DivisionByZero)?;
-                let carry = i64::try_from(carry).map_err(|_| ExactError::Overflow)?;
+        let mut index = self.map.segment_of_bar(bar);
+        let mut from_bar = bar;
+        let mut from_span = span.checked_add(1).ok_or(ExactError::Overflow)?;
+        loop {
+            let Some(segment) = self.map.segment(index) else {
+                return Ok(None);
+            };
+            let availability = self.availability.segment(index);
+            let spans = segment.span_count();
+            if let Some(found) =
+                (from_span..spans).find(|candidate| availability.active(*candidate))
+            {
                 return Ok(Some(Tick {
-                    bar: bar.checked_add(carry).ok_or(ExactError::Overflow)?,
-                    span: index,
+                    bar: from_bar,
+                    span: found,
                     fraction: ExactFraction::from_integer(0)?,
                 }));
             }
+            let (_, last_bar) = self.map.segment_bars(index);
+            let more_bars =
+                self.map.segment(index.saturating_add(1)).is_none() || from_bar < last_bar;
+            if more_bars
+                && let Some(found) = (0..spans).find(|candidate| availability.active(*candidate))
+            {
+                return Ok(Some(Tick {
+                    bar: from_bar.checked_add(1).ok_or(ExactError::Overflow)?,
+                    span: found,
+                    fraction: ExactFraction::from_integer(0)?,
+                }));
+            }
+            index = index.saturating_add(1);
+            let Some(next) = self.map.segment(index) else {
+                return Ok(None);
+            };
+            from_bar = next.start_bar();
+            from_span = 0;
         }
-        Ok(None)
     }
 
     /// The last tick of the nearest span before `span` of `bar` that has an
     /// available division, if there is one in the first bar of the range or
-    /// later.
+    /// later: the earlier spans of the bar, then the last such span of the
+    /// previous bar of the segment, then (when the segment has none) the last
+    /// such span of the last bar of the previous segment that has one.
     fn last_before(&self, bar: i64, span: usize) -> Result<Option<Tick>, ExactError> {
-        let spans = self.available.len();
-        for step in 1..=spans {
-            let (index, tick_bar) = match span.checked_sub(step) {
-                Some(index) => (index, Some(bar)),
-                None => (
-                    span.checked_add(spans)
-                        .and_then(|total| total.checked_sub(step))
-                        .ok_or(ExactError::Overflow)?,
-                    bar.checked_sub(1),
-                ),
-            };
-            let Some(tick_bar) = tick_bar.filter(|bar| *bar >= self.bars.min) else {
+        let mut index = self.map.segment_of_bar(bar);
+        let mut from_bar = bar;
+        let mut upto = span;
+        loop {
+            let availability = self.availability.segment(index);
+            if let Some(found) = (0..upto)
+                .rev()
+                .find(|candidate| availability.active(*candidate))
+            {
+                return self.last_tick(from_bar, found, availability);
+            }
+            let Some(previous) = from_bar.checked_sub(1).filter(|bar| *bar >= self.bars.min) else {
                 return Ok(None);
             };
-            if let Some(finest) = self.available.get(index).and_then(|list| list.last()) {
-                let finest = finest.get();
-                return Ok(Some(Tick {
-                    bar: tick_bar,
-                    span: index,
-                    fraction: tick_fraction(
-                        finest.checked_sub(1).ok_or(ExactError::Overflow)?,
-                        finest,
-                    )?,
-                }));
+            let Some(segment) = self.map.segment(index) else {
+                return Ok(None);
+            };
+            let (first_bar, _) = self.map.segment_bars(index);
+            if previous >= first_bar
+                && let Some(found) = (0..segment.span_count())
+                    .rev()
+                    .find(|candidate| availability.active(*candidate))
+            {
+                return self.last_tick(previous, found, availability);
             }
+            let Some(earlier) = index.checked_sub(1) else {
+                return Ok(None);
+            };
+            index = earlier;
+            from_bar = first_bar.checked_sub(1).ok_or(ExactError::Overflow)?;
+            if from_bar < self.bars.min {
+                return Ok(None);
+            }
+            upto = self.map.segment(index).map_or(0, Segment::span_count);
         }
-        Ok(None)
+    }
+
+    /// The last tick of span `span` of `bar`: `(d - 1) / d` for the finest
+    /// available division `d`, or `None` before the first bar of the range.
+    fn last_tick(
+        &self,
+        bar: i64,
+        span: usize,
+        availability: &SegmentAvailability,
+    ) -> Result<Option<Tick>, ExactError> {
+        if bar < self.bars.min {
+            return Ok(None);
+        }
+        let Some(finest) = availability.available(span).last() else {
+            return Ok(None);
+        };
+        let finest = finest.get();
+        Ok(Some(Tick {
+            bar,
+            span,
+            fraction: tick_fraction(finest.checked_sub(1).ok_or(ExactError::Overflow)?, finest)?,
+        }))
     }
 
     /// The nearest tick to the time `t`, whose coordinate is `location`: `None`
@@ -443,7 +521,7 @@ impl<'a> Context<'a> {
             return Ok(None);
         }
         let (bar, span) = (location.bar(), location.span());
-        let here = self.available.get(span).map_or(&[][..], Vec::as_slice);
+        let here = self.availability_of(bar).available(span);
         let (earlier, later) = if here.is_empty() {
             (self.last_before(bar, span)?, self.first_after(bar, span)?)
         } else {
@@ -504,7 +582,7 @@ impl<'a> Context<'a> {
             TimeInput::Frame(split) => Num::from_split_time(split)?,
             TimeInput::Seconds(seconds) => Num::from_fraction(*seconds).times(&self.sample_rate)?,
         };
-        let location = self.layout.locate(&time)?;
+        let location = self.map.locate(&time)?;
         if location.bar() > self.bars.max {
             return Err(ItemFault::LocatedBar);
         }
@@ -531,17 +609,46 @@ impl<'a> Context<'a> {
         })
     }
 
-    /// The length of a unit in frames, except for a span, which has none.
-    pub(crate) fn unit_length(&self, unit: OffsetUnit) -> Option<Num> {
-        match unit {
-            OffsetUnit::Frames => Some(Num::from_integer(1)),
-            OffsetUnit::Seconds => Some(self.sample_rate.clone()),
-            OffsetUnit::WholeNotes => {
-                Some(Num::from_fraction(self.timeline.whole_note_length_frames()))
-            }
-            OffsetUnit::Bars => Some(Num::from_fraction(self.timeline.bar_length_frames())),
-            OffsetUnit::Spans => None,
+    /// The bar of a position reached by an `offset` or a cycle must be inside
+    /// the range a position may name: [`ItemFault::OffsetBar`] above it, the
+    /// range's own fault below it.
+    fn check_reached(&self, location: &Location) -> Result<(), ItemFault> {
+        if location.bar() > self.bars.max {
+            return Err(ItemFault::OffsetBar);
         }
+        if location.bar() < self.bars.min {
+            return Err(self.bars.below_fault());
+        }
+        Ok(())
+    }
+
+    /// The position `amount` of `unit` after `time`, in the unit's measure
+    /// through the map (elapsed time for `frames` and `seconds`).
+    pub(crate) fn move_time(
+        &self,
+        unit: OffsetUnit,
+        time: &Num,
+        amount: &Num,
+    ) -> Result<ResolvedPoint, ItemFault> {
+        let target = self.map.advance(unit, time, amount)?;
+        let location = self.map.locate(&target)?;
+        self.check_reached(&location)?;
+        Ok(self.position(
+            location.bar(),
+            location.span(),
+            location.fraction(),
+            &target,
+        )?)
+    }
+
+    /// The position at a span count (every span one unit).
+    pub(crate) fn move_to_span_count(&self, count: &Num) -> Result<ResolvedPoint, ItemFault> {
+        let location = self.map.locate_span_count(count)?;
+        self.check_reached(&location)?;
+        let time = self
+            .map
+            .time_of(location.bar(), location.span(), location.fraction())?;
+        Ok(self.position(location.bar(), location.span(), location.fraction(), &time)?)
     }
 
     /// One item of an `offset` request: the target position.
@@ -553,40 +660,15 @@ impl<'a> Context<'a> {
             .ok_or(ExactError::DivisionByZero)?;
         let fraction = Num::from_fraction(from.fraction());
         let amount = Num::from_fraction(input.amount);
-        let (location, time) = match self.unit_length(input.unit) {
-            None => {
-                let count = self
-                    .layout
-                    .span_count_of(from.bar(), span, &fraction)?
-                    .plus(&amount)?;
-                let location = self.layout.locate_span_count(&count)?;
-                if location.bar() > self.bars.max {
-                    return Err(ItemFault::OffsetBar);
-                }
-                if location.bar() < self.bars.min {
-                    return Err(self.bars.below_fault());
-                }
-                let time =
-                    self.layout
-                        .time_of(location.bar(), location.span(), location.fraction())?;
-                (location, time)
-            }
-            Some(length) => {
-                let time = self
-                    .layout
-                    .time_of(from.bar(), span, &fraction)?
-                    .plus(&amount.times(&length)?)?;
-                let location = self.layout.locate(&time)?;
-                if location.bar() > self.bars.max {
-                    return Err(ItemFault::OffsetBar);
-                }
-                if location.bar() < self.bars.min {
-                    return Err(self.bars.below_fault());
-                }
-                (location, time)
-            }
-        };
-        Ok(self.position(location.bar(), location.span(), location.fraction(), &time)?)
+        if input.unit == OffsetUnit::Spans {
+            let count = self
+                .map
+                .span_count_of(from.bar(), span, &fraction)?
+                .plus(&amount)?;
+            return self.move_to_span_count(&count);
+        }
+        let start = self.map.time_of(from.bar(), span, &fraction)?;
+        self.move_time(input.unit, &start, &amount)
     }
 }
 
@@ -604,14 +686,14 @@ impl<'a> Context<'a> {
 /// [`TimingError::Timeline`] when the layout or the availability of a division
 /// cannot be worked out.
 pub fn locate_times(
-    timeline: &Timeline,
+    map: &TimelineMap,
     times: &[TimeInput],
     divisions: &[Division],
     rounding: FrameRounding,
     bars: BarBounds,
 ) -> Result<Located, TimingError> {
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, bars).map_err(TimingError::Timeline)?;
+        Context::new(map, divisions, rounding, bars).map_err(TimingError::Timeline)?;
     // Bounded up-front allocation: the caller's count is not trusted here.
     let mut entries = Vec::with_capacity(times.len().min(1 << 16));
     for (index, time) in times.iter().enumerate() {
@@ -621,6 +703,17 @@ pub fn locate_times(
                 .map_err(|fault| TimingError::Item { index, fault })?,
         );
     }
+    let bars = entries.iter().flat_map(|entry| {
+        std::iter::once(entry.point.coordinate().bar()).chain(
+            entry
+                .nearest_tick
+                .iter()
+                .map(|tick| tick.coordinate().bar()),
+        )
+    });
+    let unavailable_spans = context
+        .listed_unavailable(unavailable_spans, bars)
+        .ok_or(TimingError::UnavailableEntries)?;
     Ok(Located {
         entries,
         unavailable_spans,
@@ -638,14 +731,14 @@ pub fn locate_times(
 /// ([`ItemFault::BeforeOrigin`] or [`ItemFault::PreRoll`] below it) or has a required output beyond `2^127 - 1`;
 /// [`TimingError::Timeline`] as for [`locate_times`].
 pub fn offset_items(
-    timeline: &Timeline,
+    map: &TimelineMap,
     items: &[OffsetInput],
     divisions: &[Division],
     rounding: FrameRounding,
     bars: BarBounds,
 ) -> Result<Resolved, TimingError> {
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, bars).map_err(TimingError::Timeline)?;
+        Context::new(map, divisions, rounding, bars).map_err(TimingError::Timeline)?;
     let mut points = Vec::with_capacity(items.len().min(1 << 16));
     for (index, item) in items.iter().enumerate() {
         points.push(
@@ -654,5 +747,11 @@ pub fn offset_items(
                 .map_err(|fault| TimingError::Item { index, fault })?,
         );
     }
+    let unavailable_spans = context
+        .listed_unavailable(
+            unavailable_spans,
+            points.iter().map(|point| point.coordinate().bar()),
+        )
+        .ok_or(TimingError::UnavailableEntries)?;
     Ok(Resolved::new(points, unavailable_spans))
 }

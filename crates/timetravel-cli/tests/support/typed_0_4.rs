@@ -21,14 +21,15 @@
 
 use timetravel_contract::{
     Answer, AnyRequest, Assign, ContractError, CoordinateInput, CycleLengthInput, DurationUnit,
-    FractionInput, InstantInput, Meter, SignedFractionInput, Tempo, WholeNumber,
+    FractionInput, InstantInput, Meter, SignedFractionInput, Tempo, TimelineChange, WholeNumber,
     decode_any_request,
 };
 use timetravel_engine::api::{
-    TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedFraction,
-    TypedInstant, TypedMeter, TypedPhaseRequest, TypedSignedFraction, TypedTempo, TypedUnphaseItem,
-    TypedUnphaseRequest, TypedWindow, TypedWindowRequest, answer_coincidence_typed,
-    answer_count_typed, answer_phase_typed, answer_unphase_typed, answer_window_typed,
+    TypedChange, TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength,
+    TypedFraction, TypedInstant, TypedMeter, TypedPhaseRequest, TypedSignedFraction, TypedTempo,
+    TypedUnphaseItem, TypedUnphaseRequest, TypedWindow, TypedWindowRequest,
+    answer_coincidence_typed, answer_count_typed, answer_phase_typed, answer_unphase_typed,
+    answer_window_typed,
 };
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
@@ -62,6 +63,20 @@ fn typed_meter(meter: &Meter) -> Option<TypedMeter> {
 
 fn numbers(values: &[WholeNumber]) -> Option<Vec<u64>> {
     values.iter().map(WholeNumber::to_u64).collect()
+}
+
+fn typed_changes(changes: &[TimelineChange]) -> Option<Vec<TypedChange>> {
+    changes
+        .iter()
+        .map(|change| {
+            Some(TypedChange {
+                bar: i64::try_from(change.bar.to_u64()?).ok()?,
+                tempo: typed_tempo(&change.tempo)?,
+                meter: typed_meter(&change.meter)?,
+                beat_grouping: numbers(&change.beat_grouping)?,
+            })
+        })
+        .collect()
 }
 
 fn typed_fraction(fraction: &FractionInput) -> Option<TypedFraction> {
@@ -172,6 +187,7 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
     Some(match &decoded {
         AnyRequest::Window(window) => answer_window_typed(&TypedWindowRequest {
             version: window.version.as_str().to_owned(),
+            changes: typed_changes(&window.changes)?,
             tempo: typed_tempo(&window.tempo)?,
             meter: typed_meter(&window.meter)?,
             beat_grouping: numbers(&window.beat_grouping)?,
@@ -187,6 +203,7 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
         .map(Answer::Window),
         AnyRequest::Count(count) => answer_count_typed(&TypedCountRequest {
             version: count.version.as_str().to_owned(),
+            changes: typed_changes(&count.changes)?,
             tempo: typed_tempo(&count.tempo)?,
             meter: typed_meter(&count.meter)?,
             beat_grouping: numbers(&count.beat_grouping)?,
@@ -201,6 +218,7 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
         .map(Answer::Count),
         AnyRequest::Phase(phase) => answer_phase_typed(&TypedPhaseRequest {
             version: phase.version.as_str().to_owned(),
+            changes: typed_changes(&phase.changes)?,
             tempo: typed_tempo(&phase.tempo)?,
             meter: typed_meter(&phase.meter)?,
             beat_grouping: numbers(&phase.beat_grouping)?,
@@ -223,6 +241,7 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
                 .collect();
             answer_unphase_typed(&TypedUnphaseRequest {
                 version: unphase.version.as_str().to_owned(),
+                changes: typed_changes(&unphase.changes)?,
                 tempo: typed_tempo(&unphase.tempo)?,
                 meter: typed_meter(&unphase.meter)?,
                 beat_grouping: numbers(&unphase.beat_grouping)?,
@@ -240,6 +259,7 @@ pub fn answer_through_the_typed_entry(request: &str) -> Option<Result<Answer, Co
                 coincidence.cycle_lengths.iter().map(typed_cycle).collect();
             answer_coincidence_typed(&TypedCoincidenceRequest {
                 version: coincidence.version.as_str().to_owned(),
+                changes: typed_changes(&coincidence.changes)?,
                 tempo: typed_tempo(&coincidence.tempo)?,
                 meter: typed_meter(&coincidence.meter)?,
                 beat_grouping: numbers(&coincidence.beat_grouping)?,

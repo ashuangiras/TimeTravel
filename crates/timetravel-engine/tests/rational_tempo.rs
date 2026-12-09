@@ -39,6 +39,7 @@ fn decoded(text: &str) -> String {
 fn typed_request(version: &str, tempo_value: &str) -> TypedGridRequest {
     TypedGridRequest {
         version: version.to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: tempo_value.to_owned(),
             note: CountedNote::Quarter,

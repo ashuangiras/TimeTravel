@@ -471,6 +471,7 @@ fn count_the_typed_entry_answers_the_decoded_answer_and_has_no_positions_limit()
     use timetravel_contract::Assign;
     let request = TypedCountRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: "60".to_owned(),
             note: CountedNote::Quarter,

@@ -101,6 +101,7 @@
 //! // (`fixtures/grid/one-bar-divisions-5-6.json`).
 //! let request = TypedGridRequest {
 //!     version: "0.1".to_owned(),
+//!     changes: Vec::new(),
 //!     tempo: TypedTempo {
 //!         value: "120".to_owned(),
 //!         note: CountedNote::Quarter,
@@ -139,7 +140,7 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5 and 0.6 and follow the
+//! The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7 and follow the
 //! contract's versioning rules: a request names one exact version, and a later
 //! minor version may add fields to results and errors, which a caller ignores. A
 //! 0.1 request is answered exactly as before; 0.2 adds the `operation` field and
@@ -149,7 +150,9 @@
 //! at 0.4 or earlier is the old `tempo-text` error), 0.6 reads positions before
 //! bar 1 (bars 0 down to -999, negative frames and times; a typed request takes
 //! `i64` bars and `i128` frames) while a request that names 0.1 to 0.5 refuses
-//! them as before, and
+//! them as before, 0.7 reads `changes`, a list of tempo and meter changes at bar
+//! lines (a typed request takes `changes: Vec<TypedChange>`; the member is an
+//! unknown field at 0.1 to 0.6), and
 //! a request with an identified supported version gets its errors in that
 //! version. A 0.2 request that names `locate` or `offset` keeps its 0.2 error,
 //! and a 0.3 request that names one of the 0.4 operations keeps its 0.3 error.
@@ -218,6 +221,7 @@ pub mod generator;
 pub mod input;
 pub mod operations;
 pub mod range;
+mod runs;
 pub mod timeline;
 pub mod timing;
 pub mod window;

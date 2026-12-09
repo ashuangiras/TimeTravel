@@ -1,0 +1,16 @@
+{
+  "name": "terminal-no-op-map-time-endpoint-accepted",
+  "description": "A no-op map (the top-level definition repeated at bars 2 and 5): L is 1,010,000 x 96,000 = 96,960,000,000, a whole number, exactly as without a map. Assign time, division 24000, frames [96959999997, 96960000000): the endpoint (ceil(L)) is accepted; the window holds the last ticks before L. ",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"96959999997","endFrameExclusive":"96960000000"},"divisions":[24000],"assign":"time","changes":[{"at":{"bar":2},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]},{"at":{"bar":5},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"96959999997","endFrameExclusive":"96960000000","frameCount":"3"},
+    "positions": [
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"7999","denominator":"8000"}},"time":{"frame":"96959999997","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"32319999999","denominator":"16000"},"frames":["96959999997"],"divisions":[24000]},
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"11999","denominator":"12000"}},"time":{"frame":"96959999998","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"48479999999","denominator":"24000"},"frames":["96959999998"],"divisions":[24000]},
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"23999","denominator":"24000"}},"time":{"frame":"96959999999","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"96959999999","denominator":"48000"},"frames":["96959999999"],"divisions":[24000]}
+    ],
+    "unavailableSpans": []
+  }
+}

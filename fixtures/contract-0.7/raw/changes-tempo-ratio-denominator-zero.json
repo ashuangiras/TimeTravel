@@ -1,0 +1,7 @@
+{
+  "name": "changes-tempo-ratio-denominator-zero",
+  "description": "A ratio tempo 5/0 in an entry: tempo-ratio-denominator at changes[0].tempo.value.",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"5/0\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[3,2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0].tempo.value", "rule": "tempo-ratio-denominator",
+                "message": "Tempo ratio denominator must be greater than zero." }
+}

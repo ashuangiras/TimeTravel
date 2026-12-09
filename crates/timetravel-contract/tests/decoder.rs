@@ -199,7 +199,7 @@ fn decoder_version_cases() {
     );
     assert_eq!(
         error_text(changed(r#""version":"0.1""#, r#""version":"99.0""#).as_bytes()),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
     );
     for bad in ["v1", "1.0.0", "", "1.", ".1", "1.x", " 0.1"] {
         let text = changed(r#""version":"0.1""#, &format!(r#""version":"{bad}""#));
@@ -542,7 +542,7 @@ fn contract_version_is_major_dot_minor_and_only_0_1_to_0_4_are_supported() {
     assert!(ContractVersion::parse("0.3").is_some_and(|v| v.is_supported()));
     assert!(ContractVersion::parse("0.4").is_some_and(|v| v.is_supported()));
     assert!(ContractVersion::parse("0.5").is_some_and(|v| v.is_supported()));
-    assert!(ContractVersion::parse("0.7").is_some_and(|v| !v.is_supported()));
+    assert!(ContractVersion::parse("0.8").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("0.9").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("99.0").is_some_and(|v| !v.is_supported()));
     assert!(ContractVersion::parse("99999999999999999999.0").is_some_and(|v| !v.is_supported()));
@@ -709,12 +709,12 @@ fn decoder_reads_a_0_3_grid_request_like_a_0_2_one_and_lists_four_versions_when_
     );
     // Every well-formed version this build does not support gets the same list,
     // with the envelope version 0.1 and what was asked in `requestedVersion`.
-    for requested in ["0.7", "0.9", "1.0", "99.0"] {
+    for requested in ["0.8", "0.9", "1.0", "99.0"] {
         let text = changed(r#""version":"0.1""#, &format!(r#""version":"{requested}""#));
         assert_eq!(
             error_text(text.as_bytes()),
             format!(
-                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}}"#
+                r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}}"#
             ),
             "{requested}"
         );

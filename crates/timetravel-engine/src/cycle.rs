@@ -10,8 +10,11 @@
 //!
 //! A cycle runs from the anchor plus *k* lengths to the anchor plus *k* + 1
 //! lengths, for a whole number *k* (the cycle index, negative before the
-//! anchor). For every unit but `spans` the position of an instant in cycle units
-//! is its time minus the anchor's, over the length in frames. For `spans` it is
+//! anchor). The position of an instant in cycle units is its measure minus the
+//! anchor's, over the length, in the cycle unit's measure through the timeline
+//! map ([`crate::timeline::TimelineMap::measure`]): elapsed time for `frames` and
+//! `seconds` (with one segment, the time minus the anchor's over the length in
+//! frames) and the whole notes or bars elapsed for those units. For `spans` it is
 //! its span count minus the anchor's, over the length in spans (so a `spans`
 //! cycle counts beat spans, not frames: **span progress**, which differs from
 //! elapsed-time progress when the spans differ in length). The cycle index is the
@@ -31,7 +34,7 @@
 use crate::exact::{ExactError, ExactFraction, Num, SplitTime};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::{Coordinate, ResolvedPoint};
-use crate::timeline::Timeline;
+use crate::timeline::{Timeline, TimelineMap};
 use crate::timing::{BarBounds, Context, ItemFault, OffsetUnit};
 
 /// An instant of a request, in the form it was given.
@@ -72,6 +75,9 @@ pub enum CycleError {
         /// What failed.
         fault: ItemFault,
     },
+    /// The request has changes and its list of unavailable spans would hold more
+    /// than the cap (contract 0.7); decided after every item or point is answered.
+    UnavailableEntries,
 }
 
 /// An instant placed on the timeline: its exact time and its coordinate.
@@ -84,10 +90,11 @@ pub(crate) struct Placed {
 }
 
 impl Placed {
-    /// The span count of the instant: `(bar - 1) x spans + span + fraction`.
+    /// The span count of the instant: `(bar - 1) x spans + span + fraction` in
+    /// the first segment, over the whole map in general.
     pub(crate) fn span_count(&self, context: &Context<'_>) -> Result<Num, ExactError> {
         context
-            .layout
+            .map
             .span_count_of(self.bar, self.span, &self.fraction)
     }
 }
@@ -103,7 +110,7 @@ pub(crate) fn place(context: &Context<'_>, instant: &Instant) -> Result<Placed, 
                 .ok_or(ExactError::DivisionByZero)?;
             let fraction = Num::from_fraction(coordinate.fraction());
             Placed {
-                time: context.layout.time_of(coordinate.bar(), span, &fraction)?,
+                time: context.map.time_of(coordinate.bar(), span, &fraction)?,
                 bar: coordinate.bar(),
                 span,
                 fraction,
@@ -125,7 +132,7 @@ pub(crate) fn place(context: &Context<'_>, instant: &Instant) -> Result<Placed, 
 }
 
 fn locate(context: &Context<'_>, time: Num) -> Result<Placed, ExactError> {
-    let location = context.layout.locate(&time)?;
+    let location = context.map.locate(&time)?;
     Ok(Placed {
         bar: location.bar(),
         span: location.span(),
@@ -140,6 +147,7 @@ fn locate(context: &Context<'_>, time: Num) -> Result<Placed, ExactError> {
 pub(crate) struct Anchor {
     pub(crate) time: Num,
     pub(crate) span_count: Num,
+    pub(crate) bar: i64,
 }
 
 impl Anchor {
@@ -150,43 +158,38 @@ impl Anchor {
         Ok(Self {
             span_count: placed.span_count(context)?,
             time: placed.time,
+            bar: placed.bar,
         })
     }
 
-    /// The position the anchor plus `moved` lies at: `moved` is a number of
-    /// frames, or of beat spans when `spans`. A position in a bar below the range is
-    /// [`ItemFault::BeforeOrigin`] (before 0.6) or [`ItemFault::PreRoll`] (from 0.6),
-    /// never clamped; one in a bar above the limit is [`ItemFault::OffsetBar`].
+    /// The anchor's measure in a unit (the span count for `spans`).
+    pub(crate) fn measure(
+        &self,
+        context: &Context<'_>,
+        unit: OffsetUnit,
+    ) -> Result<Num, ExactError> {
+        if unit == OffsetUnit::Spans {
+            Ok(self.span_count.clone())
+        } else {
+            context.map.measure(unit, &self.time)
+        }
+    }
+
+    /// The position the anchor plus `amount` of `unit` lies at, in the unit's
+    /// measure through the map (elapsed time for `frames` and `seconds`). A
+    /// position in a bar below the range is [`ItemFault::BeforeOrigin`] (before
+    /// 0.6) or [`ItemFault::PreRoll`] (from 0.6), never clamped; one in a bar
+    /// above the limit is [`ItemFault::OffsetBar`].
     pub(crate) fn move_by(
         &self,
         context: &Context<'_>,
-        moved: &Num,
-        spans: bool,
+        unit: OffsetUnit,
+        amount: &Num,
     ) -> Result<ResolvedPoint, ItemFault> {
-        if spans {
-            let count = self.span_count.plus(moved)?;
-            let location = context.layout.locate_span_count(&count)?;
-            if location.bar() > context.bars.max {
-                return Err(ItemFault::OffsetBar);
-            }
-            if location.bar() < context.bars.min {
-                return Err(context.bars.below_fault());
-            }
-            let time =
-                context
-                    .layout
-                    .time_of(location.bar(), location.span(), location.fraction())?;
-            Ok(context.position(location.bar(), location.span(), location.fraction(), &time)?)
+        if unit == OffsetUnit::Spans {
+            context.move_to_span_count(&self.span_count.plus(amount)?)
         } else {
-            let time = self.time.plus(moved)?;
-            let location = context.layout.locate(&time)?;
-            if location.bar() > context.bars.max {
-                return Err(ItemFault::OffsetBar);
-            }
-            if location.bar() < context.bars.min {
-                return Err(context.bars.below_fault());
-            }
-            Ok(context.position(location.bar(), location.span(), location.fraction(), &time)?)
+            context.move_time(unit, &self.time, amount)
         }
     }
 }
@@ -199,16 +202,17 @@ pub(crate) fn equal_spans(timeline: &Timeline) -> bool {
         .is_none_or(|first| groups.all(|group| group.length_frames() == first.length_frames()))
 }
 
-/// The length of one cycle in the units its position is counted in: frames for a
-/// time unit, beat spans for `spans`.
-pub(crate) fn length_in_units(
-    context: &Context<'_>,
-    cycle: CycleLength,
-) -> Result<Num, ExactError> {
-    let amount = Num::from_fraction(cycle.amount);
-    match context.unit_length(cycle.unit) {
-        Some(length) => amount.times(&length),
-        None => Ok(amount),
+/// The length of a unit in frames in the request's own (first) definition,
+/// except for a span, which has none. It is a constant length of the timeline
+/// only when the map has no changes.
+pub(crate) fn unit_length(context: &Context<'_>, unit: OffsetUnit) -> Option<Num> {
+    let first = context.map.first_segment();
+    match unit {
+        OffsetUnit::Frames => Some(Num::from_integer(1)),
+        OffsetUnit::Seconds => Some(context.sample_rate.clone()),
+        OffsetUnit::WholeNotes => Some(first.whole_note_length().clone()),
+        OffsetUnit::Bars => Some(first.bar_length().clone()),
+        OffsetUnit::Spans => None,
     }
 }
 
@@ -222,7 +226,9 @@ pub(crate) fn length_in_units(
 ///    spans in a bar (the cycle is a whole number of bars).
 ///
 /// These are the supported cases for 0.4, not a statement about every constant
-/// cycle: the absence of a length does not mean the cycle is irregular.
+/// cycle: the absence of a length does not mean the cycle is irregular. When the
+/// map has changes a `bars`, `whole-notes` or `spans` cycle has no constant
+/// length in frames, and only a `frames` or `seconds` cycle has one.
 ///
 /// # Errors
 /// [`ExactError::Overflow`] when the reduced length is beyond `2^127 - 1`.
@@ -231,10 +237,14 @@ pub(crate) fn cycle_frames(
     cycle: CycleLength,
 ) -> Result<Option<ExactFraction>, ExactError> {
     let amount = Num::from_fraction(cycle.amount);
-    if let Some(length) = context.unit_length(cycle.unit) {
+    let changes = context.map.has_changes();
+    if changes && !matches!(cycle.unit, OffsetUnit::Frames | OffsetUnit::Seconds) {
+        return Ok(None);
+    }
+    if let Some(length) = unit_length(context, cycle.unit) {
         return amount.times(&length)?.to_fraction().map(Some);
     }
-    let timeline = context.timeline;
+    let timeline = context.map.first_segment().timeline();
     if equal_spans(timeline) {
         let first = timeline
             .beat_groups()
@@ -307,21 +317,22 @@ impl Phased {
     }
 }
 
-/// The cycle index and phase of one instant.
+/// The cycle index and phase of one instant: its position is `(m(t) - m(anchor))
+/// / length` in the cycle unit's measure (the span count for `spans`).
 fn phase_item(
     context: &Context<'_>,
-    anchor: &Anchor,
-    divisor: &Num,
-    spans: bool,
+    anchor_measure: &Num,
+    cycle: CycleLength,
+    amount: &Num,
     instant: &Instant,
 ) -> Result<PhasedPoint, ItemFault> {
     let placed = place(context, instant)?;
-    let distance = if spans {
-        placed.span_count(context)?.minus(&anchor.span_count)?
+    let measure = if cycle.unit == OffsetUnit::Spans {
+        placed.span_count(context)?
     } else {
-        placed.time.minus(&anchor.time)?
+        context.map.measure(cycle.unit, &placed.time)?
     };
-    let position = distance.divided_by(divisor)?;
+    let position = measure.minus(anchor_measure)?.divided_by(amount)?;
     let cycle = position.floor()?;
     let phase = position.minus(&cycle)?;
     let number = u32::try_from(placed.span)
@@ -349,23 +360,25 @@ fn phase_item(
 /// required output beyond `2^127 - 1`; [`CycleError::Timeline`] when the layout
 /// cannot be worked out.
 pub fn phase_points(
-    timeline: &Timeline,
+    map: &TimelineMap,
     cycle: CycleLength,
     anchor: &Instant,
     points: &[Instant],
     bars: BarBounds,
 ) -> Result<Phased, CycleError> {
     let (context, _) =
-        Context::new(timeline, &[], FrameRounding::Off, bars).map_err(CycleError::Timeline)?;
+        Context::new(map, &[], FrameRounding::Off, bars).map_err(CycleError::Timeline)?;
     let anchor = Anchor::new(&context, anchor).map_err(CycleError::Anchor)?;
     let summary = cycle_frames(&context, cycle).map_err(CycleError::Summary)?;
-    let divisor = length_in_units(&context, cycle).map_err(CycleError::Timeline)?;
-    let spans = cycle.unit == OffsetUnit::Spans;
+    let anchor_measure = anchor
+        .measure(&context, cycle.unit)
+        .map_err(CycleError::Timeline)?;
+    let amount = Num::from_fraction(cycle.amount);
     // Bounded up-front allocation: the caller's count is not trusted here.
     let mut answered = Vec::with_capacity(points.len().min(1 << 16));
     for (index, point) in points.iter().enumerate() {
         answered.push(
-            phase_item(&context, &anchor, &divisor, spans, point)
+            phase_item(&context, &anchor_measure, cycle, &amount, point)
                 .map_err(|fault| CycleError::Item { index, fault })?,
         );
     }
@@ -428,7 +441,7 @@ impl Unphased {
 /// [`ItemFault::BeforeOrigin`] (before 0.6) or [`ItemFault::PreRoll`] (from 0.6) and
 /// one in a bar above it [`ItemFault::OffsetBar`].
 pub fn unphase_items(
-    timeline: &Timeline,
+    map: &TimelineMap,
     cycle: CycleLength,
     anchor: &Instant,
     items: &[UnphaseInput],
@@ -437,24 +450,29 @@ pub fn unphase_items(
 ) -> Result<Unphased, CycleError> {
     let (divisions, rounding) = choices;
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, bars).map_err(CycleError::Timeline)?;
+        Context::new(map, divisions, rounding, bars).map_err(CycleError::Timeline)?;
     let anchor = Anchor::new(&context, anchor).map_err(CycleError::Anchor)?;
     let summary = cycle_frames(&context, cycle).map_err(CycleError::Summary)?;
-    let divisor = length_in_units(&context, cycle).map_err(CycleError::Timeline)?;
-    let spans = cycle.unit == OffsetUnit::Spans;
+    let amount = Num::from_fraction(cycle.amount);
     let mut points = Vec::with_capacity(items.len().min(1 << 16));
     for (index, item) in items.iter().enumerate() {
         let moved = || -> Result<Num, ExactError> {
             Num::from_integer(item.cycle)
                 .plus(&Num::from_fraction(item.phase))?
-                .times(&divisor)
+                .times(&amount)
         };
         let point = moved()
             .map_err(ItemFault::from)
-            .and_then(|moved| anchor.move_by(&context, &moved, spans))
+            .and_then(|moved| anchor.move_by(&context, cycle.unit, &moved))
             .map_err(|fault| CycleError::Item { index, fault })?;
         points.push(point);
     }
+    let unavailable_spans = context
+        .listed_unavailable(
+            unavailable_spans,
+            points.iter().map(|point| point.coordinate().bar()),
+        )
+        .ok_or(CycleError::UnavailableEntries)?;
     Ok(Unphased {
         cycle_frames: summary,
         points,

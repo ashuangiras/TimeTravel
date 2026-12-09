@@ -745,6 +745,7 @@ fn coincidence_property_all_spans_in_an_uneven_meter_work_in_span_counts() {
 fn coincidence_the_typed_entry_answers_what_the_decoded_one_answers() {
     let request = TypedCoincidenceRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: "120".to_owned(),
             note: CountedNote::Quarter,

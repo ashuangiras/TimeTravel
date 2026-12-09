@@ -16,13 +16,16 @@
 //!
 //! Over a window of frames, the bars that lie wholly inside it all have the same
 //! count, so they are counted once and multiplied; only the (at most two) bars
-//! the window cuts are clipped.
+//! the window cuts are clipped. Over a timeline map this is done for each segment
+//! the window overlaps (found by binary search, never by walking the bars before
+//! it), a join being a bar line, so the cost is the segments touched.
 
 use std::cmp::Ordering;
 use std::collections::BTreeSet;
 
-use crate::exact::{BarLayout, ExactError, Num, coprime_count_by_primes, distinct_prime_factors};
-use crate::generator::Division;
+use crate::exact::{ExactError, Num, coprime_count_by_primes, distinct_prime_factors};
+use crate::generator::{Availability, Division};
+use crate::timeline::{Segment, TimelineMap};
 
 /// The reduced denominators of a set of divisions: every divisor of every
 /// division, once, each with its distinct prime factors.
@@ -59,26 +62,26 @@ impl Denominators {
     }
 }
 
-/// The part of span `span` (counting from 0) of bar `bar` that lies inside the
-/// exact interval `[lo, hi)` of frames, as fractions of the span, or `None` when
-/// the interval does not overlap the span: `from = max(0, (lo - start) / length)`
-/// up to, but not including, `to = min(1, (hi - start) / length)`.
+/// The part of span `span` (counting from 0) of bar `bar`, a bar of `segment`,
+/// that lies inside the exact interval `[lo, hi)` of frames, as fractions of the
+/// span, or `None` when the interval does not overlap the span: `from = max(0,
+/// (lo - start) / length)` up to, but not including, `to = min(1, (hi - start) /
+/// length)`.
 ///
 /// # Errors
-/// [`ExactError::DivisionByZero`] for a span the layout does not have.
+/// [`ExactError::DivisionByZero`] for a span the segment does not have.
 pub(crate) fn clip_span(
-    layout: &BarLayout,
+    segment: &Segment,
     bar: i64,
     span: usize,
     lo: &Num,
     hi: &Num,
 ) -> Result<Option<(Num, Num)>, ExactError> {
-    let start = layout.span_start(span).ok_or(ExactError::DivisionByZero)?;
-    let length = layout.span_length(span).ok_or(ExactError::DivisionByZero)?;
-    let bars_before = i128::from(bar).saturating_sub(1);
-    let span_start = Num::from_integer(bars_before)
-        .times(layout.bar_length())?
-        .plus(start)?;
+    let length = segment
+        .layout()
+        .span_length(span)
+        .ok_or(ExactError::DivisionByZero)?;
+    let span_start = segment.span_start_time(bar, span)?;
     let zero = Num::from_integer(0);
     let one = Num::from_integer(1);
     let from = lo.minus(&span_start)?.divided_by(length)?;
@@ -100,8 +103,8 @@ pub(crate) fn clip_span(
     }
 }
 
-/// The bars of a bar-aligned interval: the first and last bar it overlaps and
-/// the range of bars it holds whole.
+/// The bars of a bar-aligned interval inside one segment: the first and last bar
+/// it overlaps and the range of bars it holds whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Bars {
     /// The first bar the interval overlaps.
@@ -115,22 +118,27 @@ pub(crate) struct Bars {
 }
 
 impl Bars {
-    /// The bars of the exact interval `[lo, hi)`, which is not empty. It may
-    /// start before bar 1 (contract 0.6), in bar 0 or below.
-    pub(crate) fn of(bar_length: &Num, lo: &Num, hi: &Num) -> Result<Self, ExactError> {
-        let from = lo.divided_by(bar_length)?;
-        let to = hi.divided_by(bar_length)?;
+    /// The bars of the exact interval `[lo, hi)`, which is not empty and lies in
+    /// `segment` (the first segment reaches back before bar 1, contract 0.6, to
+    /// bar 0 and below). Bar numbers are the timeline's.
+    pub(crate) fn of(segment: &Segment, lo: &Num, hi: &Num) -> Result<Self, ExactError> {
+        let from = segment.relative(lo)?.divided_by(segment.bar_length())?;
+        let to = segment.relative(hi)?.divided_by(segment.bar_length())?;
+        let shift = segment.bar_shift();
+        let shifted = |bar: i64| bar.checked_add(shift).ok_or(ExactError::Overflow);
         Ok(Self {
-            first: from
-                .floor_i64()
-                .checked_add(1)
-                .ok_or(ExactError::Overflow)?,
-            last: to.ceil_i64()?,
-            whole_first: from
-                .ceil_i64()?
-                .checked_add(1)
-                .ok_or(ExactError::Overflow)?,
-            whole_last: to.floor_i64(),
+            first: shifted(
+                from.floor_i64()
+                    .checked_add(1)
+                    .ok_or(ExactError::Overflow)?,
+            )?,
+            last: shifted(to.ceil_i64()?)?,
+            whole_first: shifted(
+                from.ceil_i64()?
+                    .checked_add(1)
+                    .ok_or(ExactError::Overflow)?,
+            )?,
+            whole_last: shifted(to.floor_i64())?,
         })
     }
 
@@ -167,46 +175,58 @@ impl Bars {
 }
 
 /// Counts the distinct ticks of a request's divisions in a stretch of the
-/// timeline, span by span, without building a tick.
+/// timeline, segment by segment and span by span, without building a tick.
 pub(crate) struct Counter<'a> {
-    layout: &'a BarLayout,
-    /// For each span, the index of its set of reduced denominators.
-    set_of_span: Vec<usize>,
+    map: &'a TimelineMap,
+    /// For each segment and each of its spans, the index of its set of reduced
+    /// denominators.
+    set_of_span: Vec<Vec<usize>>,
     sets: Vec<Denominators>,
 }
 
 impl<'a> Counter<'a> {
-    /// Prepares the counts for a layout and the divisions available in each of
-    /// its spans (`available[k]` for span `k`); spans with the same divisions
+    /// Prepares the counts for a map and the divisions available in each span of
+    /// each of its segments; spans with the same divisions, in any segment,
     /// share their denominators.
-    pub(crate) fn new(layout: &'a BarLayout, available: &[Vec<Division>]) -> Self {
-        let mut set_of_span = Vec::with_capacity(available.len());
+    pub(crate) fn new(map: &'a TimelineMap, availability: &'a Availability) -> Self {
+        let mut set_of_span = Vec::with_capacity(map.segment_count());
         let mut sets: Vec<Denominators> = Vec::new();
         let mut keys: Vec<&[Division]> = Vec::new();
-        for divisions in available {
-            let existing = keys.iter().position(|known| *known == divisions.as_slice());
-            let index = if let Some(found) = existing {
-                found
-            } else {
-                keys.push(divisions.as_slice());
-                sets.push(Denominators::of(divisions));
-                keys.len().saturating_sub(1)
-            };
-            set_of_span.push(index);
+        for index in 0..map.segment_count() {
+            let mut of_segment = Vec::new();
+            for divisions in availability.segment(index).available_by_group() {
+                let existing = keys.iter().position(|known| *known == divisions.as_slice());
+                let found = if let Some(found) = existing {
+                    found
+                } else {
+                    keys.push(divisions.as_slice());
+                    sets.push(Denominators::of(divisions));
+                    keys.len().saturating_sub(1)
+                };
+                of_segment.push(found);
+            }
+            set_of_span.push(of_segment);
         }
         Self {
-            layout,
+            map,
             set_of_span,
             sets,
         }
     }
 
-    /// The distinct ticks in the part `[from, to)` of span `span`: fractions of
-    /// the span from 0 up to 1.
-    pub(crate) fn span(&self, span: usize, from: &Num, to: &Num) -> Result<u128, ExactError> {
+    /// The distinct ticks in the part `[from, to)` of span `span` of segment
+    /// `segment`: fractions of the span from 0 up to 1.
+    pub(crate) fn span(
+        &self,
+        segment: usize,
+        span: usize,
+        from: &Num,
+        to: &Num,
+    ) -> Result<u128, ExactError> {
         let set = self
             .set_of_span
-            .get(span)
+            .get(segment)
+            .and_then(|spans| spans.get(span))
             .and_then(|index| self.sets.get(*index))
             .ok_or(ExactError::DivisionByZero)?;
         let whole_span = from.is_zero() && to.compare(&Num::from_integer(1)) == Ordering::Equal;
@@ -230,40 +250,64 @@ impl<'a> Counter<'a> {
         Ok(total)
     }
 
-    /// The distinct ticks of one whole bar.
-    pub(crate) fn per_bar(&self) -> Result<u128, ExactError> {
+    /// The distinct ticks of one whole bar of segment `segment`.
+    pub(crate) fn per_bar(&self, segment: usize) -> Result<u128, ExactError> {
         let (zero, one) = (Num::from_integer(0), Num::from_integer(1));
+        let spans = self.set_of_span.get(segment).map_or(0, Vec::len);
         let mut total: u128 = 0;
-        for span in 0..self.set_of_span.len() {
+        for span in 0..spans {
             total = total
-                .checked_add(self.span(span, &zero, &one)?)
+                .checked_add(self.span(segment, span, &zero, &one)?)
                 .ok_or(ExactError::Overflow)?;
         }
         Ok(total)
     }
 
-    /// The distinct ticks whose exact time lies in `[lo, hi)`: the bars wholly
-    /// inside are counted once and multiplied, the (at most two) bars the
-    /// interval cuts are clipped span by span. The interval is already cut to
-    /// the timeline.
+    /// The distinct ticks whose exact time lies in `[lo, hi)`: for each segment
+    /// the interval overlaps (found by binary search, never by walking the bars
+    /// before it), the bars wholly inside are counted once and multiplied and the
+    /// (at most two) bars the interval cuts are clipped span by span, because a
+    /// join is a bar line. The interval is already cut to the timeline.
     pub(crate) fn total(&self, lo: &Num, hi: &Num) -> Result<u128, ExactError> {
         if hi.compare(lo) != Ordering::Greater {
             return Ok(0);
         }
-        let per_bar = self.per_bar()?;
+        let (first, last) = self.map.segments_of_interval(lo, hi);
+        let mut total: u128 = 0;
+        for index in first..=last {
+            let Some(segment) = self.map.segment(index) else {
+                continue;
+            };
+            let (from, to) = self.map.clip_to_segment(index, (first, last), lo, hi);
+            total = total
+                .checked_add(self.in_segment(index, segment, from, to)?)
+                .ok_or(ExactError::Overflow)?;
+        }
+        Ok(total)
+    }
+
+    /// The distinct ticks in `[lo, hi)`, an interval inside one segment.
+    fn in_segment(
+        &self,
+        index: usize,
+        segment: &Segment,
+        lo: &Num,
+        hi: &Num,
+    ) -> Result<u128, ExactError> {
+        let per_bar = self.per_bar(index)?;
         if per_bar == 0 {
-            // No requested division is available anywhere: no tick at all.
+            // No requested division is available anywhere in the segment: no tick.
             return Ok(0);
         }
-        let bars = Bars::of(self.layout.bar_length(), lo, hi)?;
+        let bars = Bars::of(segment, lo, hi)?;
         let mut total = per_bar
             .checked_mul(u128::from(bars.whole_count()))
             .ok_or(ExactError::Overflow)?;
         for bar in bars.cut_bars() {
-            for span in 0..self.set_of_span.len() {
-                if let Some((from, to)) = clip_span(self.layout, bar, span, lo, hi)? {
+            for span in 0..segment.span_count() {
+                if let Some((from, to)) = clip_span(segment, bar, span, lo, hi)? {
                     total = total
-                        .checked_add(self.span(span, &from, &to)?)
+                        .checked_add(self.span(index, span, &from, &to)?)
                         .ok_or(ExactError::Overflow)?;
                 }
             }

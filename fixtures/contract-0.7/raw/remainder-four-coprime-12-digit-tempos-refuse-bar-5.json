@@ -1,0 +1,8 @@
+{
+  "name": "remainder-four-coprime-12-digit-tempos-refuse-bar-5",
+  "description": "The same map: bar 5 starts after four bars, a denominator of about 10^48, above 2^127 - 1: unrepresentable-value at points[0] (exact-value-bound; never an approximation).",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"999999999989/1\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":5,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"999999999961/1\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]},{\"at\":{\"bar\":3},\"tempo\":{\"value\":\"999999999959/1\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]},{\"at\":{\"bar\":4},\"tempo\":{\"value\":\"999999999937/1\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "unrepresentable-value", "field": "points[0]", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

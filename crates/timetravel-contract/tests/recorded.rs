@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use timetravel_contract::fixtures::{parse_grid_fixture, parse_raw_input_case};
 use timetravel_contract::{
     ContractError, GridRequest, RecordedSet, RecordedSetError, RecordedSetErrorKind,
-    decode_request, encode_error,
+    TimelineChange, WholeNumber, decode_request, encode_error,
 };
 
 // ---- helpers ----------------------------------------------------------------
@@ -697,4 +697,46 @@ fn request_text_at(folder: &str, name: &str) -> String {
     parse_grid_fixture(&read(folder, name))
         .expect("a grid fixture")
         .request
+}
+
+#[test]
+fn recorded_the_key_ignores_changes_and_a_0_7_request_has_no_record() {
+    let set = u1_set();
+    let request = decoded(&request_text(ONE_BAR));
+    let change = TimelineChange {
+        bar: WholeNumber::from(3_u64),
+        tempo: request.tempo.clone(),
+        meter: request.meter.clone(),
+        beat_grouping: request.beat_grouping.clone(),
+    };
+    // The only requests looked up are 0.1 requests, which cannot carry changes;
+    // a typed request that does is the same request for the lookup.
+    let with_changes = GridRequest {
+        changes: vec![change],
+        ..request.clone()
+    };
+    assert_ne!(with_changes, request);
+    assert_eq!(
+        set.lookup(&with_changes).map(|record| record.name.as_str()),
+        Some(ONE_BAR)
+    );
+    assert_eq!(
+        set.lookup(&request).map(|record| record.name.as_str()),
+        Some(ONE_BAR)
+    );
+    // A request that names 0.7, with or without changes, has no record: the
+    // version is part of the key.
+    let at_0_7 = decoded(&changed(
+        &request_text(ONE_BAR),
+        r#""version":"0.1""#,
+        r#""version":"0.7""#,
+    ));
+    assert_eq!(set.lookup(&at_0_7), None);
+    assert_eq!(
+        set.lookup(&GridRequest {
+            changes: with_changes.changes,
+            ..at_0_7
+        }),
+        None
+    );
 }

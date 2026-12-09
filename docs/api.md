@@ -1,12 +1,12 @@
 # TimeTravel integration guide
 
-TimeTravel is an exact musical time-grid engine. Given a tempo, a meter, a sample rate and a range of bars, it answers which sample frames the bars, the beats and the subdivision ticks fall on, keeping every position as an exact fraction. Since contract version 0.2 it also answers two smaller questions about points you already have: where musical coordinates fall (`resolve`), and which frames the same instants are at other sample rates (`reexpress`). Since contract version 0.3 it answers two more: which musical coordinate a time is at, optionally with the nearest tick of some divisions and the exact distance to it (`locate`), and where a coordinate lands when moved by a signed duration (`offset`). Since contract version 0.4 it answers five more: which ticks fall in a range of whole frames (`window`), how many ticks a range holds without building them (`count`), how far through a repeating cycle an instant is, as a cycle index and an exact phase (`phase`), the instant of a cycle index and a phase (`unphase`, the exact inverse), and where cycles that start together meet again (`coincidence`). Since contract version 0.5 a tempo may also be an exact ratio such as `400/3`, and since contract version 0.6 positions may lie before bar 1: bar 0 and below, down to bar −999, with negative frames and times. You can use it three ways, and they give the same answer to the same request:
+TimeTravel is an exact musical time-grid engine. Given a tempo, a meter, a sample rate and a range of bars, it answers which sample frames the bars, the beats and the subdivision ticks fall on, keeping every position as an exact fraction. Since contract version 0.2 it also answers two smaller questions about points you already have: where musical coordinates fall (`resolve`), and which frames the same instants are at other sample rates (`reexpress`). Since contract version 0.3 it answers two more: which musical coordinate a time is at, optionally with the nearest tick of some divisions and the exact distance to it (`locate`), and where a coordinate lands when moved by a signed duration (`offset`). Since contract version 0.4 it answers five more: which ticks fall in a range of whole frames (`window`), how many ticks a range holds without building them (`count`), how far through a repeating cycle an instant is, as a cycle index and an exact phase (`phase`), the instant of a cycle index and a phase (`unphase`, the exact inverse), and where cycles that start together meet again (`coincidence`). Since contract version 0.5 a tempo may also be an exact ratio such as `400/3`, and since contract version 0.6 positions may lie before bar 1: bar 0 and below, down to bar −999, with negative frames and times. Since contract version 0.7 the tempo and the meter can change part-way through: every request may carry `changes`, a list of tempo, meter and beat-grouping definitions that each take effect at the start of a bar. You can use it three ways, and they give the same answer to the same request:
 
 - as a **Rust library** (this guide starts there);
 - as the **`timetravel` command line tool**: one JSON request on standard input, one JSON answer out;
 - through the **WebAssembly bridge**, one JavaScript function, `handleRequest(text)`.
 
-The messages themselves, contract versions 0.1, 0.2, 0.3, 0.4, 0.5 and 0.6, are specified in the [wire reference](wire-reference.md), with the [JSON Schema files](schema/) beside it. Everything in this guide up to [Operations in contract 0.2](#operations-in-contract-02) is the grid, which is all that version 0.1 has and which has not changed. **Contract 0.6 changes the types of the typed Rust requests** (bars become `i64`, frames `i128`): see [Contract 0.6: positions before bar 1](#contract-06-positions-before-bar-1) for the migration.
+The messages themselves, contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7, are specified in the [wire reference](wire-reference.md), with the [JSON Schema files](schema/) beside it. Everything in this guide up to [Operations in contract 0.2](#operations-in-contract-02) is the grid, which is all that version 0.1 has and which has not changed. **Contract 0.6 changes the types of the typed Rust requests** (bars become `i64`, frames `i128`): see [Contract 0.6: positions before bar 1](#contract-06-positions-before-bar-1) for the migration. **Contract 0.7 adds a field to every typed and decoded request** (`changes`, which Rust code that builds a request by struct literal must name): see [Contract 0.7: tempo and meter maps](#contract-07-tempo-and-meter-maps) for the migration.
 
 ## Quickstart (Rust)
 
@@ -59,6 +59,7 @@ fn one_bar(tempo: &str) -> TypedGridRequest {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         start_bar: 1,
         bar_count: 1,
         divisions: vec![5, 6],
@@ -201,6 +202,7 @@ The crates are not on crates.io (`publish = false`).
 ## Concepts in plain words
 
 - **Origin.** Bar 1, beat 1: time 0, frame 0. Every position is measured from it. From contract 0.6 a position may lie before it: bar 0 is the bar before bar 1, and a time before the origin has a negative frame.
+- **Change and segment (from 0.7).** A change is a complete tempo, meter and beat-grouping definition that takes effect at the start of a bar of 2 or more (`changes` in a request, `TypedChange` in Rust). The request's own tempo, meter and beat grouping are the first **segment**; each change starts the next one. A bar, a note and a beat span are as long as the segment they fall in says, and the join between two segments is the exact start of a bar (it can fall between frames).
 - **Frame.** A sample frame: one time step of the audio across all its channels (one sample per channel at the same instant), so a sample rate of 48 kHz is 48,000 frames a second whatever the number of channels. Frames are numbered from the origin (negative before it, from 0.6).
 - **Beat span.** One part of a bar, as the meter's beat grouping divides it. 4/4 grouped 1+1+1+1 has four spans of one quarter note each; 6/8 grouped 3+3 has two spans of three eighth notes.
 - **Division.** A whole number that splits every beat span into that many equal parts: division 5 gives fifths of each beat, division 6 sixths.
@@ -244,7 +246,7 @@ On the JSON path the encoded-request limits apply, as in the tool and the bridge
 
 | Field | Type | Allowed |
 |-------|------|---------|
-| `version` | `String` | `"0.1"`, `"0.2"`, `"0.3"`, `"0.4"`, `"0.5"` or `"0.6"` (a 0.2 to 0.6 grid request is answered with the same `"version"`, otherwise the same) |
+| `version` | `String` | `"0.1"`, `"0.2"`, `"0.3"`, `"0.4"`, `"0.5"`, `"0.6"` or `"0.7"` (a 0.2 to 0.7 grid request is answered with the same `"version"`, otherwise the same) |
 | `tempo.value` | `String` | Counted notes a minute as exact decimal text, such as `"120"` or `"133.3"`: at most 6 digits before and 6 after the point, not zero |
 | `tempo.note` | `CountedNote` (`timetravel_engine::timeline`) | `Whole`, `Half`, `Quarter`, `Eighth`, `Sixteenth`, `ThirtySecond` |
 | `tempo.dotted` | `bool` | Whether the counted note is dotted (on the wire, absent means `false`) |
@@ -252,6 +254,7 @@ On the JSON path the encoded-request limits apply, as in the tool and the bridge
 | `meter.denominator` | `u64` | 1, 2, 4, 8, 16 or 32 |
 | `beat_grouping` | `Vec<u64>` | The beat spans of a bar in notes of the denominator, each 1 or more, adding up to the numerator |
 | `sample_rate` | `u64` | 1 to 1,000,000 frames a second |
+| `changes` | `Vec<TypedChange>` | **From 0.7.** At most 256 changes in strictly ascending bars, each from bar 2; empty for no changes (the same request at every version). A non-empty list in a request that names 0.1 to 0.6 gets the decoder's `unknown-field` error at `changes`. See [Contract 0.7: tempo and meter maps](#contract-07-tempo-and-meter-maps) |
 | `start_bar` | `i64` | 1 to 1,000,000; **from 0.6** −999 to 1,000,000 (0 and below are the bars before bar 1; below −999 is `pre-roll-bars`). A value of 0 or less in a request that names 0.1 to 0.5 gets `positive-whole-number`, as the JSON request does |
 | `bar_count` | `u64` | 1 to 10,000 |
 | `divisions` | `Vec<u64>` | At most 64 entries, each 1 to 1,000,000; repeats are removed; empty is valid |
@@ -413,6 +416,7 @@ fn main() {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         points: vec![TypedCoordinate {
             bar: 1,
             span: 1,
@@ -508,6 +512,7 @@ fn main() {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         points: vec![TypedPoint::Coordinate(TypedCoordinate {
             bar: 1,
             span: 1,
@@ -658,6 +663,7 @@ fn main() {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         times: vec![TypedTime::Frame {
             frame: 20_000,
             remainder: None,
@@ -754,6 +760,7 @@ fn main() {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         items: vec![TypedOffsetItem {
             from: TypedCoordinate {
                 bar: 1,
@@ -989,6 +996,7 @@ fn main() {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         window: TypedWindow {
             first_frame: 3_600,
             end_frame_exclusive: 6_000,
@@ -1065,7 +1073,7 @@ Contract 0.5 changes one thing: `tempo.value` may be a ratio `p/q`, such as `"40
 ```
 
 - **Grammar and limits.** Two non-empty strings of digits separated by one slash, with at most 12 digits before the slash and 7 after it, counted as written (so leading zeros count). The ratio need not be reduced: `800/6` and `0400/3` are `400/3`. The check order is the shape (`tempo-ratio-text`), the numerator digits (`tempo-numerator-digits`), the denominator digits (`tempo-denominator-digits`), a zero denominator (`tempo-ratio-denominator`), a zero numerator (`greater-than-zero`). Exact examples are in [`fixtures/contract-0.5/`](../fixtures/contract-0.5/); [`grid-400-3-one-bar-division-7`](../fixtures/contract-0.5/grid/grid-400-3-one-bar-division-7.json) puts the 1/7 tick of the first beat at frame 3,085 with remainder 5/7.
-- **Version gate.** A text with a slash is a ratio only when the request names `"0.5"` or `"0.6"`. At 0.1 to 0.4 it is `invalid-field`, rule `tempo-text`, with that request's version, exactly as before. The typed Rust API reads the same gate from `TypedXxxRequest.version`: a typed request that carries `"0.5"` or `"0.6"` may hold a ratio in `tempo.value`, and one that carries any other version gets the same error as the JSON request. `ContractVersion::tempo_forms()` is the one place the gate is decided.
+- **Version gate.** A text with a slash is a ratio only when the request names `"0.5"` or later (`"0.5"`, `"0.6"` or `"0.7"`). At 0.1 to 0.4 it is `invalid-field`, rule `tempo-text`, with that request's version, exactly as before. The typed Rust API reads the same gate from `TypedXxxRequest.version`: a typed request that carries `"0.5"` or later (`"0.5"`, `"0.6"` or `"0.7"`) may hold a ratio in `tempo.value`, and one that carries any other version gets the same error as the JSON request. `ContractVersion::tempo_forms()` is the one place the gate is decided.
 - **Decimal tempos are unchanged.** Every decimal text keeps its grammar, limits and messages at every version, and the result of a decimal tempo at 0.5 is the 0.4 result with `"version":"0.5"`.
 - **Recorded responses.** The recorded-response lookup keys on the tempo text as written, so `400/3`, `800/6`, `0400/3` and `133.333333` are four keys.
 - **Bounds.** The digit limits bound the written text. Reduced exact outputs keep their rule (above 2^127 − 1 after reduction is `unrepresentable-value`); for a grid request the evidence is that no legal ratio reaches it, and the other nine operations can still return it for large enough components. See [Tempo text](wire-reference.md#tempo-text).
@@ -1077,7 +1085,7 @@ Contract 0.6 lets a request name, and a result carry, positions before bar 1, be
 
 ### The version gate
 
-`ContractVersion::position_domain()` returns `PositionDomain::NonNegative` for 0.1 to 0.5 and `PositionDomain::Signed` for 0.6. It is the one place the gate is decided, and the typed and the JSON paths both read it. A typed request that names 0.1 to 0.5 and carries a negative bar, frame or seconds, or lands before bar 1, gets exactly the error the JSON request gets (`positive-whole-number`, `decimal-text`, `before-origin`), carrying that request's version. A ratio tempo stays valid at 0.6.
+`ContractVersion::position_domain()` returns `PositionDomain::NonNegative` for 0.1 to 0.5 and `PositionDomain::Signed` for 0.6 and 0.7. It is the one place the gate is decided, and the typed and the JSON paths both read it. A typed request that names 0.1 to 0.5 and carries a negative bar, frame or seconds, or lands before bar 1, gets exactly the error the JSON request gets (`positive-whole-number`, `decimal-text`, `before-origin`), carrying that request's version. A ratio tempo stays valid at 0.6.
 
 ### Migrating Rust code: a source-breaking change
 
@@ -1168,6 +1176,7 @@ fn main() {
         meter,
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         points: vec![TypedCoordinate {
             bar: 0,
             span: 4,
@@ -1204,6 +1213,7 @@ fn main() {
         meter,
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         times: vec![TypedTime::Frame {
             frame: -3_429,
             remainder: Some(TypedFraction {
@@ -1234,20 +1244,161 @@ fn main() {
 The resolve result printed by `main`: `{"kind":"resolve-result","version":"0.6","points":[{"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-24000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-1","denominator":"2"},"frames":["-24000"],"nearestFrame":"-24000","divisions":[]}],"unavailableSpans":[]}`. This example was compiled and run against the library as it stands at this change; it is not a doc test (this file is not compiled by `cargo test`).
 
 - **What the typed paths do not change.** `remainder`, `fraction` and the other unsigned values keep their types (`TypedFraction` is unsigned, so a negative remainder cannot be written). `TypedWindow`, `TypedCoordinate` and every other typed request are checked in the same order as before, and a value outside the position domain of the named version is refused exactly as the JSON request is.
-- **Not in 0.6.** A pickup or origin field, a first bar number other than 1, more than 1,000 bars of pre-roll, tempo and meter maps and extracting the exact-arithmetic crate. The viewer is unchanged.
+- **Not in 0.6.** A pickup or origin field, a first bar number other than 1, more than 1,000 bars of pre-roll, tempo and meter maps (added by 0.7) and extracting the exact-arithmetic crate. The viewer is unchanged.
+
+## Contract 0.7: tempo and meter maps
+
+Contract 0.7 lets the tempo and the meter change part-way through the timeline. Every request of every operation may carry `changes`: at most 256 complete tempo, meter and beat-grouping definitions, each taking effect at the start of a bar of 2 or more and holding until the next one. The request's own tempo, meter and beat grouping hold from the start of time, through every bar before bar 1 and bar 1, up to the first change, so bar 1 is still frame 0 and nothing before bar 2 can change. A request without `changes`, or with an empty list, gets its 0.6 answer with the version changed. Time stays exact across a join: the start of a bar is the exact sum of the lengths before it, so it can fall between frames, and a duration in `bars`, `whole-notes` or `spans` is measured in its own unit through the map. The rules, the refusals and their order, the measures, the terminal window, the `unavailableSpans` runs and the `coincidence` classes are in [Tempo and meter maps](wire-reference.md#tempo-and-meter-maps-from-07) of the wire reference.
+
+### The version gate
+
+`ContractVersion::timeline_changes()` returns `true` for `0.7` and `false` for 0.1 to 0.6. It is the one place a version selects this behaviour: the decoder reads it, and so does the validation of every typed request, as the first value check. A typed request that names 0.1 to 0.6 with a non-empty `changes` gets exactly the error the JSON request gets (`invalid-field`, rule `unknown-field`, field `changes`), carrying that request's version. An empty `changes` is the same request at any version.
+
+### Migrating Rust code: a source-breaking change
+
+**This is a source-breaking change for Rust callers that build requests by struct literal.** The crates are unpublished and make no stability promise, so pin a commit. Code that builds a request adds one field; nothing else about an existing request changes.
+
+| Type | Before 0.7 | From 0.7 |
+|------|------------|----------|
+| every typed request: `TypedGridRequest`, `TypedResolveRequest`, `TypedReexpressRequest`, `TypedLocateRequest`, `TypedOffsetRequest`, `TypedWindowRequest`, `TypedCountRequest`, `TypedPhaseRequest`, `TypedUnphaseRequest`, `TypedCoincidenceRequest` | no `changes` field | `changes: Vec<TypedChange>` (after `sample_rate`) |
+| every decoded request (`timetravel_contract`: `GridRequest`, `ResolveRequest`, and the eight others) | no `changes` field | `changes: Vec<TimelineChange>` |
+| `timetravel_contract::UnavailableSpan` (results) | `division`, `span`, `reason`, `frames_per_step` | also `first_bar: Option<i64>` and `last_bar: Option<i64>` (`None` unless the request has changes) |
+| `timetravel_contract::CoincidenceResult` (results) | the period members up to `period_spans` | also `period_bars` and `period_whole_notes` (`Option<Fraction>`, `Some` only for a request with changes) |
+
+`TypedChange` (in `timetravel_engine::api`) is `{ bar: i64, tempo: TypedTempo, meter: TypedMeter, beat_grouping: Vec<u64> }`: `bar` is the `at.bar` of the wire entry, and the other members are the typed tempo, meter and beat grouping you already use. The decoded form, `TimelineChange { bar: WholeNumber, tempo: Tempo, meter: Meter, beat_grouping: Vec<WholeNumber> }`, is what the decoder fills (and leaves empty below 0.7). The new limits are `timetravel_contract::limits::CHANGES_PER_REQUEST` (256) and `UNAVAILABLE_ENTRIES` (10,000).
+
+The edits most callers need:
+
+1. **A struct literal of a typed or decoded request.** Add the field; an empty vector is the request you had.
+
+   ```rust
+   // before
+   let request = TypedGridRequest { version, tempo, meter, beat_grouping, sample_rate, start_bar, bar_count, divisions, frame_rounding };
+   // after
+   let request = TypedGridRequest { version, tempo, meter, beat_grouping, sample_rate, changes: Vec::new(), start_bar, bar_count, divisions, frame_rounding };
+   ```
+
+   Forty-eight struct literals in this workspace (counted as added `changes: Vec::new()` lines) changed the same way: the engine's examples, the contract's decoder and fixtures, the tests, the command line tool's support code, the viewer's settings and the measurement crate. The recorded-response lookup of the viewer keys on a request that names 0.1, which cannot carry `changes`, and ignores it.
+
+2. **Using changes.** Name version `"0.7"` and give the changes in ascending bars from 2; each is complete (a tempo, a meter and a grouping that adds up to that meter's numerator).
+
+   ```rust
+   changes: vec![TypedChange {
+       bar: 3,
+       tempo: TypedTempo { value: "90".to_owned(), note: CountedNote::Quarter, dotted: false },
+       meter: TypedMeter { numerator: 7, denominator: 8 },
+       beat_grouping: vec![3, 2, 2],
+   }],
+   ```
+
+3. **Code that reads a result.** An `unavailable_spans` entry of a request with changes is a run of bars (`first_bar` to `last_bar`, inclusive) and the list may hold up to 10,000 entries; without changes both members are `None` and the list is the one you had. A `CoincidenceResult` has `period_bars` or `period_whole_notes` when the cycles are all in `bars` or all in `whole-notes` and the request has changes. A `cycle_frames` (`phase`, `unphase`) is `None` over a map for a cycle that is not in `frames` or `seconds`.
+
+**Where the map lives.** The map of segments (`TimelineMap`, in `timetravel_engine::timeline`) is **internal**, like `Timeline` and `BarLayout`: the consumer API has `changes` and nothing else of it, and it is not a stable type. A request builds the map from its own definition and its changes, so the answer to a request never depends on state outside it.
+
+### Worked example: `resolve` across a join
+
+140 quarter-note BPM in 4/4 grouped 2+2 for bars 1 and 2, then 90 quarter-note BPM in 7/8 grouped 3+2+2 from bar 3, at 48 kHz. Bar 3 starts at 1,152,000/7 = frame 164,571 with remainder 3/7, a remainder and not a rounded frame, and bar 0 is laid out with the first definition (frame −82,286 with remainder 2/7). A typed request that names 0.6 and carries the change gets the 0.6 error, and the JSON request gives the same result as the typed one.
+
+```rust
+use timetravel_contract::{Answer, encode_answer};
+use timetravel_engine::api::{
+    TypedChange, TypedCoordinate, TypedFraction, TypedMeter, TypedResolveRequest, TypedTempo,
+    answer_any_encoded, answer_resolve_typed,
+};
+use timetravel_engine::generator::FrameRounding;
+use timetravel_engine::timeline::CountedNote;
+
+fn tempo(value: &str) -> TypedTempo {
+    TypedTempo {
+        value: value.to_owned(),
+        note: CountedNote::Quarter,
+        dotted: false,
+    }
+}
+
+fn coordinate(bar: i64, span: u64) -> TypedCoordinate {
+    TypedCoordinate {
+        bar,
+        span,
+        fraction: TypedFraction {
+            numerator: 0,
+            denominator: 1,
+        },
+    }
+}
+
+fn main() {
+    // 140 quarter-note BPM in 4/4 grouped 2+2 for bars 1 and 2, then 90 quarter-note BPM in 7/8
+    // grouped 3+2+2 from bar 3.
+    let request = TypedResolveRequest {
+        version: "0.7".to_owned(),
+        tempo: tempo("140"),
+        meter: TypedMeter {
+            numerator: 4,
+            denominator: 4,
+        },
+        beat_grouping: vec![2, 2],
+        sample_rate: 48_000,
+        changes: vec![TypedChange {
+            bar: 3,
+            tempo: tempo("90"),
+            meter: TypedMeter {
+                numerator: 7,
+                denominator: 8,
+            },
+            beat_grouping: vec![3, 2, 2],
+        }],
+        points: vec![coordinate(3, 1), coordinate(0, 1)],
+        divisions: vec![],
+        frame_rounding: FrameRounding::Off,
+    };
+    let result = answer_resolve_typed(&request).expect("the request is valid");
+
+    // Bar 3 starts at 1,152,000/7 = frame 164,571 with remainder 3/7: a remainder, not a rounded frame.
+    let join = &result.points[0].time;
+    assert_eq!(join.frame, "164571");
+    assert_eq!(join.remainder.numerator, "3");
+    assert_eq!(join.remainder.denominator, "7");
+    // Bar 0 is laid out with the request's own definition (the first segment).
+    assert_eq!(result.points[1].time.frame, "-82286");
+
+    // A request that names 0.6 and carries changes gets the error of the JSON request.
+    let at_0_6 = TypedResolveRequest {
+        version: "0.6".to_owned(),
+        ..request.clone()
+    };
+    let error = answer_resolve_typed(&at_0_6).expect_err("changes is not defined at 0.6");
+    assert_eq!(error.version, "0.6");
+    assert_eq!(error.field.as_deref(), Some("changes"));
+    assert_eq!(error.rule.as_deref(), Some("unknown-field"));
+
+    // The same request as JSON bytes gives the same result.
+    let json = br#"{"version":"0.7","operation":"resolve","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}],"points":[{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}}]}"#;
+    let Ok(Answer::Resolve(from_json)) = answer_any_encoded(json) else {
+        panic!("the request is valid");
+    };
+    assert_eq!(from_json, result);
+    println!("{}", encode_answer(&Answer::Resolve(result)));
+}
+```
+
+The result printed by `main`: `{"kind":"resolve-result","version":"0.7","points":[{"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"24","denominator":"7"},"frames":["164571","164572"],"divisions":[]},{"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-82286","remainder":{"numerator":"2","denominator":"7"}},"elapsedSeconds":{"numerator":"-12","denominator":"7"},"frames":["-82286","-82285"],"divisions":[]}],"unavailableSpans":[]}`. This example was compiled and run against the library as it stands at this change (as a project outside the workspace); it is not a doc test (this file is not compiled by `cargo test`).
+
+- **The limit to know about.** With several different rational tempos a bar start's remainder can pass 2^127 − 1; the output is then `unrepresentable-value` (never an approximation), as [An accumulated remainder can be unrepresentable](wire-reference.md#an-accumulated-remainder-can-be-unrepresentable) explains. Ordinary tempos (120, 133.5, 400/3) are nowhere near it.
+- **Not in 0.7.** Tempo ramps, sample-rate changes, a change before bar 2 (a count-in at another tempo), a change inside a bar, differently anchored cycles in `coincidence`, extracting the exact-arithmetic crate, and a viewer that sends `changes`. The viewer is unchanged and still sends 0.1 decimal requests.
 
 ## Compatibility and toolchain
 
-- **Contract.** The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5 and 0.6; how versions may change is in [Version negotiation](wire-reference.md#version-negotiation). A request names one exact version. Contract 0.5 changes only the tempo spelling (see [Contract 0.5: an exact rational tempo](#contract-05-an-exact-rational-tempo)) and contract 0.6 only the positions a request may name and a result may carry (see [Contract 0.6: positions before bar 1](#contract-06-positions-before-bar-1)); every 0.1 to 0.5 request keeps its answer, including every refusal of a zero or negative bar, a signed frame and a time before bar 1.
-- **0.1, 0.2 and 0.3 behaviour is unchanged for the frozen records and their replays,** with one documented exception. The frozen records are `fixtures/compat/outcomes-0-1.tsv` (the 29 raw inputs, the grid and viewer fixtures, the 821 matrix requests and the oversized request), `fixtures/compat/outcomes-0-2.tsv` with `generated-0-2.jsonl` (the 0.2 operation fixtures, the raw cases 0.2 added, the 20 inverse coordinates as `resolve` requests and about 400 generated `resolve` and `reexpress` requests) and `fixtures/compat/outcomes-0-3.tsv` with `generated-0-3.jsonl` (the 0.3 fixtures, the 20 inverse pairs as `locate` requests and a seeded `locate` and `offset` set), each captured from the unchanged build of the release before, before any source change of the next. The design is that every request in them gets the recorded answer from the new dispatcher on all three interfaces (errors by exact text, results by byte length and SHA-256), and that the specified replays, which rewrite the version to `"0.4"`, give the recorded answer with only the `version` field changed: `"0.4"` where the request's version was identified, `"0.1"` for an error found before it was. The requests that name an operation 0.4 newly recognizes (the 0.3 request that names `phase`, and the ones that name `locate` or `offset`) are excluded from the rewrite and verified unchanged under their own version. This is evidence about those records and replays, not a proof for every possible request, and **the result of the compatibility tests for this release is in the Build and Test record, not in this guide** (pending). The exception is a request with a well-formed but unsupported version (`"99.0"`, `"0.7"`, `"0.9"`): its error lists the supported versions, now `["0.1","0.2","0.3","0.4","0.5","0.6"]`, and its message ends `Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.`, because 0.6 is now supported (the list ended at 0.5 in contract 0.5 and at 0.4 before). `fixtures/raw/version-99-0.json` and `fixtures/raw/unsupported-version-0-9.json` are the only live fixtures whose answer is a list change, and at 0.6 one more live fixture, `fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json`, was retargeted from `"0.6"` to `"0.7"` (its original request, which a 0.6 build now answers, is kept in `fixtures/contract-0.6/grid/`); the recorded lines of the frozen records that hold that answer are compared exactly with the expected updated text, never rewritten. **Every well-formed unsupported version gets that list**, with the envelope version `"0.1"`. `"0.9"` stays unsupported when a later version ships, but its supported list and message will then change. A request that names version `"0.5"` or `"0.6"` is the other difference by definition: the build before refused it as an unsupported version, and this build answers it. The frozen 0.4 record (`fixtures/compat/outcomes-0-4.tsv` with `generated-0-4.jsonl`, captured from the unchanged 0.4 code before any 0.5 edit) is replayed with the version rewritten to `"0.5"` and gives the recorded answer with only the version changed, for every request except the four it lists as not replayed.
+- **Contract.** The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7; how versions may change is in [Version negotiation](wire-reference.md#version-negotiation). A request names one exact version. Contract 0.5 changes only the tempo spelling (see [Contract 0.5: an exact rational tempo](#contract-05-an-exact-rational-tempo)), contract 0.6 only the positions a request may name and a result may carry (see [Contract 0.6: positions before bar 1](#contract-06-positions-before-bar-1)) and contract 0.7 only the optional `changes` member and what it implies (see [Contract 0.7: tempo and meter maps](#contract-07-tempo-and-meter-maps)); every 0.1 to 0.6 request keeps its answer, including every refusal of a zero or negative bar, a signed frame and a time before bar 1 at 0.1 to 0.5, and `changes` at 0.1 to 0.6 is an unknown field.
+- **0.1, 0.2 and 0.3 behaviour is unchanged for the frozen records and their replays,** with one documented exception. The frozen records are `fixtures/compat/outcomes-0-1.tsv` (the 29 raw inputs, the grid and viewer fixtures, the 821 matrix requests and the oversized request), `fixtures/compat/outcomes-0-2.tsv` with `generated-0-2.jsonl` (the 0.2 operation fixtures, the raw cases 0.2 added, the 20 inverse coordinates as `resolve` requests and about 400 generated `resolve` and `reexpress` requests) and `fixtures/compat/outcomes-0-3.tsv` with `generated-0-3.jsonl` (the 0.3 fixtures, the 20 inverse pairs as `locate` requests and a seeded `locate` and `offset` set), each captured from the unchanged build of the release before, before any source change of the next. The design is that every request in them gets the recorded answer from the new dispatcher on all three interfaces (errors by exact text, results by byte length and SHA-256), and that the specified replays, which rewrite the version to `"0.4"`, give the recorded answer with only the `version` field changed: `"0.4"` where the request's version was identified, `"0.1"` for an error found before it was. The requests that name an operation 0.4 newly recognizes (the 0.3 request that names `phase`, and the ones that name `locate` or `offset`) are excluded from the rewrite and verified unchanged under their own version. This is evidence about those records and replays, not a proof for every possible request, and **the result of the compatibility tests for this release is in the Build and Test record, not in this guide** (pending). The exception is a request with a well-formed but unsupported version (`"99.0"`, `"0.8"`, `"0.9"`): its error lists the supported versions, now `["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]`, and its message ends `Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.`, because 0.7 is now supported (the list ended at 0.6 in contract 0.6, at 0.5 in contract 0.5 and at 0.4 before). `fixtures/raw/version-99-0.json` and `fixtures/raw/unsupported-version-0-9.json` are the only live fixtures whose answer is a list change, and at 0.6 one more live fixture, `fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json`, was retargeted from `"0.6"` to `"0.7"` (its original request, which a 0.6 build now answers, is kept in `fixtures/contract-0.6/grid/`), and at 0.7 that fixture and `fixtures/contract-0.6/raw/version-0-7-is-unsupported.json` were retargeted from `"0.7"` to `"0.8"` (the original requests, which a 0.7 build now answers with the 0.6 answer and the version `0.7`, are kept in `fixtures/contract-0.7/grid/`); the recorded lines of the frozen records that hold that answer are compared exactly with the expected updated text, never rewritten. **Every well-formed unsupported version gets that list**, with the envelope version `"0.1"`. `"0.9"` stays unsupported when a later version ships, but its supported list and message will then change. A request that names version `"0.5"`, `"0.6"` or `"0.7"` is the other difference by definition: the build before refused it as an unsupported version, and this build answers it. The frozen 0.4 record (`fixtures/compat/outcomes-0-4.tsv` with `generated-0-4.jsonl`, captured from the unchanged 0.4 code before any 0.5 edit) is replayed with the version rewritten to `"0.5"` and gives the recorded answer with only the version changed, for every request except the four it lists as not replayed. **The compatibility replay of 0.7 is two checks, never one.** Every recorded request of the five frozen records and of the frozen 0.6 baseline (`fixtures/compat/outcomes-0-6.tsv` with `generated-0-6.jsonl`, captured from the unchanged 0.6 build before any 0.7 edit) is sent as written and must give the recorded answer; and each request that names its own version once is sent again naming `"0.7"` and must give the recorded answer with only the version written back. The lines that cannot equal their record are in five classes, each counted apart with an explicit expected response: **L** (the supported-version lists), **A** (the probes that named 0.7), **G** (the lines that name an operation or field their own version did not know), **P** (the 54 position-domain refusals of 0.6, compared with their 0.6 expected outcomes) and **C** (the 30 probes that carry `changes`: the exact 0.6 `unknown-field` as written, and an explicit 0.7 response each). They are described in `fixtures/compat/README.md`.
 - **`window`, `count`, `phase`, `unphase` and `coincidence` belong to 0.4.** A 0.1 request that names any operation gets `unknown-field` on `operation`. A 0.2 request that names one of them (with or without that operation's fields) gets the exact 0.2 error: `allowed-value` on `operation` with "Operation must be one of grid, resolve or reexpress." A 0.3 request that names one gets `allowed-value` with "Operation must be one of grid, resolve, reexpress, locate or offset." A 0.4 request that names an operation outside the ten gets `allowed-value` with the ten-name message of [Which version defines which operation](wire-reference.md#which-version-defines-which-operation). A 0.4 `grid`, `resolve`, `reexpress`, `locate` or `offset` request is the 0.3 request with the version `"0.4"` and gets the 0.3 answer with `"version":"0.4"`.
 - **`locate` and `offset` belong to 0.3, and `operation` to 0.2.** A 0.2 request that names `locate` or `offset` gets the exact 0.2 error above; in a 0.1 request `operation` is an unknown field (`invalid-field`, rule `unknown-field`), even as `"grid"`.
 - **The grid entries are grid-only and unchanged.** `answer_encoded`, `answer_typed`, `answer` and `timetravel_contract::decode_request` still answer and decode the grid; they refuse an encoded request that names another operation with `allowed-value` on `operation`. `Outcome`, `encode_outcome` and `decode_outcome` still cover the grid result and the error only, so a program written against them compiles as before (the viewer is unchanged); use `Answer`, `encode_answer` and `decode_answer` for the other results. **`Answer` itself gained two variants in 0.3 and five in 0.4, which breaks an exhaustive `match` on it.**
-- **The error version.** An error carries the request's version once it was identified, so an error of a 0.4 request says `"0.4"` (for the grid too), while an error found before the version is known (an empty or malformed document, a bad version, a command line argument) says `"0.1"`. `CURRENT_VERSION` is still `"0.1"` and `LATEST_VERSION` is now `"0.6"`. Code that matched on an error's `version` should match on its `code` and `rule` instead.
+- **The error version.** An error carries the request's version once it was identified, so an error of a 0.4 request says `"0.4"` (for the grid too), while an error found before the version is known (an empty or malformed document, a bad version, a command line argument) says `"0.1"`. `CURRENT_VERSION` is still `"0.1"` and `LATEST_VERSION` is now `"0.7"`. Code that matched on an error's `version` should match on its `code` and `rule` instead.
 - **Not in 0.4, kept for later decisions (no release dates).** MIDI ticks as an offset unit, a caller-chosen minimum step, pulse trains, per-cycle anchors (so `coincidence` covers only cycles that share one anchor), window paging by a cursor, `count` per division, mixing `spans` with time cycles in an unequal grouping (`unit-mix`, lifted later without changing any 0.4 answer), elapsed-time phase beside span phase for a `spans` cycle, tempo and meter maps, a request-wide duration for `offset`, a quantize direction option, and audio playback and GPU work are outside 0.4.
 - **The viewer is unchanged by 0.4.** It still sends 0.1 grid requests and reads grid results. The bridge module it loads changed again, and its browser evidence is unverified for 0.4 (see the checkpoint summary). The viewer worker rejects an answer larger than 8,388,608 UTF-16 code units, which any future viewer use of these operations must respect: a `window` of more than about 29,000 to 32,600 positions does not fit it (computed; see the [sizes](wire-reference.md#result-sizes-of-the-04-operations)).
 - **Rust API.** The crates are at version 0.1.0 and unpublished (`publish = false`). They make no stability promise for the Rust API: names, types and signatures may change from one commit to the next, so pin a commit.
-- **The viewer is unchanged by 0.5.** It still sends 0.1 grid requests and writes decimal tempos, which keep every rule. Its recorded mode keys on the tempo text as written, so a ratio spelling is a different key from its decimal spelling. It is unchanged by 0.6 too: it still sends 0.1 decimal requests.
+- **The viewer is unchanged by 0.5.** It still sends 0.1 grid requests and writes decimal tempos, which keep every rule. Its recorded mode keys on the tempo text as written, so a ratio spelling is a different key from its decimal spelling. It is unchanged by 0.6 too: it still sends 0.1 decimal requests, and by 0.7 as well: it sends no `changes`.
 - **Rust toolchain.** The crates declare Rust 1.93 as their minimum (`rust-version`, edition 2024). They are verified with Rust 1.93.1 only, the toolchain this repository pins in `rust-toolchain.toml`.
 - **Platform.** Built and verified on Apple-silicon macOS only; other systems are unverified.
 - **Dependencies you pull in.** `serde` and `serde_json` (the crates ask for version `1`, so Cargo may resolve a newer 1.x release than the ones verified; TimeTravel is tested with serde 1.0.229 and serde_json 1.0.154, the versions the quickstart's lockfile holds), and `num-bigint` pinned to exactly 0.5.1.
@@ -1256,6 +1407,6 @@ The resolve result printed by `main`: `{"kind":"resolve-result","version":"0.6",
 
 These items are public only so that TimeTravel's own crates, tests and tools can reach them. They are not part of the consumer API and may change without notice:
 
-- in `timetravel-engine`: the modules `exact`, `input`, `operations` and `range`; everything in `timeline` and `generator` other than `CountedNote` and `FrameRounding`; `api::ValidatedRequest`, `api::answer_with` and `api::map_exact_error`; and the crate feature `force-wide`, a test and measurement switch;
+- in `timetravel-engine`: the modules `exact`, `input`, `operations` and `range`; everything in `timeline` (`TimelineMap` included) and `generator` other than `CountedNote` and `FrameRounding`; `api::ValidatedRequest`, `api::answer_with` and `api::map_exact_error`; and the crate feature `force-wide`, a test and measurement switch;
 - in `timetravel-contract`: the `fixtures` module and the recorded-response lookup (`RecordedSet`, `RecordedExample`, `RecordedSetError`, `RecordedSetErrorKind`); and the constructor functions of `ContractError`, such as `ContractError::version_format` and `ContractError::engine_failure`, with which TimeTravel builds its own errors (read an error through its fields instead);
 - the `timetravel-cli` runner library (use the `timetravel` program), and the viewer and measurement crates.

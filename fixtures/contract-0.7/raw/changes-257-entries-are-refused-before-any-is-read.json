@@ -1,0 +1,8 @@
+{
+  "name": "changes-257-entries-are-refused-before-any-is-read",
+  "description": "257 entries (here the number 0 each, not even objects) are limit-exceeded changes-per-request at changes: the count is judged as supplied, before any entry is read.",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}],\"changes\":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "limit-exceeded", "field": "changes",
+                "limit": { "name": "changes-per-request", "value": "256" },
+                "message": "The request lists more than 256 changes." }
+}

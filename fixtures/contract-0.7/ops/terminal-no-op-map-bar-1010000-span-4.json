@@ -1,0 +1,13 @@
+{
+  "name": "terminal-no-op-map-bar-1010000-span-4",
+  "description": "In a no-op map the last span of the last bar starts at 1,010,000 x 96,000 - 24,000 frames, as without a map.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1010000,"span":4,"fraction":{"numerator":"0","denominator":"1"}}],"changes":[{"at":{"bar":2},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]},{"at":{"bar":5},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"96959976000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"4039999","denominator":"2"},"frames":["96959976000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

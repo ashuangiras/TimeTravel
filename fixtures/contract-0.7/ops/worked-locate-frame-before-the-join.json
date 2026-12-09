@@ -1,0 +1,13 @@
+{
+  "name": "worked-locate-frame-before-the-join",
+  "description": "Frame 164,571 is 3/7 of a frame before the join: bar 2, span 2, at 95,999/96,000 of the span.",
+  "request": {"version":"0.7","operation":"locate","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"times":[{"frame":"164571"}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.7",
+    "located": [
+      {"point":{"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"95999","denominator":"96000"}},"time":{"frame":"164571","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"54857","denominator":"16000"},"frames":["164571"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

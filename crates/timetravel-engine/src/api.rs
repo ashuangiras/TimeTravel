@@ -66,21 +66,22 @@
 use timetravel_contract::{
     self as wire, Answer, AnyRequest, Assign, CoincidenceRequest, CoincidenceResult, ContractError,
     ContractVersion, CoordinateInput, CountRequest, CountResult, CycleLengthInput, DurationUnit,
-    ExactText, FractionInput, GridRequest, GridResult, InstantInput, LocateRequest, LocateResult,
-    Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, PhaseRequest, PhaseResult,
-    PositionDomain, ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest,
-    ResolveResult, SignedExactText, SignedFractionInput, Tempo, TimeInput, UnphaseItem,
-    UnphaseRequest, UnphaseResult, WholeNumber, WindowRequest, WindowResult, WindowSpec,
-    decode_any_request, decode_request, limits,
+    ErrorBody, ExactText, FractionInput, GridRequest, GridResult, InstantInput, LocateRequest,
+    LocateResult, Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, PhaseRequest,
+    PhaseResult, PositionDomain, ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest,
+    ResolveResult, SignedExactText, SignedFractionInput, Tempo, TimeInput, TimelineChange,
+    UnphaseItem, UnphaseRequest, UnphaseResult, WholeNumber, WindowRequest, WindowResult,
+    WindowSpec, decode_any_request, decode_request, limits,
 };
 
-use crate::coincidence::{Coincidences, coincidences, unit_mix_at};
+use crate::coincidence::{Coincidences, class_mix_at, coincidences, unit_mix_at};
 use crate::cycle::{
     CycleError, CycleLength, Instant, Phased, UnphaseInput, Unphased, phase_points, unphase_items,
 };
 use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
 use crate::generator::{
-    Division, FrameRounding, Grid, GridError, UnavailableSpan, check_divisions, plan as plan_grid,
+    Division, FrameRounding, Grid, GridError, UnavailableSpan, check_divisions,
+    grid_unavailable_runs, plan_map as plan_grid,
 };
 use crate::input::{Field, LimitName, Limits, Problem, Rejection, Rule, WholeInput};
 use crate::operations::{
@@ -88,11 +89,11 @@ use crate::operations::{
     reexpress_points, resolve_points,
 };
 use crate::range::{
-    BarRange, RangeError, check_bar_count, check_start_bar, resolve as resolve_range,
+    BarRange, RangeError, check_bar_count, check_start_bar, resolve_map as resolve_range,
 };
 use crate::timeline::{
-    CountedNote, Timeline, TimelineError, check_beat_grouping, check_meter_denominator,
-    check_meter_numerator, check_sample_rate, parse_tempo_forms,
+    CountedNote, Timeline, TimelineError, TimelineMap, check_beat_grouping,
+    check_meter_denominator, check_meter_numerator, check_sample_rate, parse_tempo_forms,
 };
 use crate::timing::{
     BarBounds, ItemFault, Located, OffsetInput, OffsetUnit, TimingError, locate_times, offset_items,
@@ -153,6 +154,25 @@ pub struct TypedMeter {
     pub denominator: u64,
 }
 
+/// One timeline change of a typed request (contract 0.7): a complete definition
+/// that takes effect at the start of bar `bar` and holds until the next one. The
+/// request's own tempo, meter and beat grouping hold up to the first change.
+///
+/// It means exactly what an entry of `changes` on the wire means: `bar` is `at.bar`
+/// (2 to 1,010,000, greater than the previous change's) and the beat grouping adds
+/// up to this change's own meter numerator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedChange {
+    /// The bar whose start the change takes effect at.
+    pub bar: i64,
+    /// The tempo from there on.
+    pub tempo: TypedTempo,
+    /// The meter from there on.
+    pub meter: TypedMeter,
+    /// The beat grouping from there on, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+}
+
 /// A request in the Rust caller's form: the tempo as text, whole numbers as
 /// bounded unsigned integers, and the counted note and the frame rounding as
 /// enumerations that cannot hold an invalid word. It means exactly what the wire
@@ -170,7 +190,7 @@ pub struct TypedMeter {
 /// to the encoded-request limits (`request-bytes`, `json-nesting-depth`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedGridRequest {
-    /// The contract version the request names (`0.1` to `0.6` are supported).
+    /// The contract version the request names (`0.1` to `0.7` are supported).
     pub version: String,
     /// The tempo.
     pub tempo: TypedTempo,
@@ -188,6 +208,11 @@ pub struct TypedGridRequest {
     /// `invalid-field` (`positive-whole-number`); above is `limit-exceeded`
     /// (`sample-rate`).
     pub sample_rate: u64,
+    /// The timeline changes from contract 0.7 (`changes` on the wire): in
+    /// strictly ascending bars, each from bar 2. Leave it empty for no changes.
+    /// This field is a Rust source break at 0.7: a caller that builds the
+    /// request by struct literal adds `changes: Vec::new()`.
+    pub changes: Vec<TypedChange>,
     /// The first bar of the range, counting from bar 1 (the origin): 1 to
     /// 1,000,000 (`positive-whole-number`; limit `start-bar`); from version 0.6
     /// -999 to 1,000,000, bar 0 and below being the bars before bar 1 (limit
@@ -219,6 +244,7 @@ impl TypedGridRequest {
         let version = typed_version(&self.version)?;
         Ok(GridRequest {
             version,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -260,6 +286,18 @@ fn wire_meter(meter: TypedMeter) -> Meter {
 
 fn wire_numbers(numbers: &[u64]) -> Vec<WholeNumber> {
     numbers.iter().copied().map(WholeNumber::from).collect()
+}
+
+fn wire_changes(changes: &[TypedChange]) -> Vec<TimelineChange> {
+    changes
+        .iter()
+        .map(|change| TimelineChange {
+            bar: WholeNumber::from(change.bar),
+            tempo: wire_tempo(&change.tempo),
+            meter: wire_meter(change.meter),
+            beat_grouping: wire_numbers(&change.beat_grouping),
+        })
+        .collect()
 }
 
 fn wire_rounding(rounding: FrameRounding) -> Option<String> {
@@ -311,6 +349,7 @@ pub struct ValidatedRequest {
     meter_denominator: u32,
     beat_grouping: Vec<u32>,
     sample_rate: u64,
+    changes: Vec<ValidChange>,
     start_bar: i64,
     bar_count: u64,
     divisions: Vec<Division>,
@@ -379,6 +418,7 @@ impl ValidatedRequest {
 /// // The request of `fixtures/raw/invalid-tempo-text-abc.json`, typed.
 /// let request = TypedGridRequest {
 ///     version: "0.1".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "abc".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -500,6 +540,8 @@ enum BuildFailure {
     Exact(ExactError),
     /// More than 200,000 distinct positions (BR4.9).
     TooManyPositions,
+    /// More than 10,000 unavailable-span entries in one list (contract 0.7).
+    UnavailableEntries,
     /// A failure no valid request can cause.
     Fault,
 }
@@ -541,6 +583,7 @@ fn map_build_failure(failure: BuildFailure) -> ContractError {
     match failure {
         BuildFailure::Exact(error) => map_exact_error(error),
         BuildFailure::TooManyPositions => ContractError::positions_limit(),
+        BuildFailure::UnavailableEntries => ContractError::unavailable_entries(),
         BuildFailure::Fault => ContractError::engine_failure(),
     }
 }
@@ -666,6 +709,7 @@ fn reject_timeline(error: TimelineError, numerator: u32) -> ContractError {
 
 /// The fields every operation shares, once each has passed its check: the
 /// tempo, the meter, the beat grouping and the sample rate.
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct ValidTimeline {
     tempo: ExactFraction,
     note: CountedNote,
@@ -676,9 +720,17 @@ struct ValidTimeline {
     sample_rate: u64,
 }
 
+/// One entry of `changes` once it passed its checks: the bar it starts at and its
+/// definition (carrying the request's one sample rate).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ValidChange {
+    bar: i64,
+    definition: ValidTimeline,
+}
+
 impl ValidTimeline {
-    /// The engine's timeline for these fields.
-    fn build(&self) -> Result<Timeline, TimelineError> {
+    /// The engine's timeline for these fields: one segment's definition.
+    fn timeline(&self) -> Result<Timeline, TimelineError> {
         Timeline::new(
             self.tempo,
             self.note,
@@ -689,6 +741,106 @@ impl ValidTimeline {
             self.sample_rate,
         )
     }
+
+    /// The engine's timeline map: these fields as the first segment, then each
+    /// change as the next one. With no change, one segment.
+    fn build_map(&self, changes: &[ValidChange]) -> Result<TimelineMap, BuildFailure> {
+        let first = self.timeline()?;
+        if changes.is_empty() {
+            return Ok(TimelineMap::single(first));
+        }
+        let later = changes
+            .iter()
+            .map(|change| Ok((change.bar, change.definition.timeline()?)))
+            .collect::<Result<Vec<_>, TimelineError>>()?;
+        Ok(TimelineMap::with_changes(first, later)?)
+    }
+
+    /// Checks `changes` (after the fields above) and builds the map.
+    fn map(
+        &self,
+        version: &ContractVersion,
+        changes: &[TimelineChange],
+    ) -> Result<TimelineMap, ContractError> {
+        let valid = validate_changes(version, changes, self.sample_rate)?;
+        self.build_map(&valid).map_err(map_build_failure)
+    }
+}
+
+/// The error of the top-level member `error.field` as a member of entry `index`
+/// of `changes`: the same error, reported at `changes[index].` and the path.
+fn at_change(error: &ContractError, index: usize) -> ContractError {
+    let mut body = ErrorBody::clone(error);
+    body.field = body.field.map(|field| format!("changes[{index}].{field}"));
+    ContractError::from(body)
+}
+
+/// The gate of `changes`: a request of a version that does not define it, with a
+/// non-empty list, is refused exactly as the decoder refuses the member
+/// (`unknown-field`). An empty list is the same request at every version. It is
+/// the first value check of every operation, for typed requests (the decoder has
+/// already refused a decoded one).
+fn gate_changes(
+    version: &ContractVersion,
+    changes: &[TimelineChange],
+    operation: Operation,
+) -> Result<(), ContractError> {
+    if !version.timeline_changes() && !changes.is_empty() {
+        return Err(ContractError::unknown_field_for(operation, "changes"));
+    }
+    Ok(())
+}
+
+/// Checks the bar of entry `index` of `changes`: 2 or more (`allowed-range`), at
+/// most 1,010,000 (`bar-number`), then greater than the previous entry's
+/// (`change-order`).
+fn validate_change_bar(
+    number: &WholeNumber,
+    index: usize,
+    previous: Option<i64>,
+) -> Result<i64, ContractError> {
+    let path = format!("changes[{index}].at.bar");
+    let value = match whole_input(number) {
+        WholeInput::Negative | WholeInput::Value(0 | 1) => {
+            return Err(ContractError::change_bar_range(&path));
+        }
+        WholeInput::Value(value) if value <= limits::BAR_NUMBER => i64::try_from(value).ok(),
+        WholeInput::Value(_) | WholeInput::TooLarge => None,
+    }
+    .ok_or_else(|| ContractError::bar_number_limit(&path))?;
+    if previous.is_some_and(|previous| value <= previous) {
+        return Err(ContractError::change_order(&path));
+    }
+    Ok(value)
+}
+
+/// Checks `changes` as the first problem decides, in the contract's order: the
+/// count as supplied, then each entry in turn: its bar, then its tempo, meter and
+/// beat grouping with the checks of the top-level members of those names (the
+/// beat grouping adds up to the entry's own numerator), reported at the entry's
+/// own path. An empty list is valid. The sample rate is the request's.
+fn validate_changes(
+    version: &ContractVersion,
+    changes: &[TimelineChange],
+    sample_rate: u64,
+) -> Result<Vec<ValidChange>, ContractError> {
+    if changes.len() > limits::CHANGES_PER_REQUEST {
+        return Err(ContractError::changes_per_request());
+    }
+    let mut valid: Vec<ValidChange> = Vec::with_capacity(changes.len());
+    for (index, change) in changes.iter().enumerate() {
+        let bar = validate_change_bar(&change.bar, index, valid.last().map(|last| last.bar))?;
+        let definition = validate_definition(
+            version,
+            &change.tempo,
+            &change.meter,
+            &change.beat_grouping,
+            sample_rate,
+        )
+        .map_err(|error| at_change(&error, index))?;
+        valid.push(ValidChange { bar, definition });
+    }
+    Ok(valid)
 }
 
 /// Checks the timeline fields, in the contract's fixed order (BR1.1): the tempo
@@ -705,6 +857,22 @@ fn validate_timeline(
     sample_rate: &WholeNumber,
 ) -> Result<ValidTimeline, ContractError> {
     let limits = documented_limits();
+    let mut definition = validate_definition(version, tempo, meter, beat_grouping, 1)?;
+    definition.sample_rate = check_sample_rate(whole_input(sample_rate), &limits)
+        .map_err(|r| reject(r, definition.meter_numerator))?;
+    Ok(definition)
+}
+
+/// The tempo, the meter and the beat grouping of one definition (the request's
+/// own or an entry of `changes`), with `sample_rate` carried unchecked.
+fn validate_definition(
+    version: &ContractVersion,
+    tempo: &Tempo,
+    meter: &Meter,
+    beat_grouping: &[WholeNumber],
+    sample_rate: u64,
+) -> Result<ValidTimeline, ContractError> {
+    let limits = documented_limits();
     // tempo.value (BR1.2)
     let tempo_value = parse_tempo_forms(&tempo.value, &limits, version.tempo_forms())
         .map_err(|e| reject_timeline(e, 0))?;
@@ -719,8 +887,6 @@ fn validate_timeline(
         .map_err(|r| reject(r, meter_numerator))?;
     let grouping_entries: Vec<WholeInput> = beat_grouping.iter().map(whole_input).collect();
     let beat_grouping = check_beat_grouping(&grouping_entries, meter_numerator)
-        .map_err(|r| reject(r, meter_numerator))?;
-    let sample_rate = check_sample_rate(whole_input(sample_rate), &limits)
         .map_err(|r| reject(r, meter_numerator))?;
     Ok(ValidTimeline {
         tempo: tempo_value,
@@ -867,6 +1033,7 @@ fn gate_window(domain: PositionDomain, window: &WindowSpec) -> Result<(), Contra
 /// only orders the calls, supplies the limits and maps the failures.
 fn validate(request: &GridRequest) -> Result<ValidatedRequest, ContractError> {
     let limits = documented_limits();
+    gate_changes(&request.version, &request.changes, Operation::Grid)?;
     let timeline = validate_timeline(
         &request.version,
         &request.tempo,
@@ -874,6 +1041,7 @@ fn validate(request: &GridRequest) -> Result<ValidatedRequest, ContractError> {
         &request.beat_grouping,
         &request.sample_rate,
     )?;
+    let changes = validate_changes(&request.version, &request.changes, timeline.sample_rate)?;
     let meter_numerator = timeline.meter_numerator;
     let start_bar = validate_start_bar(&request.version, &request.start_bar, &limits)
         .map_err(|r| reject_bar(r, meter_numerator))?;
@@ -889,6 +1057,7 @@ fn validate(request: &GridRequest) -> Result<ValidatedRequest, ContractError> {
         meter_denominator: timeline.meter_denominator,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes,
         start_bar,
         bar_count,
         divisions,
@@ -904,21 +1073,28 @@ fn build_result(
     request: &GridRequest,
     valid: &ValidatedRequest,
 ) -> Result<GridResult, BuildFailure> {
-    let timeline = Timeline::new(
-        valid.tempo,
-        valid.note,
-        valid.dotted,
-        valid.meter_numerator,
-        valid.meter_denominator,
-        &valid.beat_grouping,
-        valid.sample_rate,
-    )?;
-    let range = resolve_range(&timeline, valid.start_bar, valid.bar_count)?;
+    let first = ValidTimeline {
+        tempo: valid.tempo,
+        note: valid.note,
+        dotted: valid.dotted,
+        meter_numerator: valid.meter_numerator,
+        meter_denominator: valid.meter_denominator,
+        beat_grouping: valid.beat_grouping.clone(),
+        sample_rate: valid.sample_rate,
+    };
+    let map = first.build_map(&valid.changes)?;
+    let range = resolve_range(&map, valid.start_bar, valid.bar_count)?;
     let max_positions = u64::try_from(limits::POSITIONS).unwrap_or(u64::MAX);
     // The size is decided from the patterns alone: a refused request builds no
     // position (BR4.9).
-    let planned = plan_grid(&timeline, &range, &valid.divisions, max_positions)?;
-    let grid = planned.expand(&timeline, &range, valid.rounding)?;
+    let planned = plan_grid(&map, &range, &valid.divisions, max_positions)?;
+    let mut grid = planned.expand_map(&map, &range, valid.rounding)?;
+    if map.has_changes() {
+        // The last refusal: after validation and the positions limit.
+        let runs = grid_unavailable_runs(&map, &range, &valid.divisions)?
+            .ok_or(BuildFailure::UnavailableEntries)?;
+        grid = grid.with_unavailable_spans(runs);
+    }
     Ok(translate(
         request.version.as_str(),
         &range,
@@ -983,6 +1159,8 @@ fn unavailable_text(spans: &[UnavailableSpan]) -> Vec<wire::UnavailableSpan> {
         .map(|entry| wire::UnavailableSpan {
             division: entry.division(),
             span: u64::from(entry.span()),
+            first_bar: entry.first_bar(),
+            last_bar: entry.last_bar(),
             reason: "step-shorter-than-one-frame".to_owned(),
             frames_per_step: fraction_text(entry.frames_per_step()),
         })
@@ -1099,6 +1277,8 @@ pub struct TypedResolveRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The coordinates, all of them, in order, with repeats: at most 10,000,
     /// counted as supplied (`limit-exceeded`, `points-per-request`). An empty
     /// list is valid.
@@ -1123,6 +1303,8 @@ pub struct TypedReexpressRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: the rate of every frame-position point.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The points, all of them, in order, with repeats: at most 10,000. An empty
     /// list is valid.
     pub points: Vec<TypedPoint>,
@@ -1177,6 +1359,7 @@ impl TypedResolveRequest {
     fn to_request(&self) -> Result<ResolveRequest, ContractError> {
         Ok(ResolveRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -1198,6 +1381,7 @@ impl TypedReexpressRequest {
     fn to_request(&self) -> Result<ReexpressRequest, ContractError> {
         Ok(ReexpressRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -1292,6 +1476,7 @@ pub fn answer_any(request: &AnyRequest) -> Result<Answer, ContractError> {
 /// // 3,428 and 4/7 of a frame, so between frames 3,428 and 3,429.
 /// let request = TypedResolveRequest {
 ///     version: "0.2".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -1347,6 +1532,7 @@ pub fn answer_resolve_typed(request: &TypedResolveRequest) -> Result<ResolveResu
 /// // 24,000 frames at 48 kHz is half a second: 22,050 frames at 44.1 kHz.
 /// let request = TypedReexpressRequest {
 ///     version: "0.2".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -1405,6 +1591,7 @@ fn answer_operation<T>(
 /// nothing is returned for any point (decisions D4 and D5).
 pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, ContractError> {
     answer_operation(&request.version, || {
+        gate_changes(&request.version, &request.changes, Operation::Resolve)?;
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -1412,16 +1599,10 @@ pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, Contrac
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let points = validate_points(
-            &request.points,
-            timeline.beat_grouping.len(),
-            request.version.position_domain(),
-        )?;
+        let built = timeline.map(&request.version, &request.changes)?;
+        let points = validate_points(&request.points, &built, request.version.position_domain())?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let resolved =
             resolve_points(&built, &points, &divisions, rounding).map_err(map_point_error)?;
         Ok(resolve_text(request.version.as_str(), &resolved))
@@ -1438,6 +1619,7 @@ pub fn answer_resolve(request: &ResolveRequest) -> Result<ResolveResult, Contrac
 /// `allowed-range`.
 pub fn answer_reexpress(request: &ReexpressRequest) -> Result<ReexpressResult, ContractError> {
     answer_operation(&request.version, || {
+        gate_changes(&request.version, &request.changes, Operation::Reexpress)?;
         gate_reexpress_positions(request)?;
         let timeline = validate_timeline(
             &request.version,
@@ -1446,14 +1628,11 @@ pub fn answer_reexpress(request: &ReexpressRequest) -> Result<ReexpressResult, C
             &request.beat_grouping,
             &request.sample_rate,
         )?;
+        let built = timeline.map(&request.version, &request.changes)?;
         let domain = request.version.position_domain();
-        let points =
-            validate_reexpress_points(&request.points, timeline.beat_grouping.len(), domain)?;
+        let points = validate_reexpress_points(&request.points, &built, domain)?;
         let sample_rates = validate_sample_rates(&request.sample_rates)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let answered =
             reexpress_points(&built, &points, &sample_rates, rounding).map_err(map_point_error)?;
         Ok(reexpress_text(request.version.as_str(), &answered))
@@ -1482,6 +1661,7 @@ fn map_point_error(error: PointError) -> ContractError {
             error: ExactError::Overflow,
         } => ContractError::unrepresentable_at(&format!("points[{index}]")),
         PointError::Point { .. } => ContractError::engine_failure(),
+        PointError::UnavailableEntries => ContractError::unavailable_entries(),
     }
 }
 
@@ -1553,16 +1733,17 @@ fn validate_bar(
 }
 
 /// A coordinate at `path`, its parts in order: the bar, the span (against the
-/// number of beat spans in a bar), then the fraction.
+/// number of beat spans of that bar's segment), then the fraction.
 fn validate_coordinate(
     path: &str,
     coordinate: &CoordinateInput,
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Coordinate, ContractError> {
     let bar_path = format!("{path}.bar");
     let bar = validate_bar(&coordinate.bar, &bar_path, domain)?;
     let span_path = format!("{path}.span");
+    let spans = map.spans_in_bar(bar);
     let span = whole_input(&coordinate.span);
     if span.is_below_one() {
         return Err(ContractError::positive_whole_number(&span_path));
@@ -1581,7 +1762,7 @@ fn validate_coordinate(
 /// then each point in order, whole point by whole point.
 fn validate_points(
     points: &[CoordinateInput],
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Vec<Coordinate>, ContractError> {
     if points.len() > limits::POINTS_PER_REQUEST {
@@ -1590,9 +1771,7 @@ fn validate_points(
     points
         .iter()
         .enumerate()
-        .map(|(index, point)| {
-            validate_coordinate(&format!("points[{index}]"), point, spans, domain)
-        })
+        .map(|(index, point)| validate_coordinate(&format!("points[{index}]"), point, map, domain))
         .collect()
 }
 
@@ -1601,7 +1780,7 @@ fn validate_points(
 /// and its remainder.
 fn validate_reexpress_points(
     points: &[ReexpressPoint],
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Vec<PointInput>, ContractError> {
     if points.len() > limits::POINTS_PER_REQUEST {
@@ -1614,7 +1793,7 @@ fn validate_reexpress_points(
             let path = format!("points[{index}]");
             match point {
                 ReexpressPoint::Coordinate(coordinate) => {
-                    validate_coordinate(&format!("{path}.coordinate"), coordinate, spans, domain)
+                    validate_coordinate(&format!("{path}.coordinate"), coordinate, map, domain)
                         .map(PointInput::Coordinate)
                 }
                 ReexpressPoint::Frame { frame, remainder } => {
@@ -1795,6 +1974,8 @@ pub struct TypedLocateRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The times, all of them, in order, with repeats: at most 10,000, counted
     /// as supplied (`limit-exceeded`, `points-per-request`). An empty list is
     /// valid.
@@ -1819,6 +2000,8 @@ pub struct TypedOffsetRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The items, all of them, in order, with repeats: at most 10,000. An empty
     /// list is valid.
     pub items: Vec<TypedOffsetItem>,
@@ -1865,6 +2048,7 @@ impl TypedLocateRequest {
     fn to_request(&self) -> Result<LocateRequest, ContractError> {
         Ok(LocateRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -1886,6 +2070,7 @@ impl TypedOffsetRequest {
     fn to_request(&self) -> Result<OffsetRequest, ContractError> {
         Ok(OffsetRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -1924,6 +2109,7 @@ impl TypedOffsetRequest {
 /// // tick, with a residual of -400 frames (`fixtures/locate/`).
 /// let request = TypedLocateRequest {
 ///     version: "0.3".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -1977,6 +2163,7 @@ pub fn answer_locate_typed(request: &TypedLocateRequest) -> Result<LocateResult,
 /// // (`fixtures/offset/offset-dotted-eighth-over-a-beat.json`).
 /// let request = TypedOffsetRequest {
 ///     version: "0.3".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -2059,6 +2246,7 @@ fn answer_gated<T>(
 /// any time (decision D5).
 pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractError> {
     answer_gated(&request.version, Operation::Locate, || {
+        gate_changes(&request.version, &request.changes, Operation::Locate)?;
         gate_locate_positions(request)?;
         let timeline = validate_timeline(
             &request.version,
@@ -2067,12 +2255,10 @@ pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractEr
             &request.beat_grouping,
             &request.sample_rate,
         )?;
+        let built = timeline.map(&request.version, &request.changes)?;
         let times = validate_times(&request.times)?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let located = locate_times(
             &built,
             &times,
@@ -2098,6 +2284,7 @@ pub fn answer_locate(request: &LocateRequest) -> Result<LocateResult, ContractEr
 /// component, not an output: it need not be a coordinate `resolve` could answer.
 pub fn answer_offset(request: &OffsetRequest) -> Result<OffsetResult, ContractError> {
     answer_gated(&request.version, Operation::Offset, || {
+        gate_changes(&request.version, &request.changes, Operation::Offset)?;
         let timeline = validate_timeline(
             &request.version,
             &request.tempo,
@@ -2105,16 +2292,11 @@ pub fn answer_offset(request: &OffsetRequest) -> Result<OffsetResult, ContractEr
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let items = validate_offset_items(
-            &request.items,
-            timeline.beat_grouping.len(),
-            request.version.position_domain(),
-        )?;
+        let built = timeline.map(&request.version, &request.changes)?;
+        let items =
+            validate_offset_items(&request.items, &built, request.version.position_domain())?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let resolved = offset_items(
             &built,
             &items,
@@ -2152,6 +2334,7 @@ fn gate_locate_positions(request: &LocateRequest) -> Result<(), ContractError> {
 fn map_timing_error(error: TimingError, list: &str) -> ContractError {
     match error {
         TimingError::Timeline(exact) => map_exact_error(exact),
+        TimingError::UnavailableEntries => ContractError::unavailable_entries(),
         TimingError::Item { index, fault } => match fault {
             ItemFault::LocatedBar => ContractError::located_bar_limit(&format!("{list}[{index}]")),
             ItemFault::TickBar => ContractError::tick_bar_limit(&format!("{list}[{index}]")),
@@ -2246,7 +2429,7 @@ const fn offset_unit(unit: DurationUnit) -> OffsetUnit {
 /// (bar, span, fraction), the amount (numerator, denominator) and the unit.
 fn validate_offset_items(
     items: &[OffsetItem],
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Vec<OffsetInput>, ContractError> {
     if items.len() > limits::POINTS_PER_REQUEST {
@@ -2257,7 +2440,7 @@ fn validate_offset_items(
         .enumerate()
         .map(|(index, item)| {
             let path = format!("items[{index}]");
-            let from = validate_coordinate(&format!("{path}.from"), &item.from, spans, domain)?;
+            let from = validate_coordinate(&format!("{path}.from"), &item.from, map, domain)?;
             let amount = validate_amount(&format!("{path}.by.amount"), &item.by.amount)?;
             let unit = DurationUnit::from_name(&item.by.unit)
                 .ok_or_else(|| ContractError::allowed_value(&format!("{path}.by.unit")))?;
@@ -2340,6 +2523,8 @@ pub struct TypedWindowRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The window.
     pub window: TypedWindow,
     /// The divisions, as supplied; an empty list is valid and gives no positions.
@@ -2366,6 +2551,8 @@ pub struct TypedCountRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The window.
     pub window: TypedWindow,
     /// The divisions, as supplied.
@@ -2420,6 +2607,8 @@ pub struct TypedPhaseRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The length of one cycle.
     pub cycle_length: TypedCycleLength,
     /// Where cycle 0 starts.
@@ -2454,6 +2643,8 @@ pub struct TypedUnphaseRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The length of one cycle.
     pub cycle_length: TypedCycleLength,
     /// Where cycle 0 starts.
@@ -2480,6 +2671,8 @@ pub struct TypedCoincidenceRequest {
     pub beat_grouping: Vec<u64>,
     /// Frames a second: 1 to 1,000,000.
     pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
     /// The cycle lengths, 1 to 16, all starting at the one anchor.
     pub cycle_lengths: Vec<TypedCycleLength>,
     /// The one shared start.
@@ -2535,6 +2728,7 @@ impl TypedWindowRequest {
     fn to_request(&self) -> Result<WindowRequest, ContractError> {
         Ok(WindowRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -2552,6 +2746,7 @@ impl TypedCountRequest {
     fn to_request(&self) -> Result<CountRequest, ContractError> {
         Ok(CountRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -2568,6 +2763,7 @@ impl TypedPhaseRequest {
     fn to_request(&self) -> Result<PhaseRequest, ContractError> {
         Ok(PhaseRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -2589,6 +2785,7 @@ impl TypedUnphaseRequest {
     fn to_request(&self) -> Result<UnphaseRequest, ContractError> {
         Ok(UnphaseRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -2612,6 +2809,7 @@ impl TypedCoincidenceRequest {
     fn to_request(&self) -> Result<CoincidenceRequest, ContractError> {
         Ok(CoincidenceRequest {
             version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
             tempo: wire_tempo(&self.tempo),
             meter: wire_meter(self.meter),
             beat_grouping: wire_numbers(&self.beat_grouping),
@@ -2658,6 +2856,7 @@ impl TypedCoincidenceRequest {
 /// // (`fixtures/window/window-adjacent-blocks-tile-whole.json`).
 /// let request = TypedWindowRequest {
 ///     version: "0.4".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -2711,6 +2910,7 @@ pub fn answer_window_typed(request: &TypedWindowRequest) -> Result<WindowResult,
 /// // (`fixtures/count/count-without-expanding.json`).
 /// let request = TypedCountRequest {
 ///     version: "0.4".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "60".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -2759,6 +2959,7 @@ pub fn answer_count_typed(request: &TypedCountRequest) -> Result<CountResult, Co
 /// // (`fixtures/phase/phase-loop-of-82687-and-a-half-frames.json`).
 /// let request = TypedPhaseRequest {
 ///     version: "0.4".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "128".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -2840,6 +3041,7 @@ pub fn answer_unphase_typed(request: &TypedUnphaseRequest) -> Result<UnphaseResu
 /// };
 /// let request = TypedCoincidenceRequest {
 ///     version: "0.4".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -2937,12 +3139,12 @@ fn validate_cycle_length(
 fn validate_instant(
     path: &str,
     instant: &InstantInput,
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Instant, ContractError> {
     match instant {
         InstantInput::Coordinate(coordinate) => {
-            validate_coordinate(&format!("{path}.coordinate"), coordinate, spans, domain)
+            validate_coordinate(&format!("{path}.coordinate"), coordinate, map, domain)
                 .map(Instant::Coordinate)
         }
         InstantInput::Frame { frame, remainder } => {
@@ -2966,11 +3168,11 @@ fn validate_instant(
 /// The anchor: the instant given, or the origin (bar 1, span 1, fraction 0).
 fn validate_anchor(
     anchor: Option<&InstantInput>,
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Instant, ContractError> {
     match anchor {
-        Some(instant) => validate_instant("anchor", instant, spans, domain),
+        Some(instant) => validate_instant("anchor", instant, map, domain),
         None => Ok(Instant::Coordinate(Coordinate::new(
             1,
             1,
@@ -2982,13 +3184,13 @@ fn validate_anchor(
 /// The instants of a `phase` request, each in order.
 fn validate_instants(
     points: &[InstantInput],
-    spans: usize,
+    map: &TimelineMap,
     domain: PositionDomain,
 ) -> Result<Vec<Instant>, ContractError> {
     points
         .iter()
         .enumerate()
-        .map(|(index, point)| validate_instant(&format!("points[{index}]"), point, spans, domain))
+        .map(|(index, point)| validate_instant(&format!("points[{index}]"), point, map, domain))
         .collect()
 }
 
@@ -3087,6 +3289,7 @@ fn map_cycle_error(error: CycleError, operation: CycleOperation) -> ContractErro
             }
             _ => ContractError::engine_failure(),
         },
+        CycleError::UnavailableEntries => ContractError::unavailable_entries(),
         CycleError::Anchor(_) | CycleError::Summary(_) => ContractError::engine_failure(),
     }
 }
@@ -3101,6 +3304,7 @@ fn map_window_error(error: WindowError) -> ContractError {
         WindowError::PreRoll => ContractError::pre_roll_limit("window.firstFrame"),
         WindowError::Endpoint => ContractError::window_endpoint_limit(),
         WindowError::TooManyPositions => ContractError::window_positions_limit(),
+        WindowError::UnavailableEntries => ContractError::unavailable_entries(),
         WindowError::Exact(exact) => map_exact_error(exact),
     }
 }
@@ -3188,6 +3392,8 @@ fn coincidence_text(version: &str, answered: &Coincidences) -> CoincidenceResult
         period_frames: answered.period_frames().map(fraction_text),
         period_seconds: answered.period_seconds().map(fraction_text),
         period_spans: answered.period_spans().map(fraction_text),
+        period_bars: answered.period_bars().map(fraction_text),
+        period_whole_notes: answered.period_whole_notes().map(fraction_text),
         points: answered.points().iter().map(resolved_position).collect(),
         unavailable_spans: unavailable_text(answered.unavailable_spans()),
     }
@@ -3222,6 +3428,7 @@ fn check_entries(count: usize, field: &str) -> Result<(), ContractError> {
 /// returned for a refused window.
 pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractError> {
     answer_gated(&request.version, Operation::Window, || {
+        gate_changes(&request.version, &request.changes, Operation::Window)?;
         gate_window(request.version.position_domain(), &request.window)?;
         let timeline = validate_timeline(
             &request.version,
@@ -3230,13 +3437,11 @@ pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractEr
             &request.beat_grouping,
             &request.sample_rate,
         )?;
+        let built = timeline.map(&request.version, &request.changes)?;
         let window = validate_window(&request.window)?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let assignment = validate_assign(request.assign.as_deref())?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         // The nearest frame is always visible when it decides the assignment.
         let rounding = if assignment == Assignment::NearestFrame {
             FrameRounding::Nearest
@@ -3265,6 +3470,7 @@ pub fn answer_window(request: &WindowRequest) -> Result<WindowResult, ContractEr
 /// One [`ContractError`], as for [`answer_window`] except the size.
 pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError> {
     answer_gated(&request.version, Operation::Count, || {
+        gate_changes(&request.version, &request.changes, Operation::Count)?;
         gate_window(request.version.position_domain(), &request.window)?;
         let timeline = validate_timeline(
             &request.version,
@@ -3273,12 +3479,10 @@ pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError
             &request.beat_grouping,
             &request.sample_rate,
         )?;
+        let built = timeline.map(&request.version, &request.changes)?;
         let window = validate_window(&request.window)?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let assignment = validate_assign(request.assign.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let counted = count_ticks(
             &built,
             window,
@@ -3305,6 +3509,7 @@ pub fn answer_count(request: &CountRequest) -> Result<CountResult, ContractError
 /// any point (decision D5).
 pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError> {
     answer_gated(&request.version, Operation::Phase, || {
+        gate_changes(&request.version, &request.changes, Operation::Phase)?;
         let domain = request.version.position_domain();
         if let Some(anchor) = &request.anchor {
             gate_instant(domain, anchor, "anchor")?;
@@ -3319,18 +3524,15 @@ pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let spans = timeline.beat_grouping.len();
+        let built = timeline.map(&request.version, &request.changes)?;
         check_entries(request.points.len(), "points")?;
         let cycle = validate_cycle_length("cycleLength", &request.cycle_length)?;
         let anchor = validate_anchor(
             request.anchor.as_ref(),
-            spans,
+            &built,
             request.version.position_domain(),
         )?;
-        let points = validate_instants(&request.points, spans, request.version.position_domain())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
+        let points = validate_instants(&request.points, &built, request.version.position_domain())?;
         let phased = phase_points(
             &built,
             cycle,
@@ -3356,6 +3558,7 @@ pub fn answer_phase(request: &PhaseRequest) -> Result<PhaseResult, ContractError
 /// `items[i]`.
 pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, ContractError> {
     answer_gated(&request.version, Operation::Unphase, || {
+        gate_changes(&request.version, &request.changes, Operation::Unphase)?;
         if let Some(anchor) = &request.anchor {
             gate_instant(request.version.position_domain(), anchor, "anchor")?;
         }
@@ -3366,20 +3569,17 @@ pub fn answer_unphase(request: &UnphaseRequest) -> Result<UnphaseResult, Contrac
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let spans = timeline.beat_grouping.len();
+        let built = timeline.map(&request.version, &request.changes)?;
         check_entries(request.items.len(), "items")?;
         let cycle = validate_cycle_length("cycleLength", &request.cycle_length)?;
         let anchor = validate_anchor(
             request.anchor.as_ref(),
-            spans,
+            &built,
             request.version.position_domain(),
         )?;
         let items = validate_unphase_items(&request.items)?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let unphased = unphase_items(
             &built,
             cycle,
@@ -3418,6 +3618,7 @@ pub fn answer_coincidence(
     request: &CoincidenceRequest,
 ) -> Result<CoincidenceResult, ContractError> {
     answer_gated(&request.version, Operation::Coincidence, || {
+        gate_changes(&request.version, &request.changes, Operation::Coincidence)?;
         if let Some(anchor) = &request.anchor {
             gate_instant(request.version.position_domain(), anchor, "anchor")?;
         }
@@ -3428,7 +3629,7 @@ pub fn answer_coincidence(
             &request.beat_grouping,
             &request.sample_rate,
         )?;
-        let spans = timeline.beat_grouping.len();
+        let built = timeline.map(&request.version, &request.changes)?;
         // The counts first: the list, then `count`.
         if request.cycle_lengths.is_empty() {
             return Err(ContractError::cycle_lengths_empty());
@@ -3444,25 +3645,30 @@ pub fn answer_coincidence(
             .enumerate()
             .map(|(index, cycle)| validate_cycle_length(&format!("cycleLengths[{index}]"), cycle))
             .collect::<Result<Vec<_>, _>>()?;
-        let equal_spans = timeline
-            .beat_grouping
-            .first()
-            .is_none_or(|first| timeline.beat_grouping.iter().all(|entry| entry == first));
-        if let Some(index) = unit_mix_at(equal_spans, &cycles) {
-            return Err(ContractError::unit_mix(&format!(
-                "cycleLengths[{index}].unit"
-            )));
+        let mixed = if built.has_changes() {
+            class_mix_at(&cycles)
+        } else {
+            let equal_spans = timeline
+                .beat_grouping
+                .first()
+                .is_none_or(|first| timeline.beat_grouping.iter().all(|entry| entry == first));
+            unit_mix_at(equal_spans, &cycles)
+        };
+        if let Some(index) = mixed {
+            let path = format!("cycleLengths[{index}].unit");
+            return Err(if built.has_changes() {
+                ContractError::unit_mix_with_changes(&path)
+            } else {
+                ContractError::unit_mix(&path)
+            });
         }
         let anchor = validate_anchor(
             request.anchor.as_ref(),
-            spans,
+            &built,
             request.version.position_domain(),
         )?;
         let divisions = validate_divisions(&request.divisions, timeline.meter_numerator)?;
         let rounding = validate_rounding(request.frame_rounding.as_deref())?;
-        let built = timeline
-            .build()
-            .map_err(|error| map_build_failure(BuildFailure::from(error)))?;
         let answered = coincidences(
             &built,
             &cycles,

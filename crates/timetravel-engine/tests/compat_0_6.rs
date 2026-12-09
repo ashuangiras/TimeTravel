@@ -1320,12 +1320,19 @@ fn the_0_5_record_keeps_its_hashes() {
 /// E2, the one request of the record that names 0.6 (the 0.5 build refused it as an
 /// unsupported version; the 0.6 build supports 0.6, so it answers it): its label and its
 /// original bytes, kept as a literal. The live fixture of contract 0.5 was retargeted to
-/// 0.7 so that it stays an unsupported-version probe; the record holds the SHA-256 of
-/// these bytes, so the original request is replayed from here.
+/// 0.7 in contract 0.6 and again to 0.8 in contract 0.7 so that it stays an
+/// unsupported-version probe; the record holds the SHA-256 of the 0.6 bytes, so the
+/// original request is replayed from here.
 const E2_LABEL: &str = "c05/raw/tempo-ratio-at-0-6";
 const E2_ORIGINAL: &str = r#"{"version":"0.6","tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"startBar":1,"barCount":2,"divisions":[7]}"#;
 /// The model's answer to those bytes at 0.6, a committed fixture of contract 0.6.
 const E2_ANSWER_FIXTURE: &str = "fixtures/contract-0.6/grid/tempo-ratio-original-probe-at-0-6.json";
+/// The label of the same probe in the frozen 0.6 baseline, where it names 0.7 (an
+/// unsupported version of the 0.6 build and a supported one of the 0.7 build), and the
+/// model's answer to those bytes at 0.7, a committed fixture of contract 0.7.
+const E2_LABEL_IN_0_6_BASELINE: &str = "live/contract-0.5/raw/tempo-ratio-at-0-6";
+const E2_ANSWER_FIXTURE_AT_0_7: &str =
+    "fixtures/contract-0.7/grid/tempo-ratio-original-probe-at-0-7.json";
 
 #[test]
 fn the_0_6_build_answers_every_case_as_the_record_does_except_the_retargeted_probe() {
@@ -1367,26 +1374,27 @@ fn e2_the_retargeted_probe_keeps_its_original_bytes_and_the_0_6_build_answers_th
         "the literal is the recorded request"
     );
     assert_eq!(line.kind, "error", "the 0.5 build refused it");
-    // The live fixture is the same request with only the version changed, to 0.7.
+    // The live fixture is the same request with only the version changed, to 0.8.
     let live = fixture_cases()
         .into_iter()
         .find(|case| case.label == E2_LABEL)
         .expect("the live fixture");
     let live = String::from_utf8(live.input).expect("UTF-8");
+    let at_0_7 = E2_ORIGINAL.replacen(r#""version":"0.6""#, r#""version":"0.7""#, 1);
     assert_eq!(
         live,
-        E2_ORIGINAL.replacen(r#""version":"0.6""#, r#""version":"0.7""#, 1)
+        E2_ORIGINAL.replacen(r#""version":"0.6""#, r#""version":"0.8""#, 1)
     );
-    // The 0.6 build refuses the live probe as the unsupported version it now is, listing six versions...
+    // The build refuses the live probe as the unsupported version it now is, listing seven versions...
     assert_eq!(
         dispatcher_text(live.as_bytes()),
         concat!(
-            r#"{"kind":"error","version":"0.1","requestedVersion":"0.7","code":"unsupported-version","message":"#,
-            r#""Contract version 0.7 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","#,
-            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
+            r#"{"kind":"error","version":"0.1","requestedVersion":"0.8","code":"unsupported-version","message":"#,
+            r#""Contract version 0.8 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
+            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
         )
     );
-    // ...and answers the original bytes with the grid the independent model derived.
+    // ...answers the original bytes (naming 0.6) with the grid the independent model derived...
     let fixture = parse_grid_fixture(&read_text(E2_ANSWER_FIXTURE)).expect("the answer fixture");
     assert_eq!(
         fixture.request, E2_ORIGINAL,
@@ -1402,6 +1410,27 @@ fn e2_the_retargeted_probe_keeps_its_original_bytes_and_the_0_6_build_answers_th
     assert!(
         dispatcher_text(E2_ORIGINAL.as_bytes())
             .starts_with(r#"{"kind":"grid-result","version":"0.6""#)
+    );
+    // ...and, separately, answers the 0.6 baseline's form of the probe (the same request
+    // naming 0.7, whose bytes the 0.6 baseline holds the SHA-256 of) with the committed 0.7 result.
+    let baseline = read_text("fixtures/compat/outcomes-0-6.tsv");
+    let columns: Vec<&str> = baseline
+        .lines()
+        .find(|row| row.starts_with(&format!("{E2_LABEL_IN_0_6_BASELINE}\t")))
+        .expect("the 0.6 baseline has the probe")
+        .split('\t')
+        .collect();
+    assert_eq!(columns[1], "error", "the 0.6 build refused it");
+    assert_eq!(sha256_hex(at_0_7.as_bytes()), columns[4]);
+    let fixture =
+        parse_grid_fixture(&read_text(E2_ANSWER_FIXTURE_AT_0_7)).expect("the 0.7 answer fixture");
+    assert_eq!(fixture.request, at_0_7, "the fixture holds the 0.7 bytes");
+    let Outcome::GridResult(expected) = &fixture.expected else {
+        panic!("the 0.7 form is answered with a grid result");
+    };
+    assert_eq!(answer_encoded(at_0_7.as_bytes()).as_ref(), Ok(expected));
+    assert!(
+        dispatcher_text(at_0_7.as_bytes()).starts_with(r#"{"kind":"grid-result","version":"0.7""#)
     );
 }
 

@@ -11,7 +11,7 @@
 
 use crate::exact::{ExactError, ExactFraction, FramePosition};
 use crate::input::{Field, LimitName, Limits, Rejection, WholeInput};
-use crate::timeline::Timeline;
+use crate::timeline::{Segment, Timeline, TimelineMap};
 
 /// Checks the start bar: a whole number of 1 or more, at most the supplied
 /// limit (BR1.5). A value exactly at the limit is accepted.
@@ -102,6 +102,7 @@ impl BeatSpan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bar {
     bar: i64,
+    segment: usize,
     start: FramePosition,
     end: FramePosition,
     beat_spans: Vec<BeatSpan>,
@@ -112,6 +113,12 @@ impl Bar {
     #[must_use]
     pub const fn bar(&self) -> i64 {
         self.bar
+    }
+
+    /// The segment of the timeline map the bar is in (0 without changes).
+    #[must_use]
+    pub const fn segment(&self) -> usize {
+        self.segment
     }
 
     /// Where the bar starts.
@@ -182,18 +189,15 @@ impl BarRange {
     }
 }
 
-fn bars_to_frames(bars: i128, bar_length: ExactFraction) -> Result<ExactFraction, ExactError> {
-    ExactFraction::from_integer(bars)?.checked_mul(bar_length)
-}
+fn build_bar(segment: &Segment, bar: i64) -> Result<Bar, RangeError> {
+    let before = i128::from(bar).saturating_sub(1);
+    let bar_start = segment.boundary(before)?.to_fraction()?;
+    let bar_end = segment.boundary(i128::from(bar))?.to_fraction()?;
 
-fn build_bar(timeline: &Timeline, bar: i64) -> Result<Bar, RangeError> {
-    let bar_length = timeline.bar_length_frames();
-    let bar_start = bars_to_frames(i128::from(bar).saturating_sub(1), bar_length)?;
-    let bar_end = bars_to_frames(i128::from(bar), bar_length)?;
-
-    let mut beat_spans = Vec::with_capacity(timeline.beat_groups().len());
+    let groups = segment.timeline().beat_groups();
+    let mut beat_spans = Vec::with_capacity(groups.len());
     let mut start = bar_start;
-    for group in timeline.beat_groups() {
+    for group in groups {
         let end = start.checked_add(group.length_frames())?;
         beat_spans.push(BeatSpan {
             bar,
@@ -207,6 +211,7 @@ fn build_bar(timeline: &Timeline, bar: i64) -> Result<Bar, RangeError> {
     }
     Ok(Bar {
         bar,
+        segment: segment.index(),
         start: FramePosition::from_fraction(bar_start)?,
         end: FramePosition::from_fraction(bar_end)?,
         beat_spans,
@@ -228,18 +233,32 @@ pub fn resolve(
     start_bar: i64,
     bar_count: u64,
 ) -> Result<BarRange, RangeError> {
+    resolve_map(&TimelineMap::single(timeline.clone()), start_bar, bar_count)
+}
+
+/// [`resolve`] on a timeline map: each bar takes its beat spans and length from
+/// its own segment, and the range start and end are the exact bar boundaries
+/// of the map.
+///
+/// # Errors
+/// As [`resolve`].
+pub fn resolve_map(
+    map: &TimelineMap,
+    start_bar: i64,
+    bar_count: u64,
+) -> Result<BarRange, RangeError> {
     if bar_count == 0 {
         return Err(RangeError::ZeroBar);
     }
-    let bar_length = timeline.bar_length_frames();
     let before = i128::from(start_bar).saturating_sub(1);
-    let range_start = bars_to_frames(before, bar_length)?;
-    let range_end = bars_to_frames(
-        before
-            .checked_add(i128::from(bar_count))
-            .ok_or(ExactError::Overflow)?,
-        bar_length,
-    )?;
+    let range_start = map.bar_boundary(before)?.to_fraction()?;
+    let range_end = map
+        .bar_boundary(
+            before
+                .checked_add(i128::from(bar_count))
+                .ok_or(ExactError::Overflow)?,
+        )?
+        .to_fraction()?;
     let first_frame = range_start.ceil()?;
     let end_frame_exclusive = range_end.ceil()?;
     let frame_count = end_frame_exclusive
@@ -249,10 +268,18 @@ pub fn resolve(
     // Bounded up-front allocation: the caller's bar count is not trusted here.
     let capacity = usize::try_from(bar_count.min(1 << 16)).unwrap_or(0);
     let mut bars = Vec::with_capacity(capacity);
+    let mut segment = map.segment_of_bar(start_bar);
     for offset in 0..bar_count {
         let offset = i64::try_from(offset).map_err(|_| ExactError::Overflow)?;
         let bar = start_bar.checked_add(offset).ok_or(ExactError::Overflow)?;
-        bars.push(build_bar(timeline, bar)?);
+        while map
+            .segment(segment.saturating_add(1))
+            .is_some_and(|next| bar >= next.start_bar())
+        {
+            segment = segment.saturating_add(1);
+        }
+        let current = map.segment(segment).unwrap_or_else(|| map.last_segment());
+        bars.push(build_bar(current, bar)?);
     }
     Ok(BarRange {
         start_bar,

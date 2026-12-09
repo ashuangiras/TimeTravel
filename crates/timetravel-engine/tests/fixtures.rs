@@ -16,21 +16,25 @@ use timetravel_contract::fixtures::{
 use timetravel_contract::{
     Answer, AnswerOutcome, AnyRequest, Assign, ContractError, CoordinateInput, CycleLengthInput,
     DurationUnit, ErrorCode, FractionInput, InstantInput, Meter, Outcome, ReexpressPoint,
-    SignedFractionInput, Tempo, TimeInput, WholeNumber, decode_any_request, decode_request,
-    encode_answer, encode_answer_outcome, encode_error, limits,
+    SignedFractionInput, Tempo, TimeInput, TimelineChange, WholeNumber, decode_any_request,
+    decode_request, encode_answer, encode_answer_outcome, encode_error, limits,
 };
 use timetravel_engine::api::{
-    TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength, TypedDuration,
-    TypedFraction, TypedGridRequest, TypedInstant, TypedLocateRequest, TypedMeter, TypedOffsetItem,
-    TypedOffsetRequest, TypedPhaseRequest, TypedPoint, TypedReexpressRequest, TypedResolveRequest,
-    TypedSignedFraction, TypedTempo, TypedTime, TypedUnphaseItem, TypedUnphaseRequest, TypedWindow,
-    TypedWindowRequest, answer, answer_any_encoded, answer_coincidence_typed, answer_count_typed,
-    answer_encoded, answer_locate_typed, answer_offset_typed, answer_phase_typed,
-    answer_reexpress_typed, answer_resolve_typed, answer_typed, answer_unphase_typed,
-    answer_window_typed,
+    TypedChange, TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength,
+    TypedDuration, TypedFraction, TypedGridRequest, TypedInstant, TypedLocateRequest, TypedMeter,
+    TypedOffsetItem, TypedOffsetRequest, TypedPhaseRequest, TypedPoint, TypedReexpressRequest,
+    TypedResolveRequest, TypedSignedFraction, TypedTempo, TypedTime, TypedUnphaseItem,
+    TypedUnphaseRequest, TypedWindow, TypedWindowRequest, answer, answer_any_encoded,
+    answer_coincidence_typed, answer_count_typed, answer_encoded, answer_locate_typed,
+    answer_offset_typed, answer_phase_typed, answer_reexpress_typed, answer_resolve_typed,
+    answer_typed, answer_unphase_typed, answer_window_typed,
 };
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
+
+#[allow(dead_code)]
+#[path = "../../timetravel-measure/src/compat_sha256.rs"]
+mod compat_sha256;
 
 fn directory(name: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -525,6 +529,18 @@ fn numbers(values: &[WholeNumber]) -> Vec<u64> {
         .collect()
 }
 
+fn typed_changes(changes: &[TimelineChange]) -> Vec<TypedChange> {
+    changes
+        .iter()
+        .map(|change| TypedChange {
+            bar: i64::try_from(change.bar.to_u64().expect("a change bar")).expect("a bar"),
+            tempo: typed_tempo(&change.tempo),
+            meter: typed_meter(&change.meter),
+            beat_grouping: numbers(&change.beat_grouping),
+        })
+        .collect()
+}
+
 fn typed_fraction(fraction: &FractionInput) -> TypedFraction {
     TypedFraction {
         numerator: fraction.numerator.as_str().parse().expect("a numerator"),
@@ -620,6 +636,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
     match &decoded {
         AnyRequest::Window(window) => answer_window_typed(&TypedWindowRequest {
             version: window.version.as_str().to_owned(),
+            changes: typed_changes(&window.changes),
             tempo: typed_tempo(&window.tempo),
             meter: typed_meter(&window.meter),
             beat_grouping: numbers(&window.beat_grouping),
@@ -635,6 +652,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Window),
         AnyRequest::Count(count) => answer_count_typed(&TypedCountRequest {
             version: count.version.as_str().to_owned(),
+            changes: typed_changes(&count.changes),
             tempo: typed_tempo(&count.tempo),
             meter: typed_meter(&count.meter),
             beat_grouping: numbers(&count.beat_grouping),
@@ -649,6 +667,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Count),
         AnyRequest::Phase(phase) => answer_phase_typed(&TypedPhaseRequest {
             version: phase.version.as_str().to_owned(),
+            changes: typed_changes(&phase.changes),
             tempo: typed_tempo(&phase.tempo),
             meter: typed_meter(&phase.meter),
             beat_grouping: numbers(&phase.beat_grouping),
@@ -660,6 +679,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Phase),
         AnyRequest::Unphase(unphase) => answer_unphase_typed(&TypedUnphaseRequest {
             version: unphase.version.as_str().to_owned(),
+            changes: typed_changes(&unphase.changes),
             tempo: typed_tempo(&unphase.tempo),
             meter: typed_meter(&unphase.meter),
             beat_grouping: numbers(&unphase.beat_grouping),
@@ -681,6 +701,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         AnyRequest::Coincidence(coincidence) => {
             answer_coincidence_typed(&TypedCoincidenceRequest {
                 version: coincidence.version.as_str().to_owned(),
+                changes: typed_changes(&coincidence.changes),
                 tempo: typed_tempo(&coincidence.tempo),
                 meter: typed_meter(&coincidence.meter),
                 beat_grouping: numbers(&coincidence.beat_grouping),
@@ -698,6 +719,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         }
         AnyRequest::Grid(grid) => answer_typed(&TypedGridRequest {
             version: grid.version.as_str().to_owned(),
+            changes: typed_changes(&grid.changes),
             tempo: typed_tempo(&grid.tempo),
             meter: typed_meter(&grid.meter),
             beat_grouping: numbers(&grid.beat_grouping),
@@ -710,6 +732,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Grid),
         AnyRequest::Resolve(resolve) => answer_resolve_typed(&TypedResolveRequest {
             version: resolve.version.as_str().to_owned(),
+            changes: typed_changes(&resolve.changes),
             tempo: typed_tempo(&resolve.tempo),
             meter: typed_meter(&resolve.meter),
             beat_grouping: numbers(&resolve.beat_grouping),
@@ -721,6 +744,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Resolve),
         AnyRequest::Reexpress(reexpress) => answer_reexpress_typed(&TypedReexpressRequest {
             version: reexpress.version.as_str().to_owned(),
+            changes: typed_changes(&reexpress.changes),
             tempo: typed_tempo(&reexpress.tempo),
             meter: typed_meter(&reexpress.meter),
             beat_grouping: numbers(&reexpress.beat_grouping),
@@ -744,6 +768,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Reexpress),
         AnyRequest::Locate(locate) => answer_locate_typed(&TypedLocateRequest {
             version: locate.version.as_str().to_owned(),
+            changes: typed_changes(&locate.changes),
             tempo: typed_tempo(&locate.tempo),
             meter: typed_meter(&locate.meter),
             beat_grouping: numbers(&locate.beat_grouping),
@@ -767,6 +792,7 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
         .map(Answer::Locate),
         AnyRequest::Offset(offset) => answer_offset_typed(&TypedOffsetRequest {
             version: offset.version.as_str().to_owned(),
+            changes: typed_changes(&offset.changes),
             tempo: typed_tempo(&offset.tempo),
             meter: typed_meter(&offset.meter),
             beat_grouping: numbers(&offset.beat_grouping),
@@ -1159,7 +1185,7 @@ fn fixtures_raw_the_38_cases_of_contract_0_4_have_the_errors_the_contract_table_
 }
 
 #[test]
-fn fixtures_raw_the_two_changed_cases_list_the_six_supported_versions() {
+fn fixtures_raw_the_two_changed_cases_list_the_seven_supported_versions() {
     for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
         let (_, case) = raw_cases()
             .into_iter()
@@ -1177,14 +1203,15 @@ fn fixtures_raw_the_two_changed_cases_list_the_six_supported_versions() {
                     "0.3".to_owned(),
                     "0.4".to_owned(),
                     "0.5".to_owned(),
-                    "0.6".to_owned()
+                    "0.6".to_owned(),
+                    "0.7".to_owned()
                 ][..]
             )
         );
         assert_eq!(
             case.expected.message,
             format!(
-                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6."
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7."
             )
         );
         let error = answer_any_encoded(&case.input.to_bytes()).expect_err("unsupported");
@@ -1422,4 +1449,165 @@ fn contract_0_5_a_ratio_tempo_is_refused_at_0_4_by_the_decoded_and_the_typed_ent
     }
     // resolve, reexpress, locate, offset, window, count, phase, unphase, coincidence.
     assert_eq!(refused, 9);
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.7: the tempo and meter map fixtures under `fixtures/contract-0.7/`
+//
+// Derived by the Python model in `fixtures/derivation/` (`model_0_7.py`) before
+// the engine honoured `changes`. Each file is answered by the decoded entry and
+// by the typed entry of its operation, which carries `changes`. The 8 grid
+// files include the two original probes of the version-activation class (A); the
+// manifest `MANIFEST-0.7.sha256` pins every file and the derivation scripts.
+// ---------------------------------------------------------------------------
+
+const CONTRACT_0_7_GRID_FILES: usize = 8;
+const CONTRACT_0_7_OPERATION_FILES: usize = 59;
+const CONTRACT_0_7_RAW_FILES: usize = 41;
+
+#[test]
+fn contract_0_7_every_grid_fixture_gives_its_recorded_result() {
+    let paths = files("contract-0.7/grid");
+    assert_eq!(paths.len(), CONTRACT_0_7_GRID_FILES);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable fixture");
+        let fixture = parse_grid_fixture(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), fixture.name);
+        let Outcome::GridResult(expected) = &fixture.expected else {
+            panic!("{}: a success fixture expects a result", path.display());
+        };
+        let decoded = answer_encoded(fixture.request.as_bytes());
+        assert_eq!(decoded.as_ref(), Ok(expected), "{}", fixture.name);
+        let typed = answer_through_the_typed_entry(&fixture.request)
+            .unwrap_or_else(|error| panic!("{} (typed): {error:?}", fixture.name));
+        assert_eq!(
+            typed,
+            Answer::Grid(expected.clone()),
+            "{} (typed)",
+            fixture.name
+        );
+    }
+}
+
+#[test]
+fn contract_0_7_every_operation_fixture_gives_its_recorded_outcome() {
+    let mut count = 0;
+    let mut with_changes = 0;
+    for path in files("contract-0.7/ops") {
+        let text = fs::read_to_string(&path).expect("a readable example");
+        let example = parse_operation_example(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), example.name);
+        let decoded = answer_any_encoded(example.request.as_bytes());
+        let typed = answer_through_the_typed_entry(&example.request);
+        if example.request.contains(r#""changes":[{"#) {
+            with_changes += 1;
+        }
+        match &example.expected {
+            AnswerOutcome::Answer(expected) => {
+                assert_eq!(decoded.as_ref(), Ok(expected), "{}", example.name);
+                assert_eq!(typed.as_ref(), Ok(expected), "{} (typed)", example.name);
+                assert_eq!(
+                    encode_answer(expected),
+                    committed_expected_text(&path),
+                    "{}",
+                    example.name
+                );
+            }
+            AnswerOutcome::Error(expected) => {
+                assert_eq!(decoded.as_ref().err(), Some(expected), "{}", example.name);
+                assert_eq!(
+                    typed.as_ref().err(),
+                    Some(expected),
+                    "{} (typed)",
+                    example.name
+                );
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, CONTRACT_0_7_OPERATION_FILES);
+    assert!(
+        with_changes > 0,
+        "the typed path was exercised with a non-empty `changes`"
+    );
+}
+
+#[test]
+fn contract_0_7_every_raw_case_gives_its_recorded_error() {
+    let paths = files("contract-0.7/raw");
+    assert_eq!(paths.len(), CONTRACT_0_7_RAW_FILES);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let case = parse_raw_input_case(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), case.name);
+        let outcome = answer_any_encoded(&case.input.to_bytes());
+        assert_eq!(
+            outcome.as_ref().err(),
+            Some(&case.expected),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            encode_answer_outcome(&outcome),
+            encode_error(&case.expected),
+            "{}",
+            case.name
+        );
+    }
+}
+
+/// Every file under a folder of `fixtures/`, as paths relative to `fixtures/`'s parent, sorted.
+fn all_files_under(folder: &Path, found: &mut Vec<PathBuf>) {
+    for entry in fs::read_dir(folder).expect("a readable folder") {
+        let path = entry.expect("an entry").path();
+        if path.is_dir() {
+            all_files_under(&path, found);
+        } else {
+            found.push(path);
+        }
+    }
+}
+
+#[test]
+fn contract_0_7_the_manifest_pins_every_fixture_and_every_derivation_script() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest = fs::read_to_string(root.join("fixtures/derivation/MANIFEST-0.7.sha256"))
+        .expect("the manifest");
+    let mut listed = BTreeSet::new();
+    for line in manifest.lines().filter(|line| !line.is_empty()) {
+        let (digest, path) = line
+            .split_once("  ")
+            .expect("a digest, two spaces and a path");
+        let bytes = fs::read(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
+        assert_eq!(compat_sha256::sha256_hex(&bytes), digest, "{path}");
+        assert!(listed.insert(path.to_owned()), "{path} is listed twice");
+    }
+    let mut on_disk = Vec::new();
+    all_files_under(&root.join("fixtures/contract-0.7"), &mut on_disk);
+    let on_disk: BTreeSet<String> = on_disk
+        .iter()
+        .map(|path| {
+            path.strip_prefix(&root)
+                .expect("under the repository")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let listed_fixtures: BTreeSet<String> = listed
+        .iter()
+        .filter(|path| path.starts_with("fixtures/contract-0.7/"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        listed_fixtures, on_disk,
+        "the manifest lists exactly the files of fixtures/contract-0.7"
+    );
+    assert_eq!(
+        on_disk.len(),
+        CONTRACT_0_7_GRID_FILES + CONTRACT_0_7_OPERATION_FILES + CONTRACT_0_7_RAW_FILES + 1,
+        "the three folders and changes-probes-expected.tsv"
+    );
 }

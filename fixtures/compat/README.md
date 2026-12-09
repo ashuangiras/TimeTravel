@@ -123,7 +123,7 @@ each compared exactly, never skipped:
   baseline holds no such line apart from E2.
 * **E2, a probe that named 0.6 and is now valid.** `c05/raw/tempo-ratio-at-0-6` named 0.6 and the 0.5 build
   refused it as an unsupported version. The live fixture `fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json` now
-  names 0.7 (its request differs only in that string) and expects the six-version unsupported-version error. The
+  names 0.7 (its request differs only in that string) and expects the six-version unsupported-version error (since contract 0.7 it names 0.8 and expects the seven-version error, class A below). The
   record holds the SHA-256 of the original request, the test carries the original request as a literal, and it
   asserts separately that the 0.6 build answers those exact bytes with
   `fixtures/contract-0.6/grid/tempo-ratio-original-probe-at-0-6.json`, a result derived by the independent model.
@@ -137,6 +137,59 @@ each compared exactly, never skipped:
   explicit expected 0.6 answer in `fixtures/contract-0.6/e3-expected.tsv` (`record:label`, kind, byte length,
   SHA-256 and, for an error, the text), derived by the model. The replay asserts that the set it finds equals that
   file's keys.
+
+## The frozen 0.6 baseline (for contract 0.7)
+
+`outcomes-0-6.tsv` (329 cases) with `generated-0-6.jsonl` (230 requests) record what the **unchanged 0.6 build**
+(source commit `bc36cfe`) answered, captured once by `crates/timetravel-engine/tests/compat_0_7.rs` before any 0.7
+source edit. The capture refuses to run unless the four `src` folders (contract, engine, CLI, bridge) are exactly
+the trees recorded in the test and in the file's header, and refuses to overwrite a file; the SHA-256 of both files
+is pinned in the test. The file has the same columns and the same format as `outcomes-0-5.tsv` (label, result
+kind, byte length and SHA-256 of the answer, the SHA-256 of the request's bytes for a fixture or `-` for a
+generated request or probe, and for an error the whole text), under a header of `#` lines. It holds:
+
+* **95 fixtures of contract 0.6** (7 grid, 56 operation examples, 32 raw cases), labelled `c06/…`, and **4 live
+  fixtures** that name a version above 0.6 or a malformed version (`live/contract-0.5/raw/tempo-ratio-at-0-6`,
+  `live/raw/unsupported-version-0-9`, `live/raw/version-99`, `live/raw/version-99-0`). The request digest detects
+  a later change of a live fixture file; the fixtures that were changed (class A below) are replayed from their
+  original bytes instead.
+* **200 seeded 0.6 requests**, 20 for each of the ten operations (signed positions, ratio tempos; SplitMix64, seed
+  `0x7202612090001`; their texts are the first 200 lines of `generated-0-6.jsonl`).
+* **30 probes that name 0.6 and carry `changes`**: for each of the ten operations an empty list, one valid entry
+  and one malformed entry, labelled `c06/changes/<operation>-<empty|valid|malformed>` (lines 201 to 230 of the
+  jsonl). Every recorded answer is the 0.6 `unknown-field` refusal at `changes`.
+
+### The replays of contract 0.7: two checks and five classes
+
+The compatibility replay of 0.7 is **two checks, never one**, over every recorded request of the five frozen
+records (0.1 to 0.5) and of the 0.6 baseline:
+
+1. **The original-version check (as written).** Each request is sent unchanged to the 0.7 build and must return
+   exactly what the record holds, an error by exact text and a result by byte length and SHA-256. This runs in
+   `compat_0_2.rs` to `compat_0_7.rs`. Only classes L and A below differ, and every captured 0.6 request that
+   carries `changes` still returns the exact 0.6 `unknown-field` error at `changes`, as recorded.
+2. **The rewritten-version check.** Each request that names its own version exactly once is sent again naming
+   `"0.7"`; the answer, with `"version":"0.7"` written back to the original version, must equal the record. This is
+   `crates/timetravel-engine/tests/replay_0_7.rs`. It covers 16 requests of the 0.1 record, 414 of the 0.2
+   record, 421 of the 0.3 record, 505 of the 0.4 record, 289 of the 0.5 baseline and 294 of the 0.6 baseline:
+   **1,939 in all, of which 851 come from the 0.1 to 0.3 records** (the 821 matrix requests of the 0.1 record are
+   replayed at 0.7 by the cross-surface matrix, `crates/timetravel-cli/tests/matrix.rs`, and are not in these
+   counts).
+
+The lines that cannot equal their record are in **five classes**. They are found by scanning every record, counted
+apart and printed apart (`cargo test -p timetravel-engine --test replay_0_7 -- --nocapture`); a line is in one
+class only, and each has its own explicit expected response, never skipped:
+
+| Class | What | Count | Where the expectation lives |
+|-------|------|-------|-----------------------------|
+| **L**, supported-list changes | A recorded unsupported-version answer lists the supported versions, which are now seven. Checked as written only (the request names no version the rewrite can replace): two substring replacements, each once, equal a literal, and the live answer equals both | 8 lines in 5 records (`outcomes-0-1` 1, `-0-2` 1, `-0-3` 3, `-0-4` 1, `-0-6` 2) | the seven-version literals of `compat_0_2.rs` to `compat_0_5.rs`, `compat_0_7.rs` and `replay_0_7.rs` (`class_l_…`), and the live files `fixtures/raw/version-99-0.json` and `unsupported-version-0-9.json` |
+| **A**, version-activation probes | A recorded request that names 0.7 was an unsupported-version case at 0.6 and is a valid request at 0.7: the live fixtures `fixtures/contract-0.5/raw/tempo-ratio-at-0-6.json` and `fixtures/contract-0.6/raw/version-0-7-is-unsupported.json`, retargeted to **0.8** (asserted to differ only in that string). The original bytes are kept by the request digest in the baseline and by a literal in the test, and the replay asserts separately that they now give the committed model-derived 0.7 result; the two assertions never share an expected value | 2 | the retargeted fixtures (the 0.8 error) and `fixtures/contract-0.7/grid/tempo-ratio-original-probe-at-0-7.json` and `version-0-7-original-probe-at-0-7.json` (the 0.7 result of the original bytes), written by `fixtures/derivation/probe_results_0_7.py` |
+| **G**, inherited operation-gating lines | Lines that name an operation or field their own version did not know, or that do not name a version exactly once: there is no earlier version to rewrite them to. Replayed as written only | 14 as listed (9 apart from L and A: 3 in the 0.4 record, 5 in the 0.5 baseline, 1 in the 0.6 baseline) | the constants `G_0_4` (the four of the 0.4 record: `operation-count-in-0-1-request`, `operation-phase-in-0-2-request`, `operation-window-in-0-3-request`, `version-99-0`), `G_0_5` (the five of the 0.5 baseline: `tempo-ratio-at-0-1` to `-0-4` and `-0-6`) and `G_0_6` (the five of the 0.6 baseline, among them `live/raw/version-99`) in `replay_0_7.rs`, asserted equal to the scan |
+| **P**, inherited position-domain lines | The recorded refusals of 0.6's position-domain class (a bar or `startBar` below 1, a signed frame or seconds, a derived target before bar 1). Rewritten to 0.7 each equals its **0.6 expected outcome** with the version rewritten, not its record; each is also replayed as written at its own version | 54 (9 in the frozen records, 45 in the 0.5 baseline; 48 results and 6 refusals) | `fixtures/contract-0.6/e3-expected.tsv`; the set found must equal that file's keys |
+| **C**, requests that carry `changes` | The 30 `c06/changes/*` probes. As written at 0.6: the exact `unknown-field` error. Rewritten to 0.7: an explicit expected response each (the empty list equals the answer to the same request without `changes`, the valid entry its map result, the malformed entry its 0.7 refusal) | 30 | `fixtures/contract-0.7/changes-probes-expected.tsv`, derived by the model; the test asserts that the set of recorded requests carrying `changes` equals these 30 labels |
+
+The inventory behind these counts is `aidlc/spaces/default/intents/261209-tempo-meter-maps/construction/code-generation/step2-inventory.md`.
+Nothing else in this folder is edited by 0.7: the two files of the 0.6 baseline were added and no earlier file changed.
 
 ## Later use
 

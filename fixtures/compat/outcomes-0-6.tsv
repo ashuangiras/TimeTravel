@@ -1,0 +1,338 @@
+# The frozen 0.6 baseline (contract 0.7, B4 commit 1). Never rewritten.
+# commit: bc36cfe9b63b1d27b85151e3bec31d707ee851e7
+# tree crates/timetravel-contract/src: 1818d134d42bb7bed06e84965d786a6f42850976
+# tree crates/timetravel-engine/src: bfe677c37e61951c3fcf6af9c9c3592f0f22e990
+# tree crates/timetravel-cli/src: 35c0ca3d65731ae967f7ccbf6016809df1a3e286
+# tree crates/timetravel-bridge/src: 92ce30d81ba885cf29e1d3c4dd5246c9e9b56e77
+# cases: 329
+# generated requests and probes: fixtures/compat/generated-0-6.jsonl (SplitMix64 seed 0x7202612090001, 20 for each of the ten operations, then 30 probes), SHA-256 82e8edb3909deb955009b5e076c9ca73ff1137b2375a68a85963e2d5e2e2a91d
+# columns: label, kind (a result kind or error), byte length of the response text, SHA-256 of it, SHA-256 of the request bytes for a fixture or - for a generated request or probe, and for an error the full text
+c06/grid/grid-ratio-tempo-start-bar-0	grid-result	3932	7b941b198a6dbbffd6fc05b00275c6be5af3aae3776a2432b8e8726300ac70f1	4990fb265df79e5522f1884094ccaa7ffe5e1205df49cfcd16913cb1e46ed7af
+c06/grid/grid-start-bar-0-nearest-frames	grid-result	2180	d385616f5dce8f13c6b54bcaf2b0cb421bbaa3f884498cfed06d13f169d94b99	44e486a7d4d6fe6a5fc9ef3150813cb63bf7970c250ef09eef0c8c0be1dc46cd
+c06/grid/grid-start-bar-0-two-bars-division-2	grid-result	5667	ac7edfb8e6a45628af1e21d7baaa221fcc14a607f25b8c82ed1b2b3067e82c7c	27d784161b0566f09502c5d4bc660e70909ca7182f0d97d6e058fdc39903bab8
+c06/grid/grid-start-bar-0-uneven-7-8	grid-result	6031	fcb2d1f2466506c5084601aadb66cbbad4021415f33781ff11211e30a2ef47da	88c26022e1e13966dc26aa6c0a65c9c5402048b5768046a268fe1b26906b8465
+c06/grid/grid-start-bar-floor-minus-999	grid-result	2003	d2848a0094ec35adf723fad4cf21dea741c2ab5f74c1ea054ebd3de0ac9d36ed	741557c795544bf6a44cbae31c2890ae09ea06e4eeb8cbc7a607a1ba30aabefa
+c06/grid/grid-start-bar-minus-1-one-bar	grid-result	1011	fc686b661acb50caba6e303d141a86d2f1abba0e2e4eaed53216d43a7ed9dde2	bf02cd5e463f0637a974e7e4b488238ec974e20b438432f5a200ecc66cc9b518
+c06/grid/tempo-ratio-original-probe-at-0-6	grid-result	15905	44a4bcc4badf87420c65ae3a31660412962f29e70f8fb06a1b7313d55c5348f8	76bbf361e44c99d88ef6f61701c1ab6bc73f0db669b203813de9ae5bf253925e
+c06/ops/coincidence-anchor-before-origin	coincidence-result	909	fe6f0a271b68e634c53e2165aa95f0c2310179a4d281b907c979829e478538d3	e49d64b71c8f79dcc9f8ae1af2559ac587845bf456fa8ec001bad4b957841eb0
+c06/ops/coincidence-anchor-negative-seconds	coincidence-result	670	887cb8b3862428a369cd090e69b1104e4cf83c3bcd2be1d5b1dc88cb11a0b613	f193928b068880c32e05cd04750441041e710d100d8efaf8c50902bd84eeee82
+c06/ops/count-across-zero-division-2	count-result	155	8f2720bdf1942409beb7a0b10858ff1598f11f1126a6728fe32faeed653472a3	22b6fe26ce13088edcaa15e0f7bd636355903278728c77037e682241280c4b2c
+c06/ops/count-at-the-lowest-start-by-nearest-frame	count-result	152	e26bae04e4246e9557ed21c181cfb06b81e5e5d84cdd0811ee6c68e16134517b	f4e10f495a4a147804f9d3444a7d3d3da67836deb213cb8227e2619d7404d28b
+c06/ops/count-at-the-lowest-start-by-time	count-result	152	301a6bb6d205c16f9efb9923aeebb9a5dd9c84a75ca84f2737aa69c27b1ca74e	856d0f9e91d1a4ddd4f1f487f4df4c568ddb21a8a205496c2d2abaeb621e3ebc
+c06/ops/count-full-bar-0-of-the-huge-grid	count-result	161	2fa49f03daf0c84dfffdbe5aba7b504916faf67299438fac2fd4b3aa11ae2faf	241276e062596c7061e1725a5175ebee30f75add8dc32f2b428dfd1509f6cd24
+c06/ops/count-small-window-in-bar-0-of-a-huge-grid	count-result	158	01d0ff247614662aea8f85c6d2d1f970a574d5f07dbc6b3267bce605ba15f6be	85ee596695743ede0d8e91a6e202ceff374df6248481017a65c2c2c58ba528f0
+c06/ops/count-tie-nearest-minus-1-0	count-result	143	a187d6729b1850ace27765aa5e6b9f35d3a1036b88c6195255240b19ace5b3a6	25543aaea3a241dac4e24ef4dfaed325611ed2747968980f3c1f2fdab2393aba
+c06/ops/count-tie-nearest-minus-2-minus-1	count-result	144	63081428295ab684337ac31326ae34069905c78e2580d898f7f4b362fd57b5ae	372438abdb4a4baba0bd22689c7f20b9f5e7a9213b026b9132e3e6ffb6f19870
+c06/ops/count-tie-time-minus-1-0	count-result	143	5d260e07e579bf1b7a8530780047744568a6b3b724f87c131e17bde34f0adca3	ff3f9cc1b8aa5ca996a7d5badec0be7b5f83e632f2c32651848ea8567dc1a952
+c06/ops/count-tie-time-minus-2-minus-1	count-result	144	786eb25a2c25b30c69adc4fe5dcc3a6dad8df60106c75e64e2e6faefc6abfe7d	94b76d010ad73d4e5da4d185fdc8d8d072da2caabf1c8ff201d84cc1fdb60df7
+c06/ops/count-tiling-left-block	count-result	152	0568ce2d36480bc90577c6fe7dade87ea4b9fe2c47caed2d5936cf22d12bfd2e	0cf9b3deec96f275b3cfefd69f825b9979fe97dc7398b7b833a2d52ba55e5632
+c06/ops/count-tiling-right-block	count-result	151	3f1e254c810d94ee1f18be0ea6abfacab16eda3d594afb3dd0f83e9f95720a8b	a8946fd8465930e9517d7cbc01c54f885a3113a5d3b76a868f9ff975332cd5c9
+c06/ops/count-tiling-two-bars	count-result	157	afbf6afb1ddf87b97f64ffc4eb3ac9c282cd8e48cecd1faba8f23261eade09e1	9bf845dbf820759bdc9c97d3f9f641c6bfc7836b11e27f0dc16bfddbd5300327
+c06/ops/count-uneven-7-8-fractional-bar-line	count-result	153	8bc2e73519d8862f7891cb010968978ed3f8bc87905721846660a84dbb6aeab1	87f88d374df380c72b7125c0ab2d38794e42dde8ae678ab84383804a8d4e9622
+c06/ops/locate-fractional-negative-frame	locate-result	335	df15afc337aa87576266739a3444009d8d9dcb2d5897dd8bae9c1ee7b6945e82	0ec608116fb1cf0d373a944d9e2d879409b5a4d5edd8cc3b4cde3dc57183beb4
+c06/ops/locate-negative-frames	locate-result	1377	5f6841b8a3f5b8c2bf31a158735b47652e3df60a66eb86db67f6a6a2e4896648	49917a4077547e916fc8a9b6aa816278aca7069c6e1ab89cbc39dd08aa89d7a3
+c06/ops/locate-negative-seconds	locate-result	1102	96aac60816416ac551920e5f71205f983992a89c0f3803f99900720fa757cbd6	6dd41ac787b016bcad1fb6a1eba113ddb8ebafd45839649b920e3036ef430e58
+c06/ops/locate-quantized-across-zero	locate-result	2311	78fe5974ecd0009ecb0b49e172762096cf6003f99479647a367d1bb90a73853c	92b7d96e093965b520d16aa28c4e94ae4d8f946fc3cd5bbfde20204f8c8942a7
+c06/ops/locate-uneven-7-8-fractional-bar-boundary	locate-result	1394	68c133c5f1abef94dea014c4d406f2cab4368bc950fcefca337ea4dd8cb62c00	8ca716e7616ee1f9e69c2f0b69d6aaae585c14a602ec2bbd0a98443c58917896
+c06/ops/offset-forward-across-zero	offset-result	799	c873338f965e56cc64c2b9c9f26edf9e3718eb81c3ecdf1c73bb7b1c4d426d70	f053b7c9a807eeaba57f8e94324f2413fa5671e195bd5578b0cc29c6e879cb6a
+c06/ops/offset-from-a-negative-bar	offset-result	817	a884f46e856ec734d7df142cf9a04b5fc4636632c32ec9cc732ec456a0b2c42e	096d5cca4d73de8f44c83bdcb48602f9baf07d0263a517158eb58f4f0000e862
+c06/ops/offset-one-beat-before-bar-1	offset-result	1293	968059cdcfab0e040cd6d1e5f9ffb1fb3fcab44c7dc0492881e2b76f18f09d30	99330ecf97841f6dd291c4eb1c608e13cf7649c55271a0b571ea70a70fa9b69f
+c06/ops/offset-ratio-tempo-before-origin	offset-result	562	2173e2466dd66b84ca59b6995748bd4f4157506fb9d22562f418ca23e7f0b9d5	6a0ebf1254ad7de162896ba6a4a7c108fdc99fa32163a920f9f92cfb98b80c79
+c06/ops/offset-reaches-the-floor	offset-result	841	c6fa4c0396ede8b02e9062832e54d66e910be9448c540cb86c6cbea9d1ae5833	59599c1b0a006497caa040e612522e216370ac2fb49e727616fd30e5fbe5fc20
+c06/ops/offset-uneven-7-8-before-origin	offset-result	1093	6034e391479a0aaf9260687a492081590207d0f5eaa3779af39f58f3c32bd0e0	4b64e7cdbaadbc07b9a11a1397d55e401ec4f0eefb1cb85d682636339874fb0b
+c06/ops/phase-anchor-before-origin	phase-result	692	046fe5486621321d4c70b3b72fddd9be5463b5243a52f186225cdf1b167c5c03	cf04e29a53afb5213a9014e958595efd7828e7943fe6d46699d48ae8d845302e
+c06/ops/phase-cycle-in-spans-uneven-before-origin	phase-result	560	c54e49d14eef34fcbb07894fafdfc656ed333d78d7d83c527672d929f3c2c27e	f8a45da27af493d2ea9ce1b5a374446d7f3ef4331127f0b7928559dd9ada33ba
+c06/ops/phase-negative-frame-and-seconds-instants	phase-result	708	3cd69dcb725707002cad5aa9be4fa5dfb7cfc268a06d72464a0c0befcfe6fdcc	ab7e9f2fd10221ecee198a3fc45865febe9428a0a228d5434e061f92d69b06a8
+c06/ops/reexpress-coordinate-bar-0	reexpress-result	237	b3a804df5baf1034c7fb04a20fc09149bfed0df6b6beaf95e6035331a4c42aae	7ba3efa8d70917349e8dee37c165d393e6575bc90a822895324e748e25e1db0f
+c06/ops/reexpress-half-frame-ties-nearest	reexpress-result	1281	de8d4a948d13a47aec8741015c841afb36ded81be35ba365e22226dbe47a8472	884f82baa9c81d1a470ac4dcf5f103fe5f68b8eab95d28e433478517cd42b7a9
+c06/ops/reexpress-nearest-translates-by-whole-frames	reexpress-result	864	800375ac91fcde3598cf893a8c92e03a2cab969f17c3cf1cf6efd10f6ce724f5	5b3c29a7e96b0e701dd398e28cdf906daa55d181ffe47e5cf664d83abd2e6bde
+c06/ops/reexpress-negative-frame-to-other-rates	reexpress-result	352	d5b8db18ed070af0f124981e7303418341a5a6dc0f25990c644f959e7e5b14c6	1188e6bb70f2b4a2021164530d6d54c3efab6cde57e71361c3c2126fddd00769
+c06/ops/resolve-bar-0-span-4-worked-example	resolve-result	342	6a60f6c82168a785c097a36fb08e374bbaf1f5aeeb22fba448a4d422b1eea6b6	add640b47fceda2f0b6fef6277aff4c32cfcd7047f02ecf79061a78aefe23d34
+c06/ops/resolve-bars-minus-1-0-1-layout	resolve-result	798	9a811530bbee9803cff22ebfb3018d95bc8886e5f5b976b69f8e5a6ee88146f4	fb1b12fdc41b31aa8e84625b1ebe33de05a982aed9d18b2e9e85898b19a096d7
+c06/ops/resolve-division-reach-in-bar-0	resolve-result	321	f9dedc8d6cf23d2b006034287a6c6a6fc3f97b8c8415ad670ed5e312b0ee2715	441a3ce2ab73ffee637291a736d2e646e91f25d772012802cd92267b5d5aee2b
+c06/ops/resolve-floor-bar-minus-999	resolve-result	330	8cfef5e7112dd18538b868a554f1119591865688a042793c467977cd579711d9	4b7905e6cb0e025d77db183ed4c895ec2efb7b3226a51c9cf55a25ed70d1a3f0
+c06/ops/resolve-one-seventh-of-a-beat-before-bar-1	resolve-result	348	fde97fbf439b0565802dac805537c4ea5a0f10f61471935d3f4a2cccfc925511	aa6134583e797bbd51787becb865d5cdcb179a0ddc8d555dbbb38db1b3479070
+c06/ops/resolve-ratio-tempo-bar-0	resolve-result	328	7a1c9324423bcfae880ae8d84bb77364e476fea254cef4eda14030ac102cc10d	5d857262fa72d63bae821fac8759dc4bc9c2a95eb6110cc51b7f11e6986ca40f
+c06/ops/resolve-ticks-at-1-5-frame-steps-nearest-frame	resolve-result	1099	c397d15eab2e221acdc8767931a596345c0e463aed5dce525176201ec1e4639f	5cc92960c5df7323887deaf75054061f8f17c3990f57348a6baef16e1e70f281
+c06/ops/resolve-uneven-7-8-before-origin	resolve-result	638	3db1d8db822ad05410851df674a81ccbe7d09415b83ccc7c9cd4359c8b5284db	13803564da946f014c26ca80db28100bf0f8951170b6da9646f10b92dce635e4
+c06/ops/unphase-anchor-before-origin	unphase-result	1128	c63f9709ce64bfa2c73cd590de45af76cc99a1840bbd4e1e84f7c4c7a378c0b5	5e2d8144e0f5e93e1254a0d0fc47172ef807dbc606e8423e3b63c3bb65153396
+c06/ops/unphase-before-origin-is-answered	unphase-result	1229	41f5de74265e6822d86a8457dc7a688baef9884fcd78336c69ba75be05031259	ea89c8c1df7fb8a5938348d15d9a64e30cb74b010a504b32e76af3e5a4f65ebc
+c06/ops/unphase-cycle-in-spans-uneven	unphase-result	945	060eb241873b42593d53803c1ffd674fa72f0eb933d10686fe01f83082ffaa41	aa4fdf6477cd757eb9f854d1704af1c9c450ae95a93ad035c0237c21eb5ea78b
+c06/ops/unphase-reaches-the-floor	unphase-result	678	d5dd735d862f137a12b2d47b2f399aab34ba42241440080691b7dc93ac0617ad	9d3ab4eaba781d044d6da3081ce8c128792dcc3ce7963e162098350106ae31a7
+c06/ops/window-across-zero-division-2	window-result	2098	aede0aca2144b260e407075eef26be2a342860c74bb17a219e0e707f82deb90d	1e79610bfb8ce303104f948bf6ae3ca0282272256af0ffb59b1e5a7ee5007e43
+c06/ops/window-at-the-lowest-start-by-nearest-frame	window-result	443	db66350441e1ab16b335f16d09a11facd4e412e51c6b019ffdcd840dd1ec7808	8cbc5093cdffc2e0785af3099d08097901e92cf7167162a62cc9b79fcebc23a3
+c06/ops/window-at-the-lowest-start-by-time	window-result	419	fe337731d9bcc406c3ee1bcd228acc734649591d48ff7d6000be55e847b9b76b	cfccdf5dc62e2d447566b2589a229fdde8e7819a799e69cbaef19da5f9bfb8e6
+c06/ops/window-small-window-in-bar-0-of-a-huge-grid	window-result	3516	bd8391e3270250ecfb0c3ebf938fbf8a4713c852772a8c347430e4764dd48edc	c3b2a1a3b718857a258025db46d65898d89ff28cc1baa4e3e90561f533840880
+c06/ops/window-tie-nearest-minus-1-0	window-result	408	87053e14f20cb189205bcf98536fae34e70bfe40e936a7adf9ecee25dcd0cf78	0ffc19ab98be4e257de7623f907e5664b5d2aa6b188e8847906b12e1b92459c2
+c06/ops/window-tie-nearest-minus-2-minus-1	window-result	148	865a8ef765a47cdb0cae07aa620b7c69c8835bcb0065e072012cd0ed5bbf7fb1	fe80c7a3bab5c83a89959879b900d032a2c1d6c7a368b9565e846e1811ce7a83
+c06/ops/window-tie-time-minus-1-0	window-result	147	c576b2e9c090c7e66d4c442d2385846e35eab6226fa80ff2c65d762a1fba1f89	f318f58a79134cad80b80917a7d80adb446a16c8117f9cd3f0443dd8769f7afb
+c06/ops/window-tie-time-minus-2-minus-1	window-result	389	46724adeca428b3ed826ec4e7b45921fac19f39123dd495c5d01c547532f953b	64d5fe8bae362e36db7b4bb4df4f56c01d2180f64b4f775c44ccadccc722c287
+c06/ops/window-tiling-left-block	window-result	9980	5d65eb40d3a26e26c693ba612671e3a10e90f146d71d8055ec477c62a25a3771	e6d1d8d315df8670306542c64cc6a0808364c408de9b823030012d76e3f928ba
+c06/ops/window-tiling-right-block	window-result	9851	0c6ed7359aee76419ba364bcc0dcb67abfee5e997f9ca540a3b96e94448b6994	995b2fb08d15738727c98256f9e7f4389fd31e962e95f13310b08738abfe60f6
+c06/ops/window-uneven-7-8-fractional-bar-line	window-result	414	92944a25eb2e28266d2385f65e434d6cad2319874de72fc8e9aceaf00ffc6e6d	8b92568026a041737e60084083cfd257c08b765b1f83ac167340894398d0ec56
+c06/raw/count-nearest-below-the-lowest-start	error	200	a57e101e878f3aea651bf159f6d98eaf66eec4a3e1718f9e095b8ac9b03dca71	10ed9ccc6a2a20a14d1e7f8bf0808d263bab7c6bbe1fd36582be5cd8e4a9ba55	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"window.firstFrame","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Window first frame is more than 1000 bars before bar 1."}
+c06/raw/grid-start-bar-above-the-limit-is-unchanged	error	175	b0744e448987c8902b6f383048ef99bb9f7dbba725d18319734b2c522bcff791	ae043a8290fdf22db6c396aa42852e4249e947d5cdbbc8631fa095f2479e34c4	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"startBar","limit":{"name":"start-bar","value":"1000000"},"message":"Start bar is above the limit of 1000000."}
+c06/raw/grid-start-bar-far-below-the-floor	error	182	46942edc393a4d94235b4e9e71ad24401189edbc7c9986e3b494ffe38975abbe	f791bb1032c9869a074363a1ae3e5f1b700bc655089be4dbf07f6c4346295908	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"startBar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Start bar is more than 1000 bars before bar 1."}
+c06/raw/grid-start-bar-minus-1000	error	182	46942edc393a4d94235b4e9e71ad24401189edbc7c9986e3b494ffe38975abbe	be56964da3b51867b2d3a04bc35870e0aba8683eaaa8f0712a096f3d45fb1f91	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"startBar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Start bar is more than 1000 bars before bar 1."}
+c06/raw/locate-frame-above-the-written-bound	error	270	7de83f3d3aa2e74620254a1ab3ac9670fdf663a22b9a9142d39be7e480aa754d	22a5978cbc41002f1a65486f5280d51dec5e288e66a5b00a773a996f39312892	{"kind":"error","version":"0.6","code":"unrepresentable-value","field":"times[0].frame","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}
+c06/raw/locate-frame-at-the-largest-magnitude-is-below-the-floor	error	181	9b0ca84ac4c7737ba43160cb899c2dd938da5d815a14d0c54077dc450351cd11	e8b8a28e6a537a189115c57f01d2a3bc78926d7d693cb93421888177ffb618db	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"times[0]","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Times[0] is more than 1000 bars before bar 1."}
+c06/raw/locate-frame-below-the-floor	error	181	9b0ca84ac4c7737ba43160cb899c2dd938da5d815a14d0c54077dc450351cd11	053f107f1b8dc48c63ec44d0115e6ecc54d8c54bbb85715687cbc1450aa8bcc7	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"times[0]","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Times[0] is more than 1000 bars before bar 1."}
+c06/raw/locate-frame-leading-zero	error	222	b6b2b75381e57f5218fb73e95593c6883fdb21901455dafabc5ca233aae32503	26b25bb1b9535845effbc413eed4f991b824f732f52003f989d264e919588273	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].frame","rule":"decimal-text","message":"Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/locate-frame-minus-leading-zero	error	222	b6b2b75381e57f5218fb73e95593c6883fdb21901455dafabc5ca233aae32503	806c9187598e1eeeb38c58930e258fef5e52e778305d91ab41f83e94e3fe3b49	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].frame","rule":"decimal-text","message":"Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/locate-frame-minus-zero	error	222	b6b2b75381e57f5218fb73e95593c6883fdb21901455dafabc5ca233aae32503	8c2493151840895c515873919263eea021ef77300a96f159208ee93238429853	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].frame","rule":"decimal-text","message":"Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/locate-frame-plus-sign	error	222	b6b2b75381e57f5218fb73e95593c6883fdb21901455dafabc5ca233aae32503	627bf14d0da18b6f030986946137cc07e5c5e2066dd1bbbda249d937a8e3e20a	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].frame","rule":"decimal-text","message":"Times[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/locate-seconds-below-the-floor	error	181	9b0ca84ac4c7737ba43160cb899c2dd938da5d815a14d0c54077dc450351cd11	08ae946792f29d39ce4a0edc7a163ac398f4c324af255dca15097fa2ccc8dc22	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"times[0]","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Times[0] is more than 1000 bars before bar 1."}
+c06/raw/locate-seconds-minus-zero	error	246	be904988100f02f2c42197081cccc74cb945b6878c2c308552c6075f7a4ef678	333f9d6acdbad477c123fff34041afc0c5362cbc8d5efc8bb80a0f51d2531393	{"kind":"error","version":"0.6","code":"invalid-field","field":"times[0].seconds.numerator","rule":"decimal-text","message":"Times[0] seconds numerator must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/offset-from-bar-minus-1000	error	199	051ac6faa32018644b2bf004bf70e338bd7dd4f62b847a32c435566afed77a7b	702aedfc4aea7e356787829ae221562c13c77dd22172c303d421001b17ea9e50	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"items[0].from.bar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Items[0] from bar is more than 1000 bars before bar 1."}
+c06/raw/offset-spans-target-below-the-floor	error	187	eebb87dd361fe224a52e5bba9749d521c6d4a382b93539bca683115f3b191aa7	e99e5ed402d7ca6334bcc91edf1896f16a5920cefc9f7d1af90ca3f632097b6e	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"items[0].by","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Items[0] by is more than 1000 bars before bar 1."}
+c06/raw/offset-target-below-the-floor	error	187	eebb87dd361fe224a52e5bba9749d521c6d4a382b93539bca683115f3b191aa7	5734c1ff9f109b06c0eeabc5c510066fcf6384ff26573856afb6c47200e35f9a	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"items[0].by","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Items[0] by is more than 1000 bars before bar 1."}
+c06/raw/phase-anchor-bar-minus-1000	error	207	72c31e05ed91ac6a55618c9e14f9d67bac4c7182c32cba3a53926ff64be3fb2e	c27fc42c0374493bed67b352b2d1107ec97f448629aed5965eda00f918b3996d	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"anchor.coordinate.bar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Anchor coordinate bar is more than 1000 bars before bar 1."}
+c06/raw/phase-anchor-frame-below-the-floor	error	177	6a86e52f9e05d9a55ee962185a50694f7ce64f9bc4539fb6a2704432f7776299	02bf53539e13b5db3955f61d4f3b4a94e6386448830054317535a3e0df501ccb	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"anchor","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Anchor is more than 1000 bars before bar 1."}
+c06/raw/phase-anchor-frame-minus-zero	error	218	ed4b7c9c9db2f29e14c48a072d4d186bcbda9edc72f90bbe475bb33bc9937598	0df72d99e2a2a9fff6e1fa228b6528eb3f69705fc8b2dfaeda9dfb587ee24d5a	{"kind":"error","version":"0.6","code":"invalid-field","field":"anchor.frame","rule":"decimal-text","message":"Anchor frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/phase-point-bar-minus-1000-after-a-valid-point	error	213	386c12a22af907d6d90d30ba1a5ae66b89c57493e31023be59412e4ab21e0dd3	7506e2271276ed47dcbe2adb7d483628296d09ba336a54e0bd5ce4f424b50d96	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"points[1].coordinate.bar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Points[1] coordinate bar is more than 1000 bars before bar 1."}
+c06/raw/phase-point-frame-below-the-floor	error	183	cf53e101a72bf23612462bd070ff1e5ffa127d70a74b01d87b433785f0dd7976	f7c0ca15d387261ce9f4cdba688a2f44b0022d2ad1e7fcc9aea4dce4ffc14f52	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"points[1]","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Points[1] is more than 1000 bars before bar 1."}
+c06/raw/reexpress-coordinate-bar-minus-1000	error	213	d34849463df3fa46744b845819558481c8ee942746efed6b55fda9d98d14e646	71028573d41f0892ccb17840cb5e6c33b4106a168dd2fcbd3981b222da6cd82b	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"points[0].coordinate.bar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Points[0] coordinate bar is more than 1000 bars before bar 1."}
+c06/raw/reexpress-frame-plus-sign	error	224	23ff530190c5e280e58b96c26abd05cda556fd09cbae8d46dce04795b5f02b69	b1cadc82c16ca1beedec6aa4b65c755b059d329797cb1ef86370365a7042b72a	{"kind":"error","version":"0.6","code":"invalid-field","field":"points[0].frame","rule":"decimal-text","message":"Points[0] frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/reexpress-remainder-stays-unsigned	error	236	a739eaafb00454a79eb9c50f5d9dc62dcad38fa13601bcffd7dcbf37fd0e4836	df66f955f1490e80fdf1d3a7e8ea786669a35a03ad2f7b95c7f4f4503d68d2e2	{"kind":"error","version":"0.6","code":"invalid-field","field":"points[0].remainder.numerator","rule":"decimal-text","message":"Points[0] remainder numerator must be written as digits with no sign and no leading zeros, such as 3 or 0."}
+c06/raw/resolve-bar-above-the-limit-is-unchanged	error	185	fe15b4e36f838e77d2f5fce9a2f26e462db5ce3f257995a92ebfc31313d385d3	c32e6670d000c37405cfb09930816727fbf901471e1014fa6e9a22be652e1d1d	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"points[0].bar","limit":{"name":"bar-number","value":"1010000"},"message":"Points[0] bar is above the limit of 1010000."}
+c06/raw/resolve-bar-minus-1000	error	191	bbae91b967bffee7a22752bc3beedde46027eaca69d5e72299dd331d10704d37	5b6891e8fd52c12d7d6dc89ecd8b68321dfadeaf9df10261b99b4dd6c8380b6d	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"points[0].bar","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Points[0] bar is more than 1000 bars before bar 1."}
+c06/raw/unphase-cycle-below-the-floor	error	193	722cd6fe03bb95d180bc7d50d8a3a0cd6b5944412bdebc536e73b4dd39863a5e	a936d195e4d03c62f2bb6c5386f307ceb37a74bbb73584d84e4027d361f0c412	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"items[0].cycle","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Items[0] cycle is more than 1000 bars before bar 1."}
+c06/raw/version-0-7-is-unsupported	error	245	3db0b300f95cd9abef3271c73a7565714634b3f4fe4ede5cb59699951780c98f	afd12739b5e180436b4123ad888886faa2b76eb0f15296b9bf1f8d8058f11d5d	{"kind":"error","version":"0.1","requestedVersion":"0.7","code":"unsupported-version","message":"Contract version 0.7 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}
+c06/raw/window-end-before-first-is-judged-before-the-floor	error	179	51652db90943208b15e922a561facd45dd2b5c25390dc7c87dd0f7c02b0a59b8	fc5ecaf6356e71c47041b866ccb9569b644736a51a040774c1d35e9c2cbe1f27	{"kind":"error","version":"0.6","code":"invalid-field","field":"window.endFrameExclusive","rule":"allowed-range","message":"Window end frame must be at or after the first frame."}
+c06/raw/window-first-frame-leading-zero	error	229	7ec692e9b2d38b83b930840806f1327d1b486a9cff6eff77519f627c6151c745	1b80c35525b67af18e42f6bfc569bb946994d72b84ea867044d79cc4f32da17f	{"kind":"error","version":"0.6","code":"invalid-field","field":"window.firstFrame","rule":"decimal-text","message":"Window first frame must be written as digits with an optional minus sign, no leading zeros, such as 3, 0 or -3."}
+c06/raw/window-full-bar-over-the-position-cap	error	266	deb6c36051cc9f324c00ed9a1834e7d5d11266df957b9ae208429412c57b19f5	63c7ff210450143f50fe2af5be1d86aa59cf521831a5079ae0f281e2ed6d03c6	{"kind":"error","version":"0.6","code":"limit-exceeded","limit":{"name":"positions","value":"200000"},"message":"This window would produce more than 200000 positions.","suggestion":"Use a shorter window, fewer divisions or a coarser division, or ask for the count."}
+c06/raw/window-time-below-the-lowest-start	error	200	a57e101e878f3aea651bf159f6d98eaf66eec4a3e1718f9e095b8ac9b03dca71	c26523b83b13970218a024d812a016bcc5150e6c0d3b6f59e0af7ca227bc36c5	{"kind":"error","version":"0.6","code":"limit-exceeded","field":"window.firstFrame","limit":{"name":"pre-roll-bars","value":"1000"},"message":"Window first frame is more than 1000 bars before bar 1."}
+live/contract-0.5/raw/tempo-ratio-at-0-6	error	245	3db0b300f95cd9abef3271c73a7565714634b3f4fe4ede5cb59699951780c98f	20f7bcc8c6fe4f2da11cc615f6a2504de0ce2a8d36d6b73c939490f70b152220	{"kind":"error","version":"0.1","requestedVersion":"0.7","code":"unsupported-version","message":"Contract version 0.7 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}
+live/raw/unsupported-version-0-9	error	245	a8a37bcd83f30e689d1e2d960af7b9fd04145660e2c4756a4e30fcdce84e7a61	e3db43460182961b9126d5223843cf711527ce29fccc2d09de80012e12a46c84	{"kind":"error","version":"0.1","requestedVersion":"0.9","code":"unsupported-version","message":"Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}
+live/raw/version-99	error	190	623bc9529ac2617e3cff26fde95f16a4355a2d492a20ee884d28b9c8ec1d1e50	982c612e16dee248325e2b2a6bedb096707bb05d156041f5c3cbf75bdd522ea6	{"kind":"error","version":"0.1","requestedVersion":"99","code":"invalid-field","field":"version","rule":"version-format","message":"The version must be written as major.minor, such as 0.1."}
+live/raw/version-99-0	error	247	76b6ad8da17b92d071e8138e6d27755e4493d127462f0d52591cdd80956b7e11	ff656e19887b053a06cfb0c47bc63d85e719306fba23f2cc5998a7f62b16af3e	{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}
+gen/grid/1	grid-result	7243	30ba6ce5ed67b62e7c3a732c5e7bc0f11d9c70bc98493d0fb10aa063a5be7ced	-
+gen/grid/2	grid-result	32144	ef7fe02e9ec578ce0bbf935cf4cf7a44d262b2fea242fa68dd1c2f8119de2e97	-
+gen/grid/3	grid-result	6833	7d1c62cf3b410694c8f2e4ea7149d97d2f9b35be4e75d5bfcb6505c02137dfdd	-
+gen/grid/4	grid-result	33558	e6e79995f460c923fd11a630d67c3a9865d6ba7b6190a46ae25d7c71bfb270d7	-
+gen/grid/5	grid-result	30747	62181601f10edbcdda4bb4434b1d12e6fa98ecbf3ea9ce47a70c0ce7d3e582de	-
+gen/grid/6	grid-result	53501	5a569dd4a81705d19ebc89d24d512837b498f7da45e8956cd0d541c1200db6f3	-
+gen/grid/7	grid-result	6990	800349452448330938e913ceae638c34e50159f1849f8badac22dba0648c4e1b	-
+gen/grid/8	grid-result	29518	faa71644380bb9994c89632322a25acde756071a2c9e8dfd3b573b06c98b9837	-
+gen/grid/9	grid-result	10600	af2f1021ef270fe46c3b7d399626b19620fa820f81f63c77b3d7802e24fce263	-
+gen/grid/10	grid-result	7014	6e947a5ea7249a4b4bc0f4dbd0686b9f99cd483ba3fe411e59bd96056c60b160	-
+gen/grid/11	grid-result	15435	cfbd950a56007c80983e19b46972b323925c966ae78f8ee57d9bf82a028440ec	-
+gen/grid/12	grid-result	5327	773a5b99eea93b91a794a59321e79d2bdf1bf79b0665a6cd8d09618cfaaa92c2	-
+gen/grid/13	grid-result	17138	d413ccf5240cc007621b96b91fdc99a0944d111ea0af77f4f1b4f175f03c677f	-
+gen/grid/14	grid-result	8633	ad289fbec36c2b8aa807e98de6bb73180cbd53a5af655764ac04d132549a17e6	-
+gen/grid/15	grid-result	18654	28a47e1de3a06991a692ce55be1c092cc5bd7286bf55053b220fc76330be3126	-
+gen/grid/16	grid-result	17043	c8e78415086bbc1f769234aa7c22e55d6eac5e9ceea0e70ebd4625066bc09c4a	-
+gen/grid/17	grid-result	16048	3a998ececbcd403806bdf8360db4617913a071e624edcfc5e1ef1d59d540d5f7	-
+gen/grid/18	grid-result	1620	0bc33e7919bf63f19f0f690df1013fe346695a0551932b4b69695ccf507c3788	-
+gen/grid/19	grid-result	4505	3c9ec16c76ddf8be6239b38915d9f4a5ebbcfc0147454eb4a98f1a65278b21b5	-
+gen/grid/20	grid-result	36528	d0bd95dde2b743775d497d86cbb0a2f08e413ea56976c64edf9ea03e08833b65	-
+gen/resolve/1	resolve-result	876	8949eb4b1b240baf714e36fe41f206dc31e2e2f7fb8a694de64675afbc01df52	-
+gen/resolve/2	resolve-result	360	98dce27f54e5d80327a408b4bfd192d61698051cdd57d783ba74c83abf590300	-
+gen/resolve/3	resolve-result	640	3c5f84e4e45f1433d87f980c65be4b681b80e40fd9ea2afd31a9bb74cc279ef5	-
+gen/resolve/4	resolve-result	629	7a911bc429f95ebd8c50466f8598b0450fda0e901172e187299619cf6d59866f	-
+gen/resolve/5	resolve-result	846	8e6358cd651a9684b94745b6c0613142d3cc8be8820486aeb1c900d64b91f553	-
+gen/resolve/6	resolve-result	916	a16315156e5452e44bb7ecc26d9470985f0c37843f8b7b14f8ae27525d46e2db	-
+gen/resolve/7	resolve-result	1269	d3dd652163c8bac5419e7e6037c50fa953f955083ec66fee796ffc23e30136c2	-
+gen/resolve/8	resolve-result	1161	934addb5a5f740426e5bae9d9be34ced23eea225225a9bc41f186882f7ae9105	-
+gen/resolve/9	resolve-result	1301	12b17aa035e2fba4b84c103d8395a062d0d095173ba0b99ba1c8e007d8362072	-
+gen/resolve/10	resolve-result	1156	8b340fd2e8637154a8510e4f8ea0ed1217dbf02fad93b735602db62e5c324745	-
+gen/resolve/11	resolve-result	1239	c7b56b5aeb3a5e44e9b76ea90f6f6bec02b8948732932498de374f6405a62648	-
+gen/resolve/12	resolve-result	607	fab2ba2c739bcbff1ae47cfe9a5e43f2aede74985b4539f5a61cee516dd56dcc	-
+gen/resolve/13	resolve-result	330	3307748e9568c849a7b89159ff1df5527a8f2bb2d0f1c30f7776a1d28fca961b	-
+gen/resolve/14	resolve-result	602	2ef445580ddb894f133b9738b1500e4b07afda113391de887eca4a0938752e53	-
+gen/resolve/15	resolve-result	591	30d10a951cfe9a0de4a3014f55e3b173c3caf89151bf66c0d816b45995538391	-
+gen/resolve/16	resolve-result	350	a370a5147937a3e211e4df9604e981a5fc199aaebb058cb96419b6ff511084b1	-
+gen/resolve/17	resolve-result	602	310e09ffdf7403a8148aab8d8a0616aed605cd4d3cf0b57698f3aa9199a964bc	-
+gen/resolve/18	resolve-result	581	a37738f8f1aae49ff39a5703a3a8dcdbf39d3bf581964b5fd5fa5095d8db87d2	-
+gen/resolve/19	resolve-result	601	d982f9e6ecf5989f4bcd5f00688fb67618c23c28820a0f91b3dfc3d4aa0b4fa4	-
+gen/resolve/20	resolve-result	357	f6a46490da16feecec73e598e1c7fe85f790f46b212f9b50cfa772a9c180df47	-
+gen/reexpress/1	reexpress-result	1319	d34386f99b64cb3f1df23d74e71ba862b7723b71c159b099f431c2bb819dcf71	-
+gen/reexpress/2	reexpress-result	733	e3011b7f685d6afd7103a526fab673751d25980724dc7fe8a4b81a5c3da5d52b	-
+gen/reexpress/3	reexpress-result	1195	1fbc0e9b4bd425511cc2c289e08e312325d0dee185efa53a5201f8e1443e3ae4	-
+gen/reexpress/4	reexpress-result	1146	efe599de38a9d223d167d96ef6c826b4216a03b617a1b61bd9b8fd3581d4b28d	-
+gen/reexpress/5	reexpress-result	424	ff201ccab48d39618b8142a99777ca3775fd43f0a171c5761fedad91f390c4e9	-
+gen/reexpress/6	reexpress-result	1987	6e8e1fb1ee9d6a05c3da9ca1290501d62bd9094b66eab12aebbbad3d08ea3513	-
+gen/reexpress/7	reexpress-result	554	de7ad143b5007f805d182d79dd18a8e3850f8c3dde9e6a469ba66ea34f8f5a14	-
+gen/reexpress/8	reexpress-result	1034	b54954d81463421c225279e4c8012e0082ec6cec6f9ebbd0b23922849ef30d9b	-
+gen/reexpress/9	reexpress-result	675	ae590b6ae4b61e1779f71277a2514d3bbc90e5d04cbf5b1bb7741370f0c1cc57	-
+gen/reexpress/10	reexpress-result	848	5af315fb4b472e9e67788a26b16182f74a88cace63bd575c6954b25a79d9b6a6	-
+gen/reexpress/11	reexpress-result	1384	96616fd7f5f7301cb9ee881d954b1effe2f0b45f19d885853bf2c95bb7a65d57	-
+gen/reexpress/12	reexpress-result	667	ba26854b4a0467df17689bb94bf55909dd32d36370ef22e5cd340fd9286fa122	-
+gen/reexpress/13	reexpress-result	969	e6b22699afe84f43ec45599bfce341461505e80575ae99c7c9c6f3c8eb20dbad	-
+gen/reexpress/14	reexpress-result	545	2b4f81bdf61b2a32563be2096cb10348c4499edb1a8408e99cf7ca97c6474f5c	-
+gen/reexpress/15	reexpress-result	1285	84f390851335bdd94cfcf0d6ab426feb46c9a7d91721a6232a313d579214b0e5	-
+gen/reexpress/16	reexpress-result	931	46583379ced981970a172ae0d295e9d963a329c26eb91ebf230bd1e951d81d16	-
+gen/reexpress/17	reexpress-result	656	7bdbc7e51106161334beb8ed190ff2fca1a50d09ef848185104679ad29b3587a	-
+gen/reexpress/18	reexpress-result	238	66580c415695503bb213636af482986d4be17c925f8145a905e91a4af2b8f34c	-
+gen/reexpress/19	reexpress-result	706	fd045758aacdb19c55b674c39b287dfe983153050f01517729201dc0db703a3a	-
+gen/reexpress/20	reexpress-result	668	3ee16c101f1341b42fa35ac40d5ba85120a8db9f5f9aa009ebbf560252f24d86	-
+gen/locate/1	locate-result	885	cba603ad7fda26febd33dfa2dd3e9fd227eaeb8839b6e29cfaf45c6bf128e2ab	-
+gen/locate/2	locate-result	2419	1b701263c42af585cb97441a2c5597753737574ab1cd7222234b02d81c1e47b5	-
+gen/locate/3	locate-result	1463	2220dd9a8fe6f1d09261685f3796f8de9f2b78ac13cb3b7f75269496690cabe0	-
+gen/locate/4	locate-result	2474	e96ddd66b3d928b845b8edec176428d455c7df3f6f9ffae69a28a02657be0337	-
+gen/locate/5	locate-result	2506	66816f8ada4eb32774f1ea7fa91fb6a731d9eb5e736c3a363cab7337e51ef6db	-
+gen/locate/6	locate-result	1245	1decdb0699ec9d6584e9d791af1d5ef191c9db920f9674c69b1921478fcedb4b	-
+gen/locate/7	locate-result	328	e86542af8984c38e154fc9a4c4db5efd6190974d15c44a0c27f3963c87cefeee	-
+gen/locate/8	locate-result	1806	11580dd114a793f247f0d2964a2907e4f16aa1e3370d0dfab161eca0bfaf6516	-
+gen/locate/9	locate-result	365	db8b18fa7d66cac65945c59501cdb942ca623dd12c8d4c3de166587954ee6eb4	-
+gen/locate/10	locate-result	2416	12c6e3876ad08fd5d807c80bfd99c4993d21f022ccd7601479bec2b90a7f99ed	-
+gen/locate/11	locate-result	706	45597a838301fc578a78cebc1d62b6d025409672750c1b23567d0b1d7ff86fcd	-
+gen/locate/12	locate-result	1216	a61f67a52aaba165b46277ffb1a55ce0e3db98d7533db9f61a30735c61f1363f	-
+gen/locate/13	locate-result	1946	0d2a44a51884710d0ba98e8e951ae80f60ad10631a3efacce288ef498ba9b8ed	-
+gen/locate/14	locate-result	353	59a655ea70203ba8e322dda804a22a84e3771f65682c0aa913ce14830b9acd47	-
+gen/locate/15	locate-result	1877	00a5b31ee8e6fea3df71052a1f900ae8aad0e4d204645be067ff6d85457fafeb	-
+gen/locate/16	locate-result	656	ac6812ef2c1af2a3c615418f91f1bfa765a05e887c33c98d2c050f57d578987b	-
+gen/locate/17	locate-result	631	277a8948ffdc37cd7b883cd1a9d32b426c7aa1f39feb2684c60802b122af765d	-
+gen/locate/18	locate-result	347	63f66dbd37327e011859cbbf42c2810c1a503dfad9cc51c7d3f248f664589978	-
+gen/locate/19	locate-result	2431	e79b45fc5d9a6ef4e0c3f45db3e4ee6b4cdada09d8efff21c98a03ffcab033d3	-
+gen/locate/20	locate-result	2416	5448b035dad4a63a6d634fb5049a88eda84d15619559045c319fb14e0581f21b	-
+gen/offset/1	offset-result	330	d2cef08220eac5b03df20c7c268fbd0f5e9a8f22e032e3681fb9ac236118df3f	-
+gen/offset/2	offset-result	688	25dac0320955e82ba57cf2db8e2c3e757fbefad44b9b7ce0b082c282bef756cd	-
+gen/offset/3	offset-result	640	caaa5ffa6b860c3d0a305aacca4bedaf044e8ce560fb547f9e7a6c07cb66941f	-
+gen/offset/4	offset-result	608	8f6b603ce7c5daabe2fb5df3a8d28da7b9272207d04e1b308d91ad6ec737b43a	-
+gen/offset/5	offset-result	602	f486d9d647312683913044771d092e400ff10749dbe3679df41dfe24a273becb	-
+gen/offset/6	offset-result	917	fe0c0369cd07d570b54b1a9fb5eb1e6a03fa4158af1a553608d7b91283953f34	-
+gen/offset/7	offset-result	329	c4c690b098830057e5a926c713da5f9029e8d029ae73f5164bbcf8a7824ca0b1	-
+gen/offset/8	offset-result	362	8d33d07ffa03f67c10fd3894a99a5bec608a90022eaf70c0d761946d271242b6	-
+gen/offset/9	offset-result	893	c22ba4e932d1f62096bd797121c81c7cfdcc4993de6160647dea38eda66a8108	-
+gen/offset/10	offset-result	607	5b701cbadc28e61879102c8721d69761dbef3a0e2b9368c8cfdae8ed06a65847	-
+gen/offset/11	offset-result	366	27bb131a4b58038142189554749ab6104bd1f7020d0978e27aa2a3e2fffe08e2	-
+gen/offset/12	offset-result	669	731fa0bed8f4ffbe3420424238d5ceb9f9f8061a2b375c034ae441bc50b0ec3e	-
+gen/offset/13	offset-result	969	4f1aa83db7152258756e603221d61d74edb20cafddd15d4de75a0bdba8b7e0a3	-
+gen/offset/14	offset-result	368	8da80e7150fd9377c0046026888d6a7cbba6a62d074a03d9fc5a63e5bc1929df	-
+gen/offset/15	offset-result	324	e16c736795129f970fea13870e8d42b5d9dda53ef7549b06e5409cebfc201dc3	-
+gen/offset/16	offset-result	855	1f548d6f3a0980f0236f836f41f476c9767c816bbce85e386a0f4236e40c827f	-
+gen/offset/17	offset-result	817	f7779883dc3f4aac9d20ed91ce56e1718c77cfc533bbe2e968d48cf40a893b15	-
+gen/offset/18	offset-result	363	33d3174087ffad5e42ffe003db1a3c9626c3e1d07a03646ab2d1e874e6c07e1e	-
+gen/offset/19	offset-result	927	6fa67a78ccbe1629609f7b1b2f141e77ddbab31f1d1278c0a46525ac7dc8b5c6	-
+gen/offset/20	offset-result	341	d8343a1d703ea00ce8ebac07ba3307a8220e127d6c34e18ed8a81ce11666a69c	-
+gen/window/1	window-result	161	fa9d4250e20db7b25e02b66a585b0aea682f33a99b245eda6760a29e855d50a0	-
+gen/window/2	window-result	1693	36006bdf8022889a0e31cf803d006f3091b18afbcc3dddb87373f0088bc0aa06	-
+gen/window/3	window-result	160	c14bf2652b789e754342c2ed19c7e7554c2d69010036cbbba3a8b05ff9c39bf9	-
+gen/window/4	window-result	451	4dd117e1f2e6b27b87441c9450380a53032a40efe7081e4a44a762dcb76a4bf3	-
+gen/window/5	window-result	661	af7bc26fead251808861a1b115b5b65a0e663027d029e95162c830f3b4e1bc8e	-
+gen/window/6	window-result	710	86f247a088e2edeed25eb988d0fe5e38a6800756dc0ae206f029d5de74042401	-
+gen/window/7	window-result	162	c463616b747cc11e8a293a954e99e661815839c5d505490b2167cee3046ec8d7	-
+gen/window/8	window-result	660	f9d82917a837026b96ffd16bf7d7201617cea0e80d7027be37ae3096896314bb	-
+gen/window/9	window-result	2808	e1021b03b67d50b5aa2ff9d8f33b175714a558bb9b62862731188b27971c5b6b	-
+gen/window/10	window-result	1166	27e117f7bd2dfa26acf97d660de48e0a7a05c5fc0ea69d571d5fedfeaa7048ec	-
+gen/window/11	window-result	159	07e1a44d013fb7a2aea329653642391e69a690438cd7c89b82d2880dbcaec20f	-
+gen/window/12	window-result	162	2efb1d30dced4b8bdd3e3f3dab6e522bf9517347f08e9657bf1a72cee8efcaf7	-
+gen/window/13	window-result	419	add7c14d6bfc43840fa7167c5918903c83e599c56471d5272ad5ca9b09b15914	-
+gen/window/14	window-result	162	2e284355426606d4c49fc3b2634ae516de9134656482c504a2e411b7faa0017d	-
+gen/window/15	window-result	159	adb581df99728f12ef4fe8213afdf2ab74313424e20431d5eb9ee3252fb9ddb0	-
+gen/window/16	window-result	2462	77d9fa52757d76b2d3e498a416425f4988949cfc949c88659f495e255231b932	-
+gen/window/17	window-result	909	bf25e66ab06033fd98ca83f99e38d656b878d57d1551fd957cd246070435278c	-
+gen/window/18	window-result	161	8148a6b5af81d7f9d2d4c7256fa60c77b047ff464625ed1e59bab5f12a7d13f0	-
+gen/window/19	window-result	161	a2b4d8081f0f4628bad740fd8deaec6a580701f01cb74bb82ea1df045493480c	-
+gen/window/20	window-result	5298	18b28e12a71c15efed132210e6e44e5f1c639a645ec29401905ae89e6db86070	-
+gen/count/1	count-result	158	447f86f6f12afd1e5b1f9ebaf42872ab8753aa7f726e38ab33f1ef4b00a5e13f	-
+gen/count/2	count-result	158	bc105b3cffbcda52a35a4ffbba1cb9ae8871257452c7986bdb1516d50cdc6e40	-
+gen/count/3	count-result	161	d0141f2f859905c335edfde8125336eab7bf7c96d5390b5764f20e4b9ad03e06	-
+gen/count/4	count-result	157	41e13d022d4ef0ca99b1fcef87d681fd9ea6f910744975e6e0841117dcbddfdb	-
+gen/count/5	count-result	156	30c58d9b3340d7e36f888e47ec54af9fd6bf38e8abdf4cdb8d1a551fd6515ab5	-
+gen/count/6	count-result	161	306d3b44a3dfde9567be3c936bead610d9352f31a66ebbcf8a09016cbed9eed1	-
+gen/count/7	count-result	158	97b817340ffd3aaf948d0a23f449721184a44ace8c1b24d4d351c6cb085af3c2	-
+gen/count/8	count-result	159	57d87430cd847d8de60b118ef07cc93c54b9d16d55741af72c6bd0e9054305ed	-
+gen/count/9	count-result	161	9480edd1bc7a2d9a7befe161181be84a77f0702185d8fe8f8e2e77246e018d07	-
+gen/count/10	count-result	159	87bf7b35f92f365a532331eadcd790f7e239dbba52bf388bf7cea236943821d8	-
+gen/count/11	count-result	159	e01f2c420ee7563f6bf80bf671ff975408edb78f56e5db7296953b92959eddf3	-
+gen/count/12	count-result	159	6c030c8de9a93dfd2b904f1d27b9573547659b5760ced6c8e82e9d663f07b0bb	-
+gen/count/13	count-result	159	33243ff0c835065ea62a70b69f788183b63d329dd471375d785451022843fe48	-
+gen/count/14	count-result	161	658283fd8e5d26fe795d920288642997ba9094c6b5b6a0b96e10adf1464e60f5	-
+gen/count/15	count-result	161	616389e080685737bb13151accd62e5436898ebed1cf569463731ab264a012b3	-
+gen/count/16	count-result	160	8ebf167807898a7164f7561a56a3e088c3573f63b4177673a8683483da1c8da9	-
+gen/count/17	count-result	157	91df74f248cd7f530e1454282d36dfe206da11ecee9add71aec684f0127303e2	-
+gen/count/18	count-result	158	dcb6c82c229f62b70e6621e64b8fc8f10942109033db0671b864b1c98fec6eed	-
+gen/count/19	count-result	158	7181aa791022eda1758bc8f749ac5505e25157e629c2e2b22014cc31db82cbde	-
+gen/count/20	count-result	160	05cbb1038b1cc6861adebf4126527f04a9ce0cdaba1b1f59c50b5866976be6dd	-
+gen/phase/1	phase-result	305	57ecea35d560555f6ebe492457b5ebf0b8434e7be4066f68eb3740367ea2bc84	-
+gen/phase/2	phase-result	286	ef233ec09af5d04b008466f4e254835c9a01486d583a06b637095c3f1477c0b6	-
+gen/phase/3	phase-result	714	759f87403195e941a259bac3b657ef4040494763d9f7e3056c80580457163884	-
+gen/phase/4	phase-result	287	7b0219c47c5237fa6bf65962b73200957d6df5b5d8d6f447cf8b2523d22748e2	-
+gen/phase/5	phase-result	735	19948d0bc816f1f5fa6466df694cafb3edf1817da6f61df09a4bdd0b2514ba12	-
+gen/phase/6	phase-result	565	f1dad973c2d8062718056d239b4c31e5fe404dd78e5fb41339da59f599f9993c	-
+gen/phase/7	phase-result	291	0fea40f08d65c31e8df67beacc06a3101b0a32ad3cf85cfb0ae647552aba016b	-
+gen/phase/8	phase-result	725	d8bae989ccd4b6175aab69a4f461d8fc7250c518adf9675605cec35ff0f05ba8	-
+gen/phase/9	phase-result	572	c3bb3d5ddb1e52b327d42c0755e037537608bceab813756c5c9c1c5b7a793717	-
+gen/phase/10	phase-result	852	2ac7bdafd0a2e512b81edb5f276b9ea1e9f6afd3a7fa301ce8527ed852fa9b74	-
+gen/phase/11	phase-result	423	bfe804067d15b180ea7c66499b9c568a4aa5cdf00a1a838401430a6a6b1c6a11	-
+gen/phase/12	phase-result	291	82975638087e61f67b2575a2df959f409ccf3279da2adcc3016c186aedbd1670	-
+gen/phase/13	phase-result	846	aa3d32c81fe27bc3b4372ae6147ac3fb41abb2d75885fe9bdfd5360e8b8c0824	-
+gen/phase/14	phase-result	292	93442ae96f685e23e6b0d152912116ebf87ed8fd20fa502f58ba19d661dfba1f	-
+gen/phase/15	phase-result	706	452cfa56ab96d9d006cc3ef53efcab5c3956e2b4b1ff93781aaad28174cee3db	-
+gen/phase/16	phase-result	327	028fe7409ccf1892e496ec94596965f3fd23510998a8e2693680951e66b03294	-
+gen/phase/17	phase-result	877	94b66f3881e9d357cdfc57bbb6be1cd1f6c5d81916091b99d5bcc30240588955	-
+gen/phase/18	phase-result	438	8a978d95be0c038fff1893dde3d1eb700b69bd3bd1b58cef78f9f94d4682ec79	-
+gen/phase/19	phase-result	854	8471aaaee5a8b1cee84ec4ec3b8ee5dc07a9b65bfe1b6aa67d85753aa13bc584	-
+gen/phase/20	phase-result	444	1d39532a7af678f4bae45161541aa01febd9f7c53cbf1d71783bc3b64ca70ba5	-
+gen/unphase/1	unphase-result	1160	b8b08dc47730927e264ecb358b714086853fac2c8fbb257a578e82fa975ba626	-
+gen/unphase/2	unphase-result	1241	e428268e73d374e741e7a41457c21bdad408dc2d1c12661e3101b07705657a8d	-
+gen/unphase/3	unphase-result	473	582f919b6ad5a04646c921130654ab66ee8ce71b1d0495ec55e04eca4a5aa0de	-
+gen/unphase/4	unphase-result	431	f11ffd90882ef611cab2f08bbe5c82a958741ae6fc25892d1a935dd75fa1fccf	-
+gen/unphase/5	unphase-result	1210	7e994a8898059133e94fa6c96463aa0be6b03522eb555cefabec79ae8cd93717	-
+gen/unphase/6	unphase-result	1247	884c85b1589d978f6d069b200c1b608e6df20816dfced08f43a39b328f1d28dd	-
+gen/unphase/7	unphase-result	760	bca9f6a95feb690b21bb8c309176e8732371df0c9d868f2b4e6c79a1f0f59cf7	-
+gen/unphase/8	unphase-result	1261	e3cae5677083cd0800ee16f5d1e8f90d82d378a19016dddce1dcf9d386e5b062	-
+gen/unphase/9	unphase-result	446	a2ee507e9e19f25fd0650cd909180a4dd6b70bcf1aec298399cca92c8abd3d19	-
+gen/unphase/10	unphase-result	690	9d6cb0c505713a250b2aef2f50e187534ca0b6d00d3dc4bea62220a694caa0e8	-
+gen/unphase/11	unphase-result	462	577281a24a9bfb8a99d44f2abdd1636f563a631ac28618dcf9a1d3cb1886dcb3	-
+gen/unphase/12	unphase-result	771	2098ba9314a2cc225fbb69350b0aaa1af1b21390e0c27396574df74563923961	-
+gen/unphase/13	unphase-result	678	9f4e41d299f29bae71f56be162f453f01baa33ba230824574e08b64905a645d2	-
+gen/unphase/14	unphase-result	735	2174de08d6a1610b41b4f70743c73cf9bcfa33b4b5696cb8cc04545886605cf1	-
+gen/unphase/15	unphase-result	1240	304138aaf8204eb62b0d5dead499eca2a10b5ab8dbf60e369f309cf14b964400	-
+gen/unphase/16	unphase-result	1238	1921d0a95640608c5767f369feaee159059dbe1a59258bc4f05549a52154d33b	-
+gen/unphase/17	unphase-result	996	27e416e5a4f0f696e4aefccd2cd8b66f49c96b5bb4201575de6d686fb7f7b5e2	-
+gen/unphase/18	unphase-result	1176	24b6150cfd49e86d1f8b0a78ed7dc93ceadbd1f89118e6801d3450e1811a671e	-
+gen/unphase/19	unphase-result	1257	67071e922ca56f1f9e3303fc27d7e78dc942a66a97f93d981bf74092ca0f0639	-
+gen/unphase/20	unphase-result	716	4bade1921555d632d541815d28681be065b823297dc34ec54ee9eeb649343584	-
+gen/coincidence/1	coincidence-result	1511	f3d8384359097b7edd8bd672913d38463a377b6f54e49ebcbeca73a777927b87	-
+gen/coincidence/2	coincidence-result	915	80ac3feaca024b3d96943376854b9df8b66d99cbd1eac3fc6c4991136e70a40f	-
+gen/coincidence/3	coincidence-result	624	8c81f42eb8ab074fbac4a007791a9e387c90e304f3c1b2b5a86600247ac3524b	-
+gen/coincidence/4	coincidence-result	908	51ff03dda319b502e17a7bdd71b8b0a10a76f457957becf319c1140913961afa	-
+gen/coincidence/5	coincidence-result	450	497a6667a733769a403f4271ba652d4261b8ada6278a5195b5179b5a23725e41	-
+gen/coincidence/6	coincidence-result	1500	f591a15399e934b8827609c0fee3c0dae5a848821a4c8788d5e5222144469c96	-
+gen/coincidence/7	coincidence-result	995	fff87f52a3899e5ee939d18ea7c58afa21481d973922e0644bf70a2f5f56a2e2	-
+gen/coincidence/8	coincidence-result	1645	2f8ccc59fccbf6ffbe3efe03bde8b317a03bcae6c7a19cf9cf384613dba3333f	-
+gen/coincidence/9	coincidence-result	418	62702dfa48441c69fa23e42d1f8973e966acebca209323a5e587e3d555e6fcaa	-
+gen/coincidence/10	coincidence-result	959	19ed50a43a47cfc152303c15de48b6d587d0810db2017894c77110a09c142cbf	-
+gen/coincidence/11	coincidence-result	930	65ce7cd3dbec0057569f8e02c8826f23805cb1aa3a87708b74b0e3715380373a	-
+gen/coincidence/12	coincidence-result	1156	86cdee90b5f4ba574d1c6099cb1c63828e64f47a335abadcce582fe550e74b48	-
+gen/coincidence/13	coincidence-result	420	d451d36840682968611bec5cee68d05b2d60921247080046add082d627cf208c	-
+gen/coincidence/14	coincidence-result	911	dd75d2383a47fb200c30c028154b668069fda4dc65296727106042190bf57ff4	-
+gen/coincidence/15	coincidence-result	659	f5f0dc694b15e331a181ea0f4b8a900f73643d52cddb702199b74d5191500db7	-
+gen/coincidence/16	coincidence-result	187	9f2b9142c32c299fcd43c0b69870ac666b21f7171201ba8d87dd7dda7da7102f	-
+gen/coincidence/17	coincidence-result	1018	fdf691f5d0cec1405945711c740da499fe6b4f3d6ca1c47cad666263f16c932c	-
+gen/coincidence/18	coincidence-result	970	116d9cd191e5b15f7a47a07525e96ab24e97337ab641bef037a4ca8aec3a1808	-
+gen/coincidence/19	coincidence-result	902	1c0e0ef5b7202ddcf2257c61cc5f219cf568c88e7b845036669b4ef2322eb5d5	-
+gen/coincidence/20	coincidence-result	1680	27ed39a8c6230576611166261b609a2797a3d6a91fd6d1799e6ceefd7057d245	-
+c06/changes/grid-empty	error	171	874715479ec4450f35a917abc1b939dfb04266e9f4ed5a40f3568517ba73b3e4	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field this version does not define: changes."}
+c06/changes/grid-valid	error	171	874715479ec4450f35a917abc1b939dfb04266e9f4ed5a40f3568517ba73b3e4	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field this version does not define: changes."}
+c06/changes/grid-malformed	error	171	874715479ec4450f35a917abc1b939dfb04266e9f4ed5a40f3568517ba73b3e4	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field this version does not define: changes."}
+c06/changes/resolve-empty	error	180	7e76ddea2b9a7107208146c6672c9f5fe3ea6a38bdd6d29d26f5723a26b7bdb7	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the resolve operation does not define: changes."}
+c06/changes/resolve-valid	error	180	7e76ddea2b9a7107208146c6672c9f5fe3ea6a38bdd6d29d26f5723a26b7bdb7	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the resolve operation does not define: changes."}
+c06/changes/resolve-malformed	error	180	7e76ddea2b9a7107208146c6672c9f5fe3ea6a38bdd6d29d26f5723a26b7bdb7	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the resolve operation does not define: changes."}
+c06/changes/reexpress-empty	error	182	e628ef8d9177d0e9eb3ec3524c63fba90be42562c824ccf208025b525333ecb8	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the reexpress operation does not define: changes."}
+c06/changes/reexpress-valid	error	182	e628ef8d9177d0e9eb3ec3524c63fba90be42562c824ccf208025b525333ecb8	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the reexpress operation does not define: changes."}
+c06/changes/reexpress-malformed	error	182	e628ef8d9177d0e9eb3ec3524c63fba90be42562c824ccf208025b525333ecb8	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the reexpress operation does not define: changes."}
+c06/changes/locate-empty	error	179	1d49ad5fe157ea1fc50645acedea2342f65e224bc4ad2c7673f3b2294093feee	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the locate operation does not define: changes."}
+c06/changes/locate-valid	error	179	1d49ad5fe157ea1fc50645acedea2342f65e224bc4ad2c7673f3b2294093feee	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the locate operation does not define: changes."}
+c06/changes/locate-malformed	error	179	1d49ad5fe157ea1fc50645acedea2342f65e224bc4ad2c7673f3b2294093feee	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the locate operation does not define: changes."}
+c06/changes/offset-empty	error	179	f7699dbb432f4bb2d41579fa57368c7d0ea0cb5b12a79779737a16fec059a13a	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the offset operation does not define: changes."}
+c06/changes/offset-valid	error	179	f7699dbb432f4bb2d41579fa57368c7d0ea0cb5b12a79779737a16fec059a13a	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the offset operation does not define: changes."}
+c06/changes/offset-malformed	error	179	f7699dbb432f4bb2d41579fa57368c7d0ea0cb5b12a79779737a16fec059a13a	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the offset operation does not define: changes."}
+c06/changes/window-empty	error	179	07fc03d4df7bdfdbfc62605e089341827f938d7a4a596eac677ad725b7982443	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the window operation does not define: changes."}
+c06/changes/window-valid	error	179	07fc03d4df7bdfdbfc62605e089341827f938d7a4a596eac677ad725b7982443	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the window operation does not define: changes."}
+c06/changes/window-malformed	error	179	07fc03d4df7bdfdbfc62605e089341827f938d7a4a596eac677ad725b7982443	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the window operation does not define: changes."}
+c06/changes/count-empty	error	178	8770561e13c75710a5747cea708c954bd5ea0d95a81a029d313ac8c520f24ece	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the count operation does not define: changes."}
+c06/changes/count-valid	error	178	8770561e13c75710a5747cea708c954bd5ea0d95a81a029d313ac8c520f24ece	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the count operation does not define: changes."}
+c06/changes/count-malformed	error	178	8770561e13c75710a5747cea708c954bd5ea0d95a81a029d313ac8c520f24ece	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the count operation does not define: changes."}
+c06/changes/phase-empty	error	178	f892849ef6c8d1b61a7485bc2f7d54d7cb913a7bc70b995d3489c2d36e1b27bb	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the phase operation does not define: changes."}
+c06/changes/phase-valid	error	178	f892849ef6c8d1b61a7485bc2f7d54d7cb913a7bc70b995d3489c2d36e1b27bb	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the phase operation does not define: changes."}
+c06/changes/phase-malformed	error	178	f892849ef6c8d1b61a7485bc2f7d54d7cb913a7bc70b995d3489c2d36e1b27bb	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the phase operation does not define: changes."}
+c06/changes/unphase-empty	error	180	5506f62ed2c0a7cb1b70bcd791fcd70820fcbed06f3e35d35bc799e49fd7cdf6	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the unphase operation does not define: changes."}
+c06/changes/unphase-valid	error	180	5506f62ed2c0a7cb1b70bcd791fcd70820fcbed06f3e35d35bc799e49fd7cdf6	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the unphase operation does not define: changes."}
+c06/changes/unphase-malformed	error	180	5506f62ed2c0a7cb1b70bcd791fcd70820fcbed06f3e35d35bc799e49fd7cdf6	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the unphase operation does not define: changes."}
+c06/changes/coincidence-empty	error	184	eba161e5cf024c9b2534f2a93dce6f8e70a9657fc930f800a66a7f31a5d4979c	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the coincidence operation does not define: changes."}
+c06/changes/coincidence-valid	error	184	eba161e5cf024c9b2534f2a93dce6f8e70a9657fc930f800a66a7f31a5d4979c	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the coincidence operation does not define: changes."}
+c06/changes/coincidence-malformed	error	184	eba161e5cf024c9b2534f2a93dce6f8e70a9657fc930f800a66a7f31a5d4979c	-	{"kind":"error","version":"0.6","code":"invalid-field","field":"changes","rule":"unknown-field","message":"The request has a field the coincidence operation does not define: changes."}

@@ -1,0 +1,14 @@
+{
+  "name": "worked-offset-48000-frames-and-one-second",
+  "description": "+48,000 frames and +1 seconds are plain elapsed time, whatever the map does: from bar 2 span 2 at 1/2 (frame 144,000) both reach frame 192,000, in bar 3.",
+  "request": {"version":"0.7","operation":"offset","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"items":[{"from":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"by":{"amount":{"numerator":"48000","denominator":"1"},"unit":"frames"}},{"from":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"by":{"amount":{"numerator":"1","denominator":"1"},"unit":"seconds"}}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"4","denominator":"7"}},"time":{"frame":"192000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"4","denominator":"1"},"frames":["192000"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"4","denominator":"7"}},"time":{"frame":"192000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"4","denominator":"1"},"frames":["192000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

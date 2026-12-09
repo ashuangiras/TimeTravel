@@ -882,6 +882,7 @@ fn typed_ta(
 ) -> TypedWindowRequest {
     TypedWindowRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: "120".to_owned(),
             note: CountedNote::Quarter,
@@ -927,7 +928,7 @@ fn window_the_typed_entry_answers_what_the_decoded_one_answers() {
     request.version = "0.3".to_owned();
     let error = answer_window_typed(&request).expect_err("not in 0.3");
     assert_eq!(brief(&error), "invalid-field operation allowed-value");
-    request.version = "0.7".to_owned();
+    request.version = "0.8".to_owned();
     assert_eq!(
         answer_window_typed(&request).expect_err("unsupported").code,
         ErrorCode::UnsupportedVersion

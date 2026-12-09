@@ -1,0 +1,13 @@
+{
+  "name": "terminal-change-locate-the-last-whole-frame",
+  "description": "Frame 96959999206, the last whole frame before L = 11732159904000/121, is in bar 1,010,000 (the changed segment).",
+  "request": {"version":"0.7","operation":"locate","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"times":[{"frame":"96959999206"}],"changes":[{"at":{"bar":1010000},"tempo":{"value":"121","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.7",
+    "located": [
+      {"point":{"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"1439963","denominator":"1440000"}},"time":{"frame":"96959999206","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"48479999603","denominator":"24000"},"frames":["96959999206"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

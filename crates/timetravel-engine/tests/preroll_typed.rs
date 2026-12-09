@@ -101,6 +101,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 start_bar: 0,
                 bar_count: 1,
                 divisions: vec![2],
@@ -123,6 +124,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 start_bar: -1,
                 bar_count: 1,
                 divisions: vec![],
@@ -141,6 +143,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
             ),
             answer_resolve_typed(&TypedResolveRequest {
                 version: v(),
+                changes: Vec::new(),
                 tempo: tempo(),
                 meter: meter(),
                 beat_grouping: beats(),
@@ -166,6 +169,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 points: vec![TypedPoint::Frame {
                     frame: -1,
                     remainder: None,
@@ -193,6 +197,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 points: vec![TypedPoint::Coordinate(at(-1))],
                 sample_rates: vec![44100],
                 frame_rounding: FrameRounding::Off,
@@ -221,6 +226,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 json(version, Some("locate"), &format!(r#""times":[{text}]"#)),
                 answer_locate_typed(&TypedLocateRequest {
                     version: v(),
+                    changes: Vec::new(),
                     tempo: tempo(),
                     meter: meter(),
                     beat_grouping: beats(),
@@ -269,6 +275,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 ),
                 answer_offset_typed(&TypedOffsetRequest {
                     version: v(),
+                    changes: Vec::new(),
                     tempo: tempo(),
                     meter: meter(),
                     beat_grouping: beats(),
@@ -297,6 +304,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
             ),
             answer_window_typed(&TypedWindowRequest {
                 version: v(),
+                changes: Vec::new(),
                 tempo: tempo(),
                 meter: meter(),
                 beat_grouping: beats(),
@@ -322,6 +330,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
             ),
             answer_count_typed(&TypedCountRequest {
                 version: v(),
+                changes: Vec::new(),
                 tempo: tempo(),
                 meter: meter(),
                 beat_grouping: beats(),
@@ -353,6 +362,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 cycle_length: one_bar(),
                 anchor: TypedInstant::Frame {
                     frame: -1,
@@ -380,6 +390,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 cycle_length: one_bar(),
                 anchor: TypedInstant::Coordinate(at(1)),
                 points: vec![TypedInstant::Seconds(signed(-1, 2))],
@@ -403,6 +414,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 cycle_length: one_bar(),
                 anchor: TypedInstant::Seconds(signed(-1, 2)),
                 items: vec![TypedUnphaseItem {
@@ -434,6 +446,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
                 meter: meter(),
                 beat_grouping: beats(),
                 sample_rate: 48000,
+                changes: Vec::new(),
                 cycle_length: one_bar(),
                 anchor: TypedInstant::Coordinate(at(1)),
                 items: vec![TypedUnphaseItem {
@@ -459,6 +472,7 @@ fn cases(version: &str) -> Vec<(&'static str, Case)> {
             ),
             answer_coincidence_typed(&TypedCoincidenceRequest {
                 version: v(),
+                changes: Vec::new(),
                 tempo: tempo(),
                 meter: meter(),
                 beat_grouping: beats(),

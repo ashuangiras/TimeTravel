@@ -1,0 +1,13 @@
+{
+  "name": "remainder-four-coprime-12-digit-tempos-answer-bar-4",
+  "description": "Four ratio tempos of 12 digits (primes just below 10^12), one a bar for bars 1 to 4: bar 4 starts after three bars, a denominator of about 10^36, below 2^127 - 1 (about 1.7 x 10^38), so it is answered.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"999999999989/1","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}}],"changes":[{"at":{"bar":2},"tempo":{"value":"999999999961/1","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]},{"at":{"bar":3},"tempo":{"value":"999999999959/1","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]},{"at":{"bar":4},"tempo":{"value":"999999999937/1","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"34559999997903360000028558080000","denominator":"999999999909000000002478999999982411"}},"elapsedSeconds":{"numerator":"719999999956320000000594960","denominator":"999999999909000000002478999999982411"},"frames":["0","1"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -36,8 +36,9 @@ use std::collections::BinaryHeap;
 
 use crate::exact::{ExactError, ExactFraction, FramePosition};
 use crate::input::{Field, LimitName, Limits, Rejection, Rule, WholeInput};
-use crate::range::{BarRange, BeatSpan};
-use crate::timeline::Timeline;
+use crate::range::{Bar, BarRange, BeatSpan};
+use crate::runs::{ReportedBars, unavailable_runs};
+use crate::timeline::{Segment, Timeline, TimelineMap};
 
 /// A whole number of equal parts a beat span is split into; division 1 is the
 /// beat group itself.
@@ -82,6 +83,7 @@ impl Division {
 /// // (`fixtures/grid/one-seventh-of-a-beat-and-nearest.json`).
 /// let request = TypedGridRequest {
 ///     version: "0.1".to_owned(),
+///     changes: Vec::new(),
 ///     tempo: TypedTempo {
 ///         value: "120".to_owned(),
 ///         note: CountedNote::Quarter,
@@ -249,15 +251,43 @@ impl GridPosition {
 }
 
 /// A division too fine for a beat group, written once for that group in every
-/// bar of the range.
+/// bar of the range. From contract 0.7 an entry of a request with changes is a
+/// run of bars: the first and the last bar it holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnavailableSpan {
     division: u64,
     span: u32,
     frames_per_step: ExactFraction,
+    bars: Option<(i64, i64)>,
 }
 
 impl UnavailableSpan {
+    /// The same entry as a run of the bars `first` to `last`, inclusive.
+    pub(crate) fn over_bars(&self, first: i64, last: i64) -> Self {
+        Self {
+            bars: Some((first, last)),
+            ..self.clone()
+        }
+    }
+
+    /// The first bar of the run; present only for a request with changes.
+    #[must_use]
+    pub const fn first_bar(&self) -> Option<i64> {
+        match self.bars {
+            Some((first, _)) => Some(first),
+            None => None,
+        }
+    }
+
+    /// The last bar of the run, inclusive; present with the first.
+    #[must_use]
+    pub const fn last_bar(&self) -> Option<i64> {
+        match self.bars {
+            Some((_, last)) => Some(last),
+            None => None,
+        }
+    }
+
     /// The division.
     #[must_use]
     pub const fn division(&self) -> u64 {
@@ -297,6 +327,36 @@ impl Grid {
     pub fn unavailable_spans(&self) -> &[UnavailableSpan] {
         &self.unavailable_spans
     }
+
+    /// The same grid with another list of unavailable spans (the runs of a
+    /// request with changes, contract 0.7).
+    pub(crate) fn with_unavailable_spans(self, unavailable_spans: Vec<UnavailableSpan>) -> Self {
+        Self {
+            unavailable_spans,
+            ..self
+        }
+    }
+}
+
+/// The unavailable spans of a grid over a map with changes (contract 0.7): runs
+/// of the range's bars, every span of each; `None` over the cap.
+///
+/// # Errors
+/// An [`ExactError`] when a length is beyond the exact bound.
+pub(crate) fn grid_unavailable_runs(
+    map: &TimelineMap,
+    range: &BarRange,
+    divisions: &[Division],
+) -> Result<Option<Vec<UnavailableSpan>>, ExactError> {
+    let mut requested = divisions.to_vec();
+    requested.sort_unstable();
+    requested.dedup();
+    let availability = Availability::of(map, &requested)?;
+    let Some(last) = range.bars().last().map(Bar::bar) else {
+        return Ok(Some(Vec::new()));
+    };
+    let reported = [ReportedBars::all_spans(range.start_bar(), last)];
+    Ok(unavailable_runs(map, &availability, &reported))
 }
 
 // ---------------------------------------------------------------------------
@@ -353,22 +413,30 @@ impl PartialOrd for Tick {
 
 /// The running, weighted count of pattern entries against the limit (BR4.9).
 struct Budget {
-    /// Entries built so far, each counted once per span of its group size in a
-    /// bar; finished and partly built patterns alike.
+    /// Entries built so far in the segment being planned, each counted once per
+    /// span of its group size in a bar; finished and partly built patterns alike.
     weighted_per_bar: u64,
-    bar_count: u64,
+    /// The positions the entries built so far give over the whole range: each
+    /// entry weighted by the bars of its segment the range holds.
+    total: u64,
     max_positions: u64,
     entries_built: u64,
 }
 
 impl Budget {
+    /// Starts counting the entries of the next segment.
+    fn begin_segment(&mut self) {
+        self.weighted_per_bar = 0;
+    }
+
     /// Counts one new pattern entry of a group size that has `weight` spans in
-    /// a bar, and refuses as soon as the total over the whole range passes the
-    /// limit.
-    fn admit(&mut self, weight: u64) -> Result<(), GridError> {
+    /// a bar, in a segment that holds `bars` bars of the range, and refuses as
+    /// soon as the total over the whole range passes the limit.
+    fn admit(&mut self, weight: u64, bars: u64) -> Result<(), GridError> {
         self.entries_built = self.entries_built.saturating_add(1);
         self.weighted_per_bar = self.weighted_per_bar.saturating_add(weight);
-        if self.weighted_per_bar.saturating_mul(self.bar_count) > self.max_positions {
+        self.total = self.total.saturating_add(weight.saturating_mul(bars));
+        if self.total > self.max_positions {
             return Err(GridError::TooManyPositions {
                 pattern_entries_built: self.entries_built,
             });
@@ -384,6 +452,7 @@ impl Budget {
 fn build_pattern(
     available: &[Division],
     weight: u64,
+    bars: u64,
     budget: &mut Budget,
 ) -> Result<Vec<PatternEntry>, GridError> {
     let mut heap: BinaryHeap<Reverse<Tick>> = available
@@ -409,7 +478,7 @@ fn build_pattern(
                 entry.divisions.push(tick.division);
             }
             _ => {
-                budget.admit(weight)?;
+                budget.admit(weight, bars)?;
                 pattern.push(PatternEntry {
                     fraction: ExactFraction::new(
                         i128::from(tick.numerator),
@@ -470,6 +539,7 @@ pub(crate) fn split_by_availability(
                     division: division.get(),
                     span: group.span(),
                     frames_per_step,
+                    bars: None,
                 });
             } else {
                 available.push(*division);
@@ -480,6 +550,148 @@ pub(crate) fn split_by_availability(
     Ok((unavailable_spans, available_by_group))
 }
 
+/// What the requested divisions can do in one segment: for each beat group the
+/// divisions that are too fine for it (with their step in frames) and the ones
+/// that are available. Availability depends on the segment's groups only,
+/// because every bar of a segment has the same groups.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SegmentAvailability {
+    unavailable: Vec<UnavailableSpan>,
+    available_by_group: Vec<Vec<Division>>,
+}
+
+impl SegmentAvailability {
+    /// The divisions too fine for a beat group of the segment, ordered by
+    /// division then group, with their step.
+    pub(crate) fn unavailable(&self) -> &[UnavailableSpan] {
+        &self.unavailable
+    }
+
+    /// The divisions available in beat span `span` (counting from 0), ascending.
+    pub(crate) fn available(&self, span: usize) -> &[Division] {
+        self.available_by_group
+            .get(span)
+            .map_or(&[][..], Vec::as_slice)
+    }
+
+    /// The divisions available in each beat span, in order.
+    pub(crate) fn available_by_group(&self) -> &[Vec<Division>] {
+        &self.available_by_group
+    }
+
+    /// Whether some requested division is available in the span.
+    pub(crate) fn active(&self, span: usize) -> bool {
+        !self.available(span).is_empty()
+    }
+
+    /// Whether some requested division is available in some span.
+    pub(crate) fn any_active(&self) -> bool {
+        self.available_by_group.iter().any(|list| !list.is_empty())
+    }
+}
+
+/// The availability of the requested divisions in every segment of a map,
+/// worked out once per request. Segments with the same beat groups share one
+/// entry, so a map whose segments repeat a definition costs one split per
+/// distinct definition, and a one-segment map costs what the timeline did.
+///
+/// This is the seam for the per-bar scoping of unavailable spans (contract
+/// 0.7): which divisions are unavailable in a bar is the answer for the bar's
+/// segment ([`Availability::of_bar`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Availability {
+    distinct: Vec<SegmentAvailability>,
+    of_segment: Vec<usize>,
+    none: SegmentAvailability,
+}
+
+impl Availability {
+    /// Splits the (sorted, distinct) requested divisions for every segment of
+    /// the map.
+    pub(crate) fn of(map: &TimelineMap, requested: &[Division]) -> Result<Self, ExactError> {
+        let mut distinct: Vec<SegmentAvailability> = Vec::new();
+        let mut definitions: Vec<&Segment> = Vec::new();
+        let mut of_segment = Vec::with_capacity(map.segment_count());
+        for segment in map.segments() {
+            let known = definitions.iter().position(|earlier| {
+                earlier.timeline().beat_groups() == segment.timeline().beat_groups()
+            });
+            let index = if let Some(found) = known {
+                found
+            } else {
+                let (unavailable, available_by_group) =
+                    split_by_availability(segment.timeline(), requested)?;
+                distinct.push(SegmentAvailability {
+                    unavailable,
+                    available_by_group,
+                });
+                definitions.push(segment);
+                definitions.len().saturating_sub(1)
+            };
+            of_segment.push(index);
+        }
+        Ok(Self {
+            distinct,
+            of_segment,
+            none: SegmentAvailability {
+                unavailable: Vec::new(),
+                available_by_group: Vec::new(),
+            },
+        })
+    }
+
+    /// The availability in segment `index` of the map; an index past the last
+    /// segment (which no segment of this map has) gives the last one's.
+    pub(crate) fn segment(&self, index: usize) -> &SegmentAvailability {
+        self.of_segment
+            .get(index)
+            .or_else(|| self.of_segment.last())
+            .and_then(|found| self.distinct.get(*found))
+            .unwrap_or(&self.none)
+    }
+
+    /// The availability in the segment bar `bar` is in.
+    pub(crate) fn of_bar(&self, map: &TimelineMap, bar: i64) -> &SegmentAvailability {
+        self.segment(map.segment_of_bar(bar))
+    }
+
+    /// Whether some requested division is available in some span of some
+    /// segment.
+    pub(crate) fn any_active(&self) -> bool {
+        self.distinct.iter().any(SegmentAvailability::any_active)
+    }
+
+    /// The unavailable spans of the listed segments as one list ordered by
+    /// division then span (a repeated entry once). With one segment it is that
+    /// segment's list. With several it is a provisional union: contract 0.7
+    /// reports each operation's unavailable spans as runs of bars instead.
+    pub(crate) fn union_of(&self, segments: &[usize]) -> Vec<UnavailableSpan> {
+        let mut seen: Vec<usize> = Vec::new();
+        let mut list: Vec<UnavailableSpan> = Vec::new();
+        for segment in segments {
+            let Some(found) = self.of_segment.get(*segment) else {
+                continue;
+            };
+            if seen.contains(found) {
+                continue;
+            }
+            seen.push(*found);
+            if let Some(entry) = self.distinct.get(*found) {
+                list.extend(entry.unavailable.iter().cloned());
+            }
+        }
+        list.sort_by_key(|entry| (entry.division, entry.span));
+        list.dedup();
+        list
+    }
+
+    /// The unavailable spans of every segment, as [`Availability::union_of`].
+    pub(crate) fn union_of_all(&self) -> Vec<UnavailableSpan> {
+        let every: Vec<usize> = (0..self.of_segment.len()).collect();
+        self.union_of(&every)
+    }
+}
+
 /// A beat-group size seen in a bar: its length, how many spans of the bar have
 /// it, and the first group that has it.
 struct GroupSize {
@@ -488,28 +700,48 @@ struct GroupSize {
     first_group: usize,
 }
 
+/// The patterns of one segment's group sizes, and the bars of the range that
+/// segment holds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct SegmentPlan {
+    patterns: Vec<Vec<PatternEntry>>,
+    pattern_of_group: Vec<usize>,
+    positions_per_bar: u64,
+}
+
 /// The patterns of a request, counted and within the limit, not yet placed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridPlan {
-    patterns: Vec<Vec<PatternEntry>>,
-    pattern_of_group: Vec<usize>,
+    /// One entry for each segment of the map: `None` for a segment the range
+    /// does not touch.
+    segments: Vec<Option<SegmentPlan>>,
     unavailable_spans: Vec<UnavailableSpan>,
-    positions_per_bar: u64,
     total_positions: u64,
 }
 
 impl GridPlan {
-    /// The number of distinct group sizes, each with its own pattern.
+    /// The number of distinct group sizes, each with its own pattern (summed
+    /// over the segments the range touches).
     #[must_use]
     pub fn pattern_count(&self) -> usize {
-        self.patterns.len()
+        self.segments
+            .iter()
+            .flatten()
+            .fold(0_usize, |sum, segment| {
+                sum.saturating_add(segment.patterns.len())
+            })
     }
 
     /// The distinct positions in one bar: the entries of every span's pattern,
-    /// a shared tick counted once.
+    /// a shared tick counted once. With several segments, the figure of the
+    /// first segment the range touches.
     #[must_use]
-    pub const fn positions_per_bar(&self) -> u64 {
-        self.positions_per_bar
+    pub fn positions_per_bar(&self) -> u64 {
+        self.segments
+            .iter()
+            .flatten()
+            .next()
+            .map_or(0, |segment| segment.positions_per_bar)
     }
 
     /// The positions the whole range will hold (at most the limit supplied).
@@ -519,6 +751,8 @@ impl GridPlan {
     }
 
     /// The divisions too fine for a beat group, ordered by division then group.
+    /// With several segments, a provisional union over the segments the range
+    /// touches (contract 0.7 reports runs of bars instead).
     #[must_use]
     pub fn unavailable_spans(&self) -> &[UnavailableSpan] {
         &self.unavailable_spans
@@ -538,12 +772,38 @@ impl GridPlan {
         rounding: FrameRounding,
     ) -> Result<Grid, ExactError> {
         let sample_rate = ExactFraction::from_integer(i128::from(timeline.sample_rate()))?;
+        self.place(sample_rate, range, rounding)
+    }
+
+    /// [`GridPlan::expand`] for a plan made on a timeline map: each bar's
+    /// patterns are its segment's.
+    ///
+    /// # Errors
+    /// As [`GridPlan::expand`].
+    pub fn expand_map(
+        &self,
+        map: &TimelineMap,
+        range: &BarRange,
+        rounding: FrameRounding,
+    ) -> Result<Grid, ExactError> {
+        self.place(map.sample_rate().to_fraction()?, range, rounding)
+    }
+
+    fn place(
+        &self,
+        sample_rate: ExactFraction,
+        range: &BarRange,
+        rounding: FrameRounding,
+    ) -> Result<Grid, ExactError> {
         // Bounded up-front allocation: the plan's total is trusted only so far.
         let capacity = usize::try_from(self.total_positions.min(1 << 20)).unwrap_or(0);
         let mut positions = Vec::with_capacity(capacity);
         for bar in range.bars() {
-            for (span, pattern) in bar.beat_spans().iter().zip(&self.pattern_of_group) {
-                let Some(entries) = self.patterns.get(*pattern) else {
+            let Some(Some(segment)) = self.segments.get(bar.segment()) else {
+                continue;
+            };
+            for (span, pattern) in bar.beat_spans().iter().zip(&segment.pattern_of_group) {
+                let Some(entries) = segment.patterns.get(*pattern) else {
                     continue;
                 };
                 for entry in entries {
@@ -564,6 +824,28 @@ impl GridPlan {
     }
 }
 
+/// How many bars of the range each segment holds, in order, for the segments
+/// the range touches: found from the segment boundaries, never by walking the
+/// bars.
+fn bars_by_segment(map: &TimelineMap, range: &BarRange) -> Vec<(usize, u64)> {
+    let Some(last) = range.bars().last().map(Bar::bar) else {
+        return Vec::new();
+    };
+    let first = range.start_bar();
+    let (first_segment, last_segment) = map.segments_of_bars(first, last);
+    (first_segment..=last_segment)
+        .map(|index| {
+            let (segment_first, segment_last) = map.segment_bars(index);
+            let from = first.max(segment_first);
+            let to = last.min(segment_last);
+            let bars = i128::from(to)
+                .saturating_sub(i128::from(from))
+                .saturating_add(1);
+            (index, u64::try_from(bars).unwrap_or(0))
+        })
+        .collect()
+}
+
 /// Plans the grid for `divisions` over `range` on `timeline`, refusing a
 /// request of more than `max_positions` distinct positions before any position
 /// is built (BR4.9).
@@ -581,50 +863,86 @@ pub fn plan(
     divisions: &[Division],
     max_positions: u64,
 ) -> Result<GridPlan, GridError> {
+    plan_map(
+        &TimelineMap::single(timeline.clone()),
+        range,
+        divisions,
+        max_positions,
+    )
+}
+
+/// [`plan`] on a timeline map: each segment the range touches has its own
+/// patterns, weighted by the bars of the range it holds, and the limit is
+/// checked against the total over all of them.
+///
+/// # Errors
+/// As [`plan`].
+pub fn plan_map(
+    map: &TimelineMap,
+    range: &BarRange,
+    divisions: &[Division],
+    max_positions: u64,
+) -> Result<GridPlan, GridError> {
     let mut requested = divisions.to_vec();
     requested.sort_unstable();
     requested.dedup();
-    let (unavailable_spans, available_by_group) = split_by_availability(timeline, &requested)?;
-
-    // Group the beat groups by size: equal lengths have equal patterns.
-    let mut sizes: Vec<GroupSize> = Vec::new();
-    let mut pattern_of_group = Vec::with_capacity(timeline.beat_groups().len());
-    for (index, group) in timeline.beat_groups().iter().enumerate() {
-        let length = group.length_frames();
-        if let Some(found) = sizes.iter().position(|size| size.length == length) {
-            if let Some(size) = sizes.get_mut(found) {
-                size.weight = size.weight.saturating_add(1);
-            }
-            pattern_of_group.push(found);
-        } else {
-            pattern_of_group.push(sizes.len());
-            sizes.push(GroupSize {
-                length,
-                weight: 1,
-                first_group: index,
-            });
-        }
-    }
+    let availability = Availability::of(map, &requested)?;
 
     let mut budget = Budget {
         weighted_per_bar: 0,
-        bar_count: range.bar_count(),
+        total: 0,
         max_positions,
         entries_built: 0,
     };
-    let mut patterns = Vec::with_capacity(sizes.len());
-    for size in &sizes {
-        let available = available_by_group
-            .get(size.first_group)
-            .map_or(&[][..], Vec::as_slice);
-        patterns.push(build_pattern(available, size.weight, &mut budget)?);
+    let mut segments: Vec<Option<SegmentPlan>> = vec![None; map.segment_count()];
+    let touched = bars_by_segment(map, range);
+    for (index, bars) in &touched {
+        let Some(segment) = map.segment(*index) else {
+            continue;
+        };
+        let groups = segment.timeline().beat_groups();
+        // Group the beat groups by size: equal lengths have equal patterns.
+        let mut sizes: Vec<GroupSize> = Vec::new();
+        let mut pattern_of_group = Vec::with_capacity(groups.len());
+        for (position, group) in groups.iter().enumerate() {
+            let length = group.length_frames();
+            if let Some(found) = sizes.iter().position(|size| size.length == length) {
+                if let Some(size) = sizes.get_mut(found) {
+                    size.weight = size.weight.saturating_add(1);
+                }
+                pattern_of_group.push(found);
+            } else {
+                pattern_of_group.push(sizes.len());
+                sizes.push(GroupSize {
+                    length,
+                    weight: 1,
+                    first_group: position,
+                });
+            }
+        }
+
+        budget.begin_segment();
+        let available_by_group = availability.segment(*index).available_by_group();
+        let mut patterns = Vec::with_capacity(sizes.len());
+        for size in &sizes {
+            let available = available_by_group
+                .get(size.first_group)
+                .map_or(&[][..], Vec::as_slice);
+            patterns.push(build_pattern(available, size.weight, *bars, &mut budget)?);
+        }
+        if let Some(slot) = segments.get_mut(*index) {
+            *slot = Some(SegmentPlan {
+                patterns,
+                pattern_of_group,
+                positions_per_bar: budget.weighted_per_bar,
+            });
+        }
     }
+    let touched_segments: Vec<usize> = touched.iter().map(|(index, _)| *index).collect();
     Ok(GridPlan {
-        patterns,
-        pattern_of_group,
-        unavailable_spans,
-        positions_per_bar: budget.weighted_per_bar,
-        total_positions: budget.weighted_per_bar.saturating_mul(budget.bar_count),
+        segments,
+        unavailable_spans: availability.union_of(&touched_segments),
+        total_positions: budget.total,
     })
 }
 

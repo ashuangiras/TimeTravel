@@ -29,6 +29,7 @@ fn one_bar(tempo: &str) -> TypedGridRequest {
         },
         beat_grouping: vec![1, 1, 1, 1],
         sample_rate: 48_000,
+        changes: Vec::new(),
         start_bar: 1,
         bar_count: 1,
         divisions: vec![5, 6],

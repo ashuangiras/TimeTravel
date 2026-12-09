@@ -31,12 +31,18 @@
 //! cycle in a time unit, or equal spans, or every cycle in `spans` with a period
 //! that is a whole number of bars); a period that is a constant number of frames
 //! for another reason is not reported in frames.
+//!
+//! Over a timeline map with changes every cycle must belong to one class (elapsed
+//! time, `whole-notes`, `bars` or `spans`) and the period is found in that class's
+//! measure; the period is held in the class's own field. How a request that mixes
+//! classes is refused, and how the new period fields appear on the wire, belong to
+//! contract 0.7 and are not built here.
 
-use crate::cycle::{Anchor, CycleError, CycleLength, Instant, equal_spans};
+use crate::cycle::{Anchor, CycleError, CycleLength, Instant, equal_spans, unit_length};
 use crate::exact::{ExactError, ExactFraction, Num};
 use crate::generator::{Division, FrameRounding, UnavailableSpan};
 use crate::operations::ResolvedPoint;
-use crate::timeline::Timeline;
+use crate::timeline::TimelineMap;
 use crate::timing::{BarBounds, Context, OffsetUnit};
 
 /// The index of the first cycle whose kind (`spans` or not) differs from the
@@ -54,6 +60,19 @@ pub fn unit_mix_at(equal_spans: bool, cycles: &[CycleLength]) -> Option<usize> {
         .position(|cycle| (cycle.unit == OffsetUnit::Spans) != first)
 }
 
+/// `unit-mix` over a map with changes (contract 0.7, section 3.6): the index of
+/// the first cycle whose class (elapsed time for `frames` and `seconds` together,
+/// `whole-notes`, `bars` or `spans`) differs from the first cycle's. Decided by
+/// the request's shape, whatever the meter. `None` when every cycle is of one
+/// class.
+#[must_use]
+pub fn class_mix_at(cycles: &[CycleLength]) -> Option<usize> {
+    let first = Class::of(cycles.first()?.unit);
+    cycles
+        .iter()
+        .position(|cycle| Class::of(cycle.unit) != first)
+}
+
 /// The answer to a `coincidence` request: the period, the points and the grid's
 /// own list of unavailable spans.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -61,6 +80,8 @@ pub struct Coincidences {
     period_frames: Option<ExactFraction>,
     period_seconds: Option<ExactFraction>,
     period_spans: Option<ExactFraction>,
+    period_bars: Option<ExactFraction>,
+    period_whole_notes: Option<ExactFraction>,
     points: Vec<ResolvedPoint>,
     unavailable_spans: Vec<UnavailableSpan>,
 }
@@ -83,6 +104,20 @@ impl Coincidences {
     #[must_use]
     pub const fn period_spans(&self) -> Option<ExactFraction> {
         self.period_spans
+    }
+
+    /// The period in bars, when the map has changes and every cycle is in `bars`
+    /// (contract 0.7; not yet on the wire).
+    #[must_use]
+    pub const fn period_bars(&self) -> Option<ExactFraction> {
+        self.period_bars
+    }
+
+    /// The period in whole notes, when the map has changes and every cycle is in
+    /// `whole-notes` (contract 0.7; not yet on the wire).
+    #[must_use]
+    pub const fn period_whole_notes(&self) -> Option<ExactFraction> {
+        self.period_whole_notes
     }
 
     /// The anchor plus *k* periods for *k* from 0 to `count - 1`; empty when
@@ -109,7 +144,9 @@ fn lcm_of_cycles(
     in_spans: bool,
 ) -> Result<Num, ExactError> {
     let one_span = context
-        .timeline
+        .map
+        .first_segment()
+        .timeline()
         .beat_groups()
         .first()
         .map(|group| Num::from_fraction(group.length_frames()));
@@ -118,7 +155,7 @@ fn lcm_of_cycles(
         let amount = Num::from_fraction(cycle.amount);
         let length = if in_spans {
             amount
-        } else if let Some(unit) = context.unit_length(cycle.unit) {
+        } else if let Some(unit) = unit_length(context, cycle.unit) {
             amount.times(&unit)?
         } else {
             // A `spans` cycle in a timeline whose spans are equal: one span is
@@ -149,7 +186,7 @@ fn lcm_of_cycles(
 /// [`CycleError::Timeline`] when the layout cannot be worked out or there is no
 /// cycle.
 pub fn coincidences(
-    timeline: &Timeline,
+    map: &TimelineMap,
     cycles: &[CycleLength],
     anchor: &Instant,
     count: u64,
@@ -158,15 +195,24 @@ pub fn coincidences(
 ) -> Result<Coincidences, CycleError> {
     let (divisions, rounding) = choices;
     let (context, unavailable_spans) =
-        Context::new(timeline, divisions, rounding, bars).map_err(CycleError::Timeline)?;
+        Context::new(map, divisions, rounding, bars).map_err(CycleError::Timeline)?;
     let anchor = Anchor::new(&context, anchor).map_err(CycleError::Anchor)?;
+    if map.has_changes() {
+        return changed_coincidences(&context, cycles, &anchor, count);
+    }
 
+    let timeline = map.first_segment().timeline();
     let all_spans = cycles.iter().all(|cycle| cycle.unit == OffsetUnit::Spans);
     let in_spans = all_spans && !equal_spans(timeline);
     let period = lcm_of_cycles(&context, cycles, in_spans).map_err(CycleError::Timeline)?;
     let fields =
         period_fields(&context, &period, all_spans, in_spans).map_err(CycleError::Summary)?;
 
+    let unit = if in_spans {
+        OffsetUnit::Spans
+    } else {
+        OffsetUnit::Frames
+    };
     let mut points = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(1 << 10));
     for index in 0..count {
         let moved = Num::from_integer(i128::from(index))
@@ -174,7 +220,7 @@ pub fn coincidences(
             .map_err(CycleError::Timeline)?;
         points.push(
             anchor
-                .move_by(&context, &moved, in_spans)
+                .move_by(&context, unit, &moved)
                 .map_err(|fault| CycleError::Item {
                     index: usize::try_from(index).unwrap_or(usize::MAX),
                     fault,
@@ -185,9 +231,126 @@ pub fn coincidences(
         period_frames: fields.frames,
         period_seconds: fields.seconds,
         period_spans: fields.spans,
+        period_bars: None,
+        period_whole_notes: None,
         points,
         unavailable_spans,
     })
+}
+
+/// The kind of cycles a map with changes can combine (contract 0.7): every cycle
+/// of a request must belong to one class, and the period is found in that
+/// class's measure. The caller refuses a mix before calling.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// `frames` and `seconds`, together: elapsed time.
+    Elapsed,
+    WholeNotes,
+    Bars,
+    Spans,
+}
+
+impl Class {
+    const fn of(unit: OffsetUnit) -> Self {
+        match unit {
+            OffsetUnit::Frames | OffsetUnit::Seconds => Self::Elapsed,
+            OffsetUnit::WholeNotes => Self::WholeNotes,
+            OffsetUnit::Bars => Self::Bars,
+            OffsetUnit::Spans => Self::Spans,
+        }
+    }
+
+    /// The unit the class's measure (and its period) is counted in; elapsed time
+    /// is counted in frames.
+    const fn unit(self) -> OffsetUnit {
+        match self {
+            Self::Elapsed => OffsetUnit::Frames,
+            Self::WholeNotes => OffsetUnit::WholeNotes,
+            Self::Bars => OffsetUnit::Bars,
+            Self::Spans => OffsetUnit::Spans,
+        }
+    }
+}
+
+/// `coincidence` over a map with changes: the points are the anchor plus *k*
+/// periods in the measure of the cycles' class, the period being the least
+/// common multiple of their lengths in that measure. Every cycle must be of one
+/// class (the caller refuses a mix first, so a mix here is
+/// [`CycleError::Timeline`]); the period is reported in the class's own field.
+fn changed_coincidences(
+    context: &Context<'_>,
+    cycles: &[CycleLength],
+    anchor: &Anchor,
+    count: u64,
+) -> Result<Coincidences, CycleError> {
+    let class = cycles
+        .first()
+        .map(|cycle| Class::of(cycle.unit))
+        .ok_or(CycleError::Timeline(ExactError::DivisionByZero))?;
+    let mut period: Option<Num> = None;
+    for cycle in cycles {
+        if Class::of(cycle.unit) != class {
+            return Err(CycleError::Timeline(ExactError::DivisionByZero));
+        }
+        let amount = Num::from_fraction(cycle.amount);
+        let length = if cycle.unit == OffsetUnit::Seconds {
+            amount
+                .times(&context.sample_rate)
+                .map_err(CycleError::Timeline)?
+        } else {
+            amount
+        };
+        period = Some(match period {
+            Some(so_far) => so_far.lcm(&length).map_err(CycleError::Timeline)?,
+            None => length,
+        });
+    }
+    let period = period.ok_or(CycleError::Timeline(ExactError::DivisionByZero))?;
+    let mut result = Coincidences {
+        period_frames: None,
+        period_seconds: None,
+        period_spans: None,
+        period_bars: None,
+        period_whole_notes: None,
+        points: Vec::new(),
+        unavailable_spans: Vec::new(),
+    };
+    let reported = period.to_fraction().map_err(CycleError::Summary)?;
+    match class {
+        Class::Elapsed => {
+            result.period_frames = Some(reported);
+            result.period_seconds = Some(
+                period
+                    .divided_by(&context.sample_rate)
+                    .and_then(|seconds| seconds.to_fraction())
+                    .map_err(CycleError::Summary)?,
+            );
+        }
+        Class::WholeNotes => result.period_whole_notes = Some(reported),
+        Class::Bars => result.period_bars = Some(reported),
+        Class::Spans => result.period_spans = Some(reported),
+    }
+
+    result.points = Vec::with_capacity(usize::try_from(count).unwrap_or(0).min(1 << 10));
+    for index in 0..count {
+        let moved = Num::from_integer(i128::from(index))
+            .times(&period)
+            .map_err(CycleError::Timeline)?;
+        result.points.push(
+            anchor
+                .move_by(context, class.unit(), &moved)
+                .map_err(|fault| CycleError::Item {
+                    index: usize::try_from(index).unwrap_or(usize::MAX),
+                    fault,
+                })?,
+        );
+    }
+    let bars = std::iter::once(anchor.bar)
+        .chain(result.points.iter().map(|point| point.coordinate().bar()));
+    result.unavailable_spans = context
+        .listed_unavailable(Vec::new(), bars)
+        .ok_or(CycleError::UnavailableEntries)?;
+    Ok(result)
 }
 
 /// The period as the result reports it, each field only in the supported cases.
@@ -203,7 +366,7 @@ fn period_fields(
     all_spans: bool,
     in_spans: bool,
 ) -> Result<PeriodFields, ExactError> {
-    let timeline = context.timeline;
+    let timeline = context.map.first_segment().timeline();
     if in_spans {
         // The period is a number of spans; it is a constant length in frames only
         // when it is a whole number of bars.

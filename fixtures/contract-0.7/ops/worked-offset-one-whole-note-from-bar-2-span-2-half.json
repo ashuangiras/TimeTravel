@@ -1,0 +1,13 @@
+{
+  "name": "worked-offset-one-whole-note-from-bar-2-span-2-half",
+  "description": "+1 whole-notes from bar 2 span 2 at 1/2 (frame 144,000): 1/4 whole note is left in the first segment (144,000/7 frames) and 3/4 of the 128,000-frame whole note of the second is 96,000 frames: frame 1,824,000/7, bar 3, span 3, fraction 1/2.",
+  "request": {"version":"0.7","operation":"offset","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"items":[{"from":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"by":{"amount":{"numerator":"1","denominator":"1"},"unit":"whole-notes"}}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "offset-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":3,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"260571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"38","denominator":"7"},"frames":["260571","260572"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

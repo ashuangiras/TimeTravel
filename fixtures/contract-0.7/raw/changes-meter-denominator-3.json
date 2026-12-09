@@ -1,0 +1,7 @@
+{
+  "name": "changes-meter-denominator-3",
+  "description": "The entry's meter denominator is 3: allowed-value at changes[0].meter.denominator.",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":3},\"beatGrouping\":[3,2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0].meter.denominator", "rule": "allowed-value",
+                "message": "Meter denominator must be one of 1, 2, 4, 8, 16 or 32." }
+}

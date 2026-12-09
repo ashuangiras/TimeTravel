@@ -44,6 +44,14 @@
 //! and `items`, the range of `count`), the bar and origin of a position,
 //! `unit-mix` and every bound are step 6 and 7 checks for the engine.
 //!
+//! **Contract 0.7.** Every operation may carry `changes` (an unknown field at
+//! 0.1 to 0.6; [`ContractVersion::timeline_changes`] is the one gate). It is
+//! read after `sampleRate` and before the operation's own fields. Unlike the
+//! other lists, the decoder judges the written form of each entry's `tempo`,
+//! `meter` and `beatGrouping` with the rules of the top-level members of the same
+//! name (see the `changes` module), so that the first fault is found in the
+//! documented order: the count, then each entry in order.
+//!
 //! **Nesting depth.** Depth is the number of JSON objects and arrays open at
 //! the same time. The root value (the request's top-level object) is depth 1,
 //! each object or array inside another adds 1, and scalars add no level. At
@@ -72,11 +80,13 @@ use crate::request::{
     AnyRequest, CoincidenceRequest, CoordinateInput, CountRequest, CycleLengthInput, DurationInput,
     ExactText, FractionInput, GridRequest, InstantInput, LocateRequest, Meter, OffsetItem,
     OffsetRequest, Operation, PhaseRequest, ReexpressPoint, ReexpressRequest, ResolveRequest,
-    SignedExactText, SignedFractionInput, Tempo, TimeInput, UnphaseItem, UnphaseRequest,
-    WindowRequest, WindowSpec,
+    SignedExactText, SignedFractionInput, Tempo, TimeInput, TimelineChange, UnphaseItem,
+    UnphaseRequest, WindowRequest, WindowSpec,
 };
 use crate::scan;
 use crate::version::{ContractVersion, PositionDomain};
+
+mod changes;
 
 /// The fields of a `0.1` request, in the order of the checks.
 const ROOT_FIELDS: [&str; 9] = [
@@ -725,7 +735,14 @@ fn check_unknown_fields(
         (false, Operation::Window) => &WINDOW_FIELDS,
         (false, Operation::Count) => &COUNT_FIELDS,
     };
-    reject_unknown(root, allowed, "", operation)?;
+    // From 0.7 `changes` is a member of every operation; before it, it is an
+    // unknown field like any other (the one place a version selects this is
+    // `ContractVersion::timeline_changes`).
+    let changes_allowed = version.timeline_changes();
+    let defined = |key: &str| allowed.contains(&key) || (changes_allowed && key == "changes");
+    if let Some((key, _)) = root.iter().find(|(key, _)| !defined(key)) {
+        return Err(ContractError::unknown_field_for(operation, key));
+    }
     if let Some(Node::Object(tempo)) = member(root, "tempo") {
         reject_unknown(tempo, &TEMPO_FIELDS, "tempo.", operation)?;
     }
@@ -755,12 +772,16 @@ fn check_unknown_fields(
     }
 }
 
-fn read_tempo(root: &Members) -> Result<Tempo, ContractError> {
-    let tempo = object(required(root, "tempo", "tempo")?, "tempo")?;
-    let value = text(required(tempo, "value", "tempo.value")?, "tempo.value")?;
-    let note = text(required(tempo, "note", "tempo.note")?, "tempo.note")?;
+fn read_tempo(root: &Members, prefix: &str) -> Result<Tempo, ContractError> {
+    let tempo_path = format!("{prefix}tempo");
+    let value_path = format!("{tempo_path}.value");
+    let note_path = format!("{tempo_path}.note");
+    let dotted_path = format!("{tempo_path}.dotted");
+    let tempo = object(required(root, "tempo", &tempo_path)?, &tempo_path)?;
+    let value = text(required(tempo, "value", &value_path)?, &value_path)?;
+    let note = text(required(tempo, "note", &note_path)?, &note_path)?;
     let dotted = match member(tempo, "dotted") {
-        Some(node) => boolean(node, "tempo.dotted")?,
+        Some(node) => boolean(node, &dotted_path)?,
         None => false,
     };
     Ok(Tempo {
@@ -770,15 +791,18 @@ fn read_tempo(root: &Members) -> Result<Tempo, ContractError> {
     })
 }
 
-fn read_meter(root: &Members) -> Result<Meter, ContractError> {
-    let meter = object(required(root, "meter", "meter")?, "meter")?;
+fn read_meter(root: &Members, prefix: &str) -> Result<Meter, ContractError> {
+    let meter_path = format!("{prefix}meter");
+    let numerator_path = format!("{meter_path}.numerator");
+    let denominator_path = format!("{meter_path}.denominator");
+    let meter = object(required(root, "meter", &meter_path)?, &meter_path)?;
     let numerator = whole_number(
-        required(meter, "numerator", "meter.numerator")?,
-        "meter.numerator",
+        required(meter, "numerator", &numerator_path)?,
+        &numerator_path,
     )?;
     let denominator = whole_number(
-        required(meter, "denominator", "meter.denominator")?,
-        "meter.denominator",
+        required(meter, "denominator", &denominator_path)?,
+        &denominator_path,
     )?;
     Ok(Meter {
         numerator,
@@ -786,27 +810,57 @@ fn read_meter(root: &Members) -> Result<Meter, ContractError> {
     })
 }
 
-/// The timeline fields every operation shares, in their fixed order.
+/// A `beatGrouping` list, read at `prefix` (empty at the top level, an entry's
+/// `changes[i].` in `changes`).
+fn read_beat_grouping(root: &Members, prefix: &str) -> Result<Vec<WholeNumber>, ContractError> {
+    let path = format!("{prefix}beatGrouping");
+    whole_numbers(required(root, "beatGrouping", &path)?, &path)
+}
+
+/// The timeline fields every operation shares, in their fixed order: from 0.7
+/// the `changes` come last, straight after `sampleRate`.
 struct Timeline {
     tempo: Tempo,
     meter: Meter,
     beat_grouping: Vec<WholeNumber>,
     sample_rate: WholeNumber,
+    changes: Vec<TimelineChange>,
 }
 
-fn read_timeline(root: &Members) -> Result<Timeline, ContractError> {
-    let tempo = read_tempo(root)?;
-    let meter = read_meter(root)?;
-    let beat_grouping = whole_numbers(
-        required(root, "beatGrouping", "beatGrouping")?,
-        "beatGrouping",
-    )?;
+fn read_timeline(
+    root: &Members,
+    version: &ContractVersion,
+    operation: Operation,
+) -> Result<Timeline, ContractError> {
+    let tempo = read_tempo(root, "")?;
+    let meter = read_meter(root, "")?;
+    let beat_grouping = read_beat_grouping(root, "")?;
     let sample_rate = whole_number(required(root, "sampleRate", "sampleRate")?, "sampleRate")?;
+    let changes = if version.timeline_changes() {
+        match changes::read_changes(root, operation, version.tempo_forms()) {
+            Ok(changes) => changes,
+            // A fault in the top-level definition comes before a fault in
+            // `changes`: it is the one the engine reports first.
+            Err(error) => {
+                changes::check_top_level(
+                    &tempo,
+                    &meter,
+                    &beat_grouping,
+                    &sample_rate,
+                    version.tempo_forms(),
+                )?;
+                return Err(error);
+            }
+        }
+    } else {
+        Vec::new()
+    };
     Ok(Timeline {
         tempo,
         meter,
         beat_grouping,
         sample_rate,
+        changes,
     })
 }
 
@@ -821,7 +875,7 @@ fn read_frame_rounding(root: &Members) -> Result<Option<String>, ContractError> 
 /// Step 5 for a grid request: the shape of each field, in the contract's fixed
 /// order.
 fn read_grid(version: ContractVersion, root: &Members) -> Result<GridRequest, ContractError> {
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Grid)?;
     let start_bar = whole_number(required(root, "startBar", "startBar")?, "startBar")?;
     let bar_count = whole_number(required(root, "barCount", "barCount")?, "barCount")?;
     let divisions = whole_numbers(required(root, "divisions", "divisions")?, "divisions")?;
@@ -832,6 +886,7 @@ fn read_grid(version: ContractVersion, root: &Members) -> Result<GridRequest, Co
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         start_bar,
         bar_count,
         divisions,
@@ -968,7 +1023,7 @@ fn read_reexpress_point(
 /// Step 5 for `resolve`: the timeline, then `points` and each entry, then the
 /// optional `divisions` and `frameRounding`.
 fn read_resolve(version: ContractVersion, root: &Members) -> Result<ResolveRequest, ContractError> {
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Resolve)?;
     let points = list(required(root, "points", "points")?, "points")?
         .iter()
         .enumerate()
@@ -982,6 +1037,7 @@ fn read_resolve(version: ContractVersion, root: &Members) -> Result<ResolveReque
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         points,
         divisions,
         frame_rounding,
@@ -995,7 +1051,7 @@ fn read_reexpress(
     root: &Members,
 ) -> Result<ReexpressRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Reexpress)?;
     let points = list(required(root, "points", "points")?, "points")?
         .iter()
         .enumerate()
@@ -1009,6 +1065,7 @@ fn read_reexpress(
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         points,
         sample_rates,
         frame_rounding,
@@ -1110,7 +1167,7 @@ fn read_optional_divisions(root: &Members) -> Result<Vec<WholeNumber>, ContractE
 /// optional `divisions` and `frameRounding`.
 fn read_locate(version: ContractVersion, root: &Members) -> Result<LocateRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Locate)?;
     let times = list(required(root, "times", "times")?, "times")?
         .iter()
         .enumerate()
@@ -1124,6 +1181,7 @@ fn read_locate(version: ContractVersion, root: &Members) -> Result<LocateRequest
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         times,
         divisions,
         frame_rounding,
@@ -1133,7 +1191,7 @@ fn read_locate(version: ContractVersion, root: &Members) -> Result<LocateRequest
 /// Step 5 for `offset`: the timeline, then `items` and each entry, then the
 /// optional `divisions` and `frameRounding`.
 fn read_offset(version: ContractVersion, root: &Members) -> Result<OffsetRequest, ContractError> {
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Offset)?;
     let items = list(required(root, "items", "items")?, "items")?
         .iter()
         .enumerate()
@@ -1147,6 +1205,7 @@ fn read_offset(version: ContractVersion, root: &Members) -> Result<OffsetRequest
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         items,
         divisions,
         frame_rounding,
@@ -1246,7 +1305,7 @@ fn read_assign(root: &Members) -> Result<Option<String>, ContractError> {
 /// `assign` and `frameRounding`.
 fn read_window(version: ContractVersion, root: &Members) -> Result<WindowRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Window)?;
     let window = read_window_spec(root, domain)?;
     let divisions = read_optional_divisions(root)?;
     let assign = read_assign(root)?;
@@ -1257,6 +1316,7 @@ fn read_window(version: ContractVersion, root: &Members) -> Result<WindowRequest
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         window,
         divisions,
         assign,
@@ -1268,7 +1328,7 @@ fn read_window(version: ContractVersion, root: &Members) -> Result<WindowRequest
 /// and `assign` (it has no `frameRounding`).
 fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Count)?;
     let window = read_window_spec(root, domain)?;
     let divisions = read_optional_divisions(root)?;
     let assign = read_assign(root)?;
@@ -1278,6 +1338,7 @@ fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, 
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         window,
         divisions,
         assign,
@@ -1288,7 +1349,7 @@ fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, 
 /// then `points` and each instant.
 fn read_phase(version: ContractVersion, root: &Members) -> Result<PhaseRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Phase)?;
     let cycle_length =
         read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
     let anchor = read_anchor(root, domain)?;
@@ -1303,6 +1364,7 @@ fn read_phase(version: ContractVersion, root: &Members) -> Result<PhaseRequest, 
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         cycle_length,
         anchor,
         points,
@@ -1325,7 +1387,7 @@ fn read_unphase_item(node: &Node, path: &str) -> Result<UnphaseItem, ContractErr
 /// `frameRounding`.
 fn read_unphase(version: ContractVersion, root: &Members) -> Result<UnphaseRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Unphase)?;
     let cycle_length =
         read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
     let anchor = read_anchor(root, domain)?;
@@ -1342,6 +1404,7 @@ fn read_unphase(version: ContractVersion, root: &Members) -> Result<UnphaseReque
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         cycle_length,
         anchor,
         items,
@@ -1357,7 +1420,7 @@ fn read_coincidence(
     root: &Members,
 ) -> Result<CoincidenceRequest, ContractError> {
     let domain = version.position_domain();
-    let timeline = read_timeline(root)?;
+    let timeline = read_timeline(root, &version, Operation::Coincidence)?;
     let cycle_lengths = list(
         required(root, "cycleLengths", "cycleLengths")?,
         "cycleLengths",
@@ -1379,6 +1442,7 @@ fn read_coincidence(
         meter: timeline.meter,
         beat_grouping: timeline.beat_grouping,
         sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
         cycle_lengths,
         anchor,
         count,

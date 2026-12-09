@@ -31,6 +31,7 @@ fn number(value: u64) -> WholeNumber {
 fn typed(bar_count: u64, divisions: &[u64]) -> GridRequest {
     GridRequest {
         version: ContractVersion::current(),
+        changes: Vec::new(),
         tempo: Tempo {
             value: "120".to_owned(),
             note: "quarter".to_owned(),
@@ -504,7 +505,7 @@ fn api_the_typed_path_checks_the_version_against_the_supported_set() {
     request.version = ContractVersion::parse("99.0").unwrap();
     assert_eq!(
         encode_error(&error_of(&request)),
-        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
+        r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
     );
     // The version is judged before the limits.
     request.tempo.value = "0000000120".to_owned();
@@ -520,6 +521,7 @@ fn api_the_typed_path_checks_the_version_against_the_supported_set() {
 fn typed_request(bar_count: u64, divisions: &[u64]) -> TypedGridRequest {
     TypedGridRequest {
         version: "0.1".to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: "120".to_owned(),
             note: CountedNote::Quarter,
@@ -1361,7 +1363,7 @@ fn api_typed_values_are_checked_against_the_same_limits_and_never_narrowed() {
 
 #[test]
 fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupported() {
-    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#;
+    let unsupported = r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#;
     let malformed = r#"{"kind":"error","version":"0.1","requestedVersion":"99","code":"invalid-field","field":"version","rule":"version-format","message":"The version must be written as major.minor, such as 0.1."}"#;
 
     // The typed path (the version is text on a typed request).
@@ -1399,10 +1401,10 @@ fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupp
         assert_eq!(error.version, "0.1");
         assert_eq!(error.requested_version.as_deref(), Some(version));
     }
-    // Only 0.1, 0.2, 0.3, 0.4, 0.5 and 0.6 are supported; 0.7, 1.0 and the near misses
+    // Only 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7 are supported; 0.8, 1.0 and the near misses
     // are well formed and refused.
     for version in [
-        "0.7", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20", "0.30", "0.50",
+        "0.8", "1.0", "0.10", "00.1", "0.01", "00.2", "0.20", "0.30", "0.50",
     ] {
         let mut request = typed_request(1, &[5, 6]);
         request.version = version.to_owned();
@@ -1417,7 +1419,8 @@ fn api_s17_a_malformed_version_is_version_format_and_a_well_formed_one_is_unsupp
                     "0.3".to_owned(),
                     "0.4".to_owned(),
                     "0.5".to_owned(),
-                    "0.6".to_owned()
+                    "0.6".to_owned(),
+                    "0.7".to_owned()
                 ][..]
             )
         );

@@ -1,0 +1,8 @@
+{
+  "name": "terminal-no-op-map-time-one-past-refused",
+  "description": "A no-op map (the top-level definition repeated at bars 2 and 5): L is 1,010,000 x 96,000 = 96,960,000,000, a whole number, exactly as without a map. Assign time, division 24000, frames [96959999997, 96960000001): one frame past the endpoint (ceil(L)) is limit-exceeded bar-number at window.endFrameExclusive. ",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"count\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"96959999997\",\"endFrameExclusive\":\"96960000001\"},\"divisions\":[24000],\"assign\":\"time\",\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]},{\"at\":{\"bar\":5},\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "limit-exceeded", "field": "window.endFrameExclusive",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Window end frame is past the end of bar 1010000." }
+}

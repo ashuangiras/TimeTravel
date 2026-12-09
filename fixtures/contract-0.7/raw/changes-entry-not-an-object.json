@@ -1,0 +1,7 @@
+{
+  "name": "changes-entry-not-an-object",
+  "description": "The first entry is a number: wrong-type at changes[0].",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[5]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0]", "rule": "wrong-type",
+                "message": "Changes[0] must be an object, not a number." }
+}

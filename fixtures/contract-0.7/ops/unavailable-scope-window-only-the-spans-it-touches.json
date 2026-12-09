@@ -1,0 +1,15 @@
+{
+  "name": "unavailable-scope-window-only-the-spans-it-touches",
+  "description": "Eight Hz; bar 1 and 2 at 120 BPM 4/4 (spans of 4 frames), bars 3 to 5 in 2/4, bar 6 in 1/4 at 60 BPM (one span of 8 frames, so division 5 is available there), from bar 7 at 240 BPM 4/4 (spans of 2 frames). Division 5 is unavailable in a span shorter than 5 frames. Window [45, 50) touches span 2 of bar 4 (frames 44 to 48) and span 1 of bar 5 (frames 48 to 52): the entries are span 1 at bar [5, 5] and span 2 at [4, 4], and no other span or bar.",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":8,"window":{"firstFrame":"45","endFrameExclusive":"50"},"divisions":[5],"changes":[{"at":{"bar":3},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":2,"denominator":4},"beatGrouping":[1,1]},{"at":{"bar":6},"tempo":{"value":"60","note":"quarter"},"meter":{"numerator":1,"denominator":4},"beatGrouping":[1]},{"at":{"bar":7},"tempo":{"value":"240","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"45","endFrameExclusive":"50","frameCount":"5"},
+    "positions": [],
+    "unavailableSpans": [
+      {"division":5,"span":1,"firstBar":5,"lastBar":5,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":4,"lastBar":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

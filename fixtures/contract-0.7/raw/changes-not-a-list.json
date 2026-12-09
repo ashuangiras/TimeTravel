@@ -1,0 +1,7 @@
+{
+  "name": "changes-not-a-list",
+  "description": "changes is an object: invalid-field wrong-type at changes.",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":{}}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes", "rule": "wrong-type",
+                "message": "Changes must be a list, not an object." }
+}

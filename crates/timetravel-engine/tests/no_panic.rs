@@ -1079,6 +1079,7 @@ fn no_panic_boundary_table_version_and_vocabulary() {
 fn standard_typed() -> TypedGridRequest {
     TypedGridRequest {
         version: "0.1".to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: "120".to_owned(),
             note: CountedNote::Quarter,
@@ -1173,6 +1174,7 @@ fn no_panic_typed_seeded_valid_requests_equal_their_decoded_form() {
         let request = timetravel_contract::decode_request(json.as_bytes()).expect("valid");
         let typed = TypedGridRequest {
             version: "0.1".to_owned(),
+            changes: Vec::new(),
             tempo: TypedTempo {
                 value: request.tempo.value.clone(),
                 note: match request.tempo.note.as_str() {
@@ -1400,6 +1402,7 @@ fn no_panic_typed_random_requests_from_the_whole_value_space() {
             })
             .collect();
         let request = TypedGridRequest {
+            changes: Vec::new(),
             version: rng
                 .pick(&["0.1", "0.1", "0.1", "0.1", "99.0", "99", ""])
                 .to_owned(),

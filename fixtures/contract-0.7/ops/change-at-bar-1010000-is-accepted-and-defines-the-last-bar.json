@@ -1,0 +1,14 @@
+{
+  "name": "change-at-bar-1010000-is-accepted-and-defines-the-last-bar",
+  "description": "A change at bar 1,010,000 (the largest at.bar) is accepted and defines the last bar: its start is 96959904000 and its fourth span starts a further 8640000/121 frames on, at the new tempo.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"points":[{"bar":1010000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":1010000,"span":4,"fraction":{"numerator":"0","denominator":"1"}}],"changes":[{"at":{"bar":1010000},"tempo":{"value":"121","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":1010000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"96959904000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"2019998","denominator":"1"},"frames":["96959904000"],"divisions":[]},
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"96959975404","remainder":{"numerator":"116","denominator":"121"}},"elapsedSeconds":{"numerator":"244419938","denominator":"121"},"frames":["96959975404","96959975405"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

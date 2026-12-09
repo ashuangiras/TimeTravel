@@ -1,0 +1,13 @@
+{
+  "name": "worked-locate-frame-after-the-join",
+  "description": "Frame 164,572 is 4/7 of a frame after the join: bar 3, span 1, at 1/84,000 of the span.",
+  "request": {"version":"0.7","operation":"locate","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"times":[{"frame":"164572"}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.7",
+    "located": [
+      {"point":{"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"1","denominator":"84000"}},"time":{"frame":"164572","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"41143","denominator":"12000"},"frames":["164572"],"divisions":[]}}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -30,6 +30,27 @@ pub struct Meter {
     pub denominator: WholeNumber,
 }
 
+/// One entry of the `changes` of a contract 0.7 request: a complete definition
+/// that takes effect at the start of bar `bar` (2 or more) and holds until the
+/// next entry. The request's own tempo, meter and beat grouping hold from the
+/// start of time up to the first entry.
+///
+/// The decoder has read each member in the written form and checked it with the
+/// rules of the top-level member of the same name; the engine builds the map from
+/// the values.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TimelineChange {
+    /// `at.bar`: the bar at whose start the entry takes effect.
+    pub bar: WholeNumber,
+    /// The tempo from there on.
+    pub tempo: Tempo,
+    /// The meter from there on.
+    pub meter: Meter,
+    /// The beat grouping from there on; it adds up to this entry's own meter
+    /// numerator.
+    pub beat_grouping: Vec<WholeNumber>,
+}
+
 /// One request to the engine in the contract's vocabulary.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GridRequest {
@@ -43,6 +64,12 @@ pub struct GridRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes from contract 0.7, in the order written (strictly
+    /// ascending bars); empty when `changes` is omitted or `[]`, which are the
+    /// same request. Before 0.7 the decoder never fills it (`changes` is an
+    /// unknown field there). A Rust caller that builds a request by literal
+    /// writes `changes: Vec::new()`.
+    pub changes: Vec<TimelineChange>,
     /// The first bar of the range.
     pub start_bar: WholeNumber,
     /// The number of bars.
@@ -379,6 +406,8 @@ pub struct ResolveRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The coordinates, as supplied: all of them, in order, with repeats.
     pub points: Vec<CoordinateInput>,
     /// The divisions, as supplied; empty when the request names none.
@@ -400,6 +429,8 @@ pub struct ReexpressRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second: the rate of every frame-position point.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The points, as supplied: all of them, in order, with repeats.
     pub points: Vec<ReexpressPoint>,
     /// The target rates, as supplied: in order, with repeats, an empty list kept.
@@ -469,6 +500,8 @@ pub struct LocateRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second: the rate of every frame time.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The times, as supplied: all of them, in order, with repeats.
     pub times: Vec<TimeInput>,
     /// The divisions, as supplied; empty when the request names none.
@@ -491,6 +524,8 @@ pub struct OffsetRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The items, as supplied: all of them, in order, with repeats.
     pub items: Vec<OffsetItem>,
     /// The divisions, as supplied; empty when the request names none.
@@ -560,6 +595,8 @@ pub struct WindowRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The window.
     pub window: WindowSpec,
     /// The divisions, as supplied; empty when the request names none.
@@ -586,6 +623,8 @@ pub struct CountRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The window.
     pub window: WindowSpec,
     /// The divisions, as supplied; empty when the request names none.
@@ -608,6 +647,8 @@ pub struct PhaseRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The cycle length.
     pub cycle_length: CycleLengthInput,
     /// Where cycle 0 starts; `None` when omitted, which means the origin.
@@ -639,6 +680,8 @@ pub struct UnphaseRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The cycle length.
     pub cycle_length: CycleLengthInput,
     /// Where cycle 0 starts; `None` when omitted, which means the origin.
@@ -665,6 +708,8 @@ pub struct CoincidenceRequest {
     pub beat_grouping: Vec<WholeNumber>,
     /// Frames a second.
     pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
     /// The cycle lengths, as supplied: all of them, in order, with repeats. All
     /// cycles start at the one anchor. That there are 1 to 16 is a value check.
     pub cycle_lengths: Vec<CycleLengthInput>,

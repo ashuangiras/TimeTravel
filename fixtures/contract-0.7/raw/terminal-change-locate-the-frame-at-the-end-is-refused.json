@@ -1,0 +1,8 @@
+{
+  "name": "terminal-change-locate-the-frame-at-the-end-is-refused",
+  "description": "Frame 96959999207 is at or after L: limit-exceeded bar-number at times[0].",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"locate\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"times\":[{\"frame\":\"96959999207\"}],\"changes\":[{\"at\":{\"bar\":1010000},\"tempo\":{\"value\":\"121\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "limit-exceeded", "field": "times[0]",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Times[0] is in a bar above 1010000." }
+}

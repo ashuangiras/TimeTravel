@@ -1,0 +1,12 @@
+{
+  "name": "count-changes-empty-list",
+  "description": "count at 120 BPM 4/4 and 48 kHz with changes: []: an empty list behaves exactly as an omitted one, byte for byte (the 0.6 answer with the version 0.7).",
+  "request": {"version":"0.7","operation":"count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"200000"},"divisions":[3],"changes":[]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.7",
+    "window": {"firstFrame":"0","endFrameExclusive":"200000","frameCount":"200000"},
+    "count": "25",
+    "unavailableSpans": []
+  }
+}

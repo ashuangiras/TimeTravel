@@ -1,0 +1,19 @@
+{
+  "name": "unavailable-scope-resolve-bars-2-and-3-merge-across-the-join",
+  "description": "Eight Hz; bar 1 and 2 at 120 BPM 4/4 (spans of 4 frames), bars 3 to 5 in 2/4, bar 6 in 1/4 at 60 BPM (one span of 8 frames, so division 5 is available there), from bar 7 at 240 BPM 4/4 (spans of 2 frames). Division 5 is unavailable in a span shorter than 5 frames. Resolve at bars 2 and 3: spans 1 and 2 have the same step in both bars, so each is one run [2, 3] across the join; spans 3 and 4 exist only in bar 2.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":8,"points":[{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}}],"divisions":[5],"changes":[{"at":{"bar":3},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":2,"denominator":4},"beatGrouping":[1,1]},{"at":{"bar":6},"tempo":{"value":"60","note":"quarter"},"meter":{"numerator":1,"denominator":4},"beatGrouping":[1]},{"at":{"bar":7},"tempo":{"value":"240","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"16","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"2","denominator":"1"},"frames":["16"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"32","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"4","denominator":"1"},"frames":["32"],"divisions":[]}
+    ],
+    "unavailableSpans": [
+      {"division":5,"span":1,"firstBar":2,"lastBar":3,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":2,"lastBar":3,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":3,"firstBar":2,"lastBar":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":4,"firstBar":2,"lastBar":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "name": "changes-grouping-sum-against-the-entrys-own-meter",
+  "description": "The entry's meter is 7/8 but its grouping 2+2 adds up to 4, the top-level numerator: grouping-sum at changes[0].beatGrouping is judged against the entry's own meter (7).",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0].beatGrouping", "rule": "grouping-sum",
+                "message": "Beat grouping must add up to the meter numerator, 7, with every part 1 or more." }
+}

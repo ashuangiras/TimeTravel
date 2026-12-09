@@ -645,6 +645,15 @@ enum Variant {
     /// The leading version rewritten to 0.6 and `"operation":"grid"` inserted
     /// right after the version member.
     GridAt0_6,
+    /// The leading version rewritten to 0.7, `operation` omitted.
+    OmittedAt0_7,
+    /// The leading version rewritten to 0.7 and `"operation":"grid"` inserted
+    /// right after the version member.
+    GridAt0_7,
+    /// As `OmittedAt0_7`, with `"changes":[]` added after the version member.
+    OmittedChangesAt0_7,
+    /// As `GridAt0_7`, with `"changes":[]` added after the operation member.
+    GridChangesAt0_7,
 }
 
 const HEAD_0_1: &str = r#"{"version":"0.1","#;
@@ -659,6 +668,10 @@ impl Variant {
             Self::OmittedAt0_4 | Self::GridAt0_4 => Some("0.4"),
             Self::OmittedAt0_5 | Self::GridAt0_5 => Some("0.5"),
             Self::OmittedAt0_6 | Self::GridAt0_6 => Some("0.6"),
+            Self::OmittedAt0_7
+            | Self::GridAt0_7
+            | Self::OmittedChangesAt0_7
+            | Self::GridChangesAt0_7 => Some("0.7"),
         }
     }
 
@@ -681,6 +694,12 @@ impl Variant {
             Self::GridAt0_5 => format!(r#"{{"version":"0.5","operation":"grid",{tail}"#),
             Self::OmittedAt0_6 => format!(r#"{{"version":"0.6",{tail}"#),
             Self::GridAt0_6 => format!(r#"{{"version":"0.6","operation":"grid",{tail}"#),
+            Self::OmittedAt0_7 => format!(r#"{{"version":"0.7",{tail}"#),
+            Self::GridAt0_7 => format!(r#"{{"version":"0.7","operation":"grid",{tail}"#),
+            Self::OmittedChangesAt0_7 => format!(r#"{{"version":"0.7","changes":[],{tail}"#),
+            Self::GridChangesAt0_7 => {
+                format!(r#"{{"version":"0.7","operation":"grid","changes":[],{tail}"#)
+            }
         }
         .into_bytes()
     }
@@ -843,6 +862,10 @@ fn matrix_against_baseline(folder: &str, variant: Variant) {
             Variant::GridAt0_5 => "version 0.5, operation grid",
             Variant::OmittedAt0_6 => "version 0.6, operation omitted",
             Variant::GridAt0_6 => "version 0.6, operation grid",
+            Variant::OmittedAt0_7 => "version 0.7, operation omitted",
+            Variant::GridAt0_7 => "version 0.7, operation grid",
+            Variant::OmittedChangesAt0_7 => "version 0.7, operation omitted, changes []",
+            Variant::GridChangesAt0_7 => "version 0.7, operation grid, changes []",
         },
         seconds(started.elapsed()),
         seconds(node_time),
@@ -923,6 +946,36 @@ fn matrix_every_line_replayed_under_0_6_with_operation_omitted_equals_the_baseli
 #[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
 fn matrix_every_line_replayed_under_0_6_with_operation_grid_equals_the_baseline_but_the_version() {
     matrix_against_baseline("matrix/replay-0-6-grid", Variant::GridAt0_6);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_7_with_operation_omitted_equals_the_baseline_but_the_version()
+{
+    matrix_against_baseline("matrix/replay-0-7-omitted", Variant::OmittedAt0_7);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_7_with_operation_grid_equals_the_baseline_but_the_version() {
+    matrix_against_baseline("matrix/replay-0-7-grid", Variant::GridAt0_7);
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_7_with_operation_omitted_and_empty_changes_equals_the_baseline_but_the_version()
+ {
+    matrix_against_baseline(
+        "matrix/replay-0-7-omitted-changes",
+        Variant::OmittedChangesAt0_7,
+    );
+}
+
+#[test]
+#[ignore = "step 4c: run with `cargo test -p timetravel-cli --test matrix --locked -- --ignored`"]
+fn matrix_every_line_replayed_under_0_7_with_operation_grid_and_empty_changes_equals_the_baseline_but_the_version()
+ {
+    matrix_against_baseline("matrix/replay-0-7-grid-changes", Variant::GridChangesAt0_7);
 }
 
 // ---- contract 0.4: the new operations against an independent model --------------------------------------

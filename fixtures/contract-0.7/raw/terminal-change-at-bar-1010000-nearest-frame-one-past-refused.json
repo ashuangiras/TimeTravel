@@ -1,0 +1,8 @@
+{
+  "name": "terminal-change-at-bar-1010000-nearest-frame-one-past-refused",
+  "description": "A change at bar 1,010,000 to 121 BPM (a last bar of 11520000/121 frames) moves the end of the timeline to L = 11732159904000/121 (not a whole frame). Assign nearest-frame, division 23801, frames [96959999204, 96959999209): one frame past the endpoint (ceil(L + 1/2)) is limit-exceeded bar-number at window.endFrameExclusive. ",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"count\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"window\":{\"firstFrame\":\"96959999204\",\"endFrameExclusive\":\"96959999209\"},\"divisions\":[23801],\"assign\":\"nearest-frame\",\"changes\":[{\"at\":{\"bar\":1010000},\"tempo\":{\"value\":\"121\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "limit-exceeded", "field": "window.endFrameExclusive",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Window end frame is past the end of bar 1010000." }
+}

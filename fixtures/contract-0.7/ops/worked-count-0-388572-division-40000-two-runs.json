@@ -1,0 +1,15 @@
+{
+  "name": "worked-count-0-388572-division-40000-two-runs",
+  "description": "Division 40,000 over frames [0, 388,572) holds 240,001 ticks (above the 200,000 position limit: count has no position cap). In the first segment a span is 41,142 6/7 frames, so the division is available; in the second spans 2 and 3 are 32,000 frames (a step of 4/5 frame), so it is not: a run from bar 3 to bar 4 for each (the window touches only span 1 of bar 5).",
+  "request": {"version":"0.7","operation":"count","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"window":{"firstFrame":"0","endFrameExclusive":"388572"},"divisions":[40000],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "count-result",
+    "version": "0.7",
+    "window": {"firstFrame":"0","endFrameExclusive":"388572","frameCount":"388572"},
+    "count": "240001",
+    "unavailableSpans": [
+      {"division":40000,"span":2,"firstBar":3,"lastBar":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":40000,"span":3,"firstBar":3,"lastBar":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

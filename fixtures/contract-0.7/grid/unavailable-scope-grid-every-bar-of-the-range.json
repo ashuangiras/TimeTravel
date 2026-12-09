@@ -1,0 +1,32 @@
+{
+  "name": "unavailable-scope-grid-every-bar-of-the-range",
+  "description": "Eight Hz; bar 1 and 2 at 120 BPM 4/4 (spans of 4 frames), bars 3 to 5 in 2/4, bar 6 in 1/4 at 60 BPM (one span of 8 frames, so division 5 is available there), from bar 7 at 240 BPM 4/4 (spans of 2 frames). Division 5 is unavailable in a span shorter than 5 frames. Grid of bars 4 to 8: every bar of the range is reported with every span, one run per equal stretch: spans 1 and 2 in bars 4 and 5 (4/5 of a frame a step), nothing in bar 6, all four spans in bars 7 and 8 (2/5).",
+  "request": {"version":"0.7","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":8,"startBar":4,"barCount":5,"divisions":[5],"changes":[{"at":{"bar":3},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":2,"denominator":4},"beatGrouping":[1,1]},{"at":{"bar":6},"tempo":{"value":"60","note":"quarter"},"meter":{"numerator":1,"denominator":4},"beatGrouping":[1]},{"at":{"bar":7},"tempo":{"value":"240","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.7",
+    "range": {"startBar":4,"barCount":5,"firstFrame":"40","endFrameExclusive":"80","frameCount":"40"},
+    "bars": [
+      {"bar":4,"start":{"frame":"40","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"48","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"40","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"44","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"44","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"48","remainder":{"numerator":"0","denominator":"1"}}}]},
+      {"bar":5,"start":{"frame":"48","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"56","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"48","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"52","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"52","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"56","remainder":{"numerator":"0","denominator":"1"}}}]},
+      {"bar":6,"start":{"frame":"56","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"64","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"56","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"64","remainder":{"numerator":"0","denominator":"1"}}}]},
+      {"bar":7,"start":{"frame":"64","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"72","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"64","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"66","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"66","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"68","remainder":{"numerator":"0","denominator":"1"}}},{"span":3,"start":{"frame":"68","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"70","remainder":{"numerator":"0","denominator":"1"}}},{"span":4,"start":{"frame":"70","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"72","remainder":{"numerator":"0","denominator":"1"}}}]},
+      {"bar":8,"start":{"frame":"72","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"80","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"72","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"74","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"74","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"76","remainder":{"numerator":"0","denominator":"1"}}},{"span":3,"start":{"frame":"76","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"78","remainder":{"numerator":"0","denominator":"1"}}},{"span":4,"start":{"frame":"78","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"80","remainder":{"numerator":"0","denominator":"1"}}}]}
+    ],
+    "positions": [
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"56","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"7","denominator":"1"},"frames":["56"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"1","denominator":"5"}},"time":{"frame":"57","remainder":{"numerator":"3","denominator":"5"}},"elapsedSeconds":{"numerator":"36","denominator":"5"},"frames":["57","58"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"2","denominator":"5"}},"time":{"frame":"59","remainder":{"numerator":"1","denominator":"5"}},"elapsedSeconds":{"numerator":"37","denominator":"5"},"frames":["59","60"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"3","denominator":"5"}},"time":{"frame":"60","remainder":{"numerator":"4","denominator":"5"}},"elapsedSeconds":{"numerator":"38","denominator":"5"},"frames":["60","61"],"divisions":[5]},
+      {"coordinate":{"bar":6,"span":1,"fraction":{"numerator":"4","denominator":"5"}},"time":{"frame":"62","remainder":{"numerator":"2","denominator":"5"}},"elapsedSeconds":{"numerator":"39","denominator":"5"},"frames":["62","63"],"divisions":[5]}
+    ],
+    "unavailableSpans": [
+      {"division":5,"span":1,"firstBar":4,"lastBar":5,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":1,"firstBar":7,"lastBar":8,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":4,"lastBar":5,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":7,"lastBar":8,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":3,"firstBar":7,"lastBar":8,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":4,"firstBar":7,"lastBar":8,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}}
+    ]
+  }
+}

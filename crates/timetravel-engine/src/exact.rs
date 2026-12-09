@@ -1163,7 +1163,7 @@ pub fn coprime_count(denominator: u64, lo: u64, hi: u64) -> Result<u64, ExactErr
 
 /// One beat span of a bar, worked out once: where it starts and ends within the
 /// bar and its length, with the reciprocal of the length.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct SpanSlot {
     start: Num,
     end: Num,
@@ -1177,7 +1177,7 @@ struct SpanSlot {
 /// finds the bar, span and fraction of any time at or after the origin, and the
 /// time of any coordinate, with [`Num`] throughout, so no intermediate is
 /// refused for its size.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BarLayout {
     bar_length: Num,
     bar_reciprocal: Num,
@@ -1195,6 +1195,16 @@ pub struct Location {
 }
 
 impl Location {
+    /// A location in a bar, built by the timeline map when it shifts a
+    /// segment's own coordinate to the bar number of the whole timeline.
+    pub(crate) const fn new(bar: i64, span: usize, fraction: Num) -> Self {
+        Self {
+            bar,
+            span,
+            fraction,
+        }
+    }
+
     /// The bar, counting from 1 (0 and below before bar 1); `i64::MAX` or
     /// `i64::MIN` for a bar beyond any `i64`.
     #[must_use]

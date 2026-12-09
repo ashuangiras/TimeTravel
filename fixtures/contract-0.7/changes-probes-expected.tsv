@@ -1,0 +1,35 @@
+# The expected 0.7 answer of each of the 30 `c06/changes/<operation>-<empty|valid|malformed>` probes of the frozen
+# 0.6 baseline (class C of the compatibility inventory), derived by model_0_7.py: the recorded request with
+# "version":"0.6" replaced by "version":"0.7". The empty list equals the answer to the same request without
+# changes; the valid entry gives its map result; the malformed entry its refusal (code, rule and field path).
+# Columns: label, kind, byte length of the response text, SHA-256 of it, and for an error the full text.
+c06/changes/grid-empty	grid-result	5680	0a42b27af388dde4aafa216e61148bb49f0410c0ef56af64cf7a5ed5be049d6d
+c06/changes/grid-valid	grid-result	5680	0a42b27af388dde4aafa216e61148bb49f0410c0ef56af64cf7a5ed5be049d6d
+c06/changes/grid-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/resolve-empty	resolve-result	318	c01c8a01a579ff429a97b94e0833b16ca9dd6a7a8cbe909097666351f04dcd93
+c06/changes/resolve-valid	resolve-result	318	c01c8a01a579ff429a97b94e0833b16ca9dd6a7a8cbe909097666351f04dcd93
+c06/changes/resolve-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/reexpress-empty	reexpress-result	234	c5da9768067b60e686aa4f417c3377836394f3d9284a5b11324a9fa7d4fa011b
+c06/changes/reexpress-valid	reexpress-result	234	c5da9768067b60e686aa4f417c3377836394f3d9284a5b11324a9fa7d4fa011b
+c06/changes/reexpress-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/locate-empty	locate-result	325	5e6776246ef3b2753a5704d50ed7149da68d946777c0a4a8238ba7913473ab8f
+c06/changes/locate-valid	locate-result	325	5e6776246ef3b2753a5704d50ed7149da68d946777c0a4a8238ba7913473ab8f
+c06/changes/locate-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/offset-empty	offset-result	314	15dcd3e6f583d8978f4e0bdee674422f5d3dae7dfde56211f349b4b98be58569
+c06/changes/offset-valid	offset-result	314	15dcd3e6f583d8978f4e0bdee674422f5d3dae7dfde56211f349b4b98be58569
+c06/changes/offset-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/window-empty	window-result	2332	56251be9ec75ebe26b9c11d3ab54769cc8c1afd1bab7b2d5fbfc2ad9c7ff2e16
+c06/changes/window-valid	window-result	2332	56251be9ec75ebe26b9c11d3ab54769cc8c1afd1bab7b2d5fbfc2ad9c7ff2e16
+c06/changes/window-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/count-empty	count-result	150	02043e39cea89b60d799e7e12ed36ed70347cdea1e9010d892585e98f60afa3c
+c06/changes/count-valid	count-result	150	02043e39cea89b60d799e7e12ed36ed70347cdea1e9010d892585e98f60afa3c
+c06/changes/count-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/phase-empty	phase-result	279	cee48e1ae8c2d85ca3f01c8c3a47ec9ea87b54703129e73af265a5d641600584
+c06/changes/phase-valid	phase-result	187	81387d6f3f241cdb64a95d94029902ca5f50e17960e7089f6a89cbb302d25266
+c06/changes/phase-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/unphase-empty	unphase-result	407	1ad275b44faa7bb4a566cfeb61af4273f49846a8a0b9d385d5470dcca6615579
+c06/changes/unphase-valid	unphase-result	315	c4180a5cc023ec4100413b036ff9a35d513c7528b4b7e9ee6973a51348987be1
+c06/changes/unphase-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}
+c06/changes/coincidence-empty	coincidence-result	908	18d9d6d9da75262b97a2f93490bd4bfb47598c956421cab78eb96c51bd42a121
+c06/changes/coincidence-valid	coincidence-result	851	532b62df1868ffd4c266ca09650466558527bef2fc0e1b2ba076173ecbbb42f8
+c06/changes/coincidence-malformed	error	219	ae60617eb7ab6545a057d6aeb095bbf0e9c8f012d7d1602b93e104cbd1bf5111	{"kind":"error","version":"0.7","code":"invalid-field","field":"changes[0].at.bar","rule":"allowed-range","message":"Changes[0] at bar must be 2 or more: the tempo and meter of the request hold up to the first change."}

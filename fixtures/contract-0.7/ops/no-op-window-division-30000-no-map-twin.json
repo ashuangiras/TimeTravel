@@ -1,0 +1,17 @@
+{
+  "name": "no-op-window-division-30000-no-map-twin",
+  "description": "Division 30,000 (a step of 4/5 frame) over frames [90,000, 190,000): bar 1 span 4 and the four spans of bar 2. The request without changes: the 0.6 answer with the version 0.7.",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"90000","endFrameExclusive":"190000"},"divisions":[30000]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"90000","endFrameExclusive":"190000","frameCount":"100000"},
+    "positions": [],
+    "unavailableSpans": [
+      {"division":30000,"span":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":3,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":4,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

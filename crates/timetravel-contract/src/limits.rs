@@ -1,4 +1,4 @@
-//! The documented input limits of contract versions 0.1 to 0.6, in one place
+//! The documented input limits of contract versions 0.1 to 0.7, in one place
 //! (`contract-summary.md`, "Limits, in one place").
 //!
 //! A value at a limit is accepted and the first value beyond it is refused.
@@ -7,7 +7,9 @@
 //! `unrepresentable-value`. [`POINTS_PER_REQUEST`], [`BAR_NUMBER`] and
 //! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2, [`CYCLES_PER_REQUEST`]
 //! and [`COINCIDENCE_COUNT`] from 0.4, [`TEMPO_NUMERATOR_DIGITS`] and
-//! [`TEMPO_DENOMINATOR_DIGITS`] from 0.5, [`PRE_ROLL_BARS`] from 0.6; the others are 0.1's. From 0.4
+//! [`TEMPO_DENOMINATOR_DIGITS`] from 0.5, [`PRE_ROLL_BARS`] from 0.6,
+//! [`CHANGES_PER_REQUEST`] and [`UNAVAILABLE_ENTRIES`] from 0.7; the others are
+//! 0.1's. From 0.4
 //! [`POSITIONS`] also bounds the positions of a `window`, and
 //! [`POINTS_PER_REQUEST`] also counts the `points` of `phase` and the `items`
 //! of `unphase`.
@@ -97,3 +99,13 @@ pub const CYCLES_PER_REQUEST: usize = 16;
 /// coincidence points to list (`coincidence-count`). `0` is allowed and lists
 /// no point; a count below `0` is `allowed-range`.
 pub const COINCIDENCE_COUNT: usize = 1_000;
+/// From contract 0.7: the entries of `changes` in a request, counted as
+/// supplied and before any entry is read (`changes-per-request`). An empty list
+/// is accepted. Each entry's `at.bar` is also bounded by [`BAR_NUMBER`].
+pub const CHANGES_PER_REQUEST: usize = 256;
+/// From contract 0.7: the entries of the `unavailableSpans` list of one answer,
+/// counted after equal runs of bars are merged (`unavailable-entries`). It is a
+/// computed bound on a derived list, so its error names no field. Only a
+/// request with `changes` can reach it: without them a list has at most 2,048
+/// entries. It is the last refusal decided before an answer is returned.
+pub const UNAVAILABLE_ENTRIES: usize = 10_000;

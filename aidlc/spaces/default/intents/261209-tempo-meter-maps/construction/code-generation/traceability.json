@@ -1,0 +1,7 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["B4-U3-U4"],
+  "coverage": [
+    { "id": "B4-U3-U4", "status": "OK", "target": "crates/timetravel-engine/tests/maps.rs" }
+  ]
+}

@@ -206,6 +206,7 @@ fn window_request(
 ) -> TypedWindowRequest {
     TypedWindowRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo: typed_tempo(line),
         meter: TypedMeter {
             numerator: 4,
@@ -231,6 +232,7 @@ fn count_request(
 ) -> TypedCountRequest {
     TypedCountRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo: typed_tempo(line),
         meter: TypedMeter {
             numerator: 4,

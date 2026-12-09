@@ -1,0 +1,19 @@
+{
+  "name": "worked-grid-bars-1-to-5-no-divisions",
+  "description": "The worked example: bars 1 and 2 at 140 BPM, 4/4, grouped 2+2, 48 kHz (a bar is 576,000/7 = 82,285 5/7 frames, a group 41,142 6/7); from bar 3 at 90 BPM, 7/8 grouped 3+2+2 (a bar is 112,000 frames, groups 48,000, 32,000, 32,000). Bar 3 starts at 1,152,000/7 = frame 164,571 with remainder 3/7, bar 4 at 1,936,000/7 and bar 5 at 2,720,000/7.",
+  "request": {"version":"0.7","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"startBar":1,"barCount":5,"divisions":[],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.7",
+    "range": {"startBar":1,"barCount":5,"firstFrame":"0","endFrameExclusive":"500572","frameCount":"500572"},
+    "bars": [
+      {"bar":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"82285","remainder":{"numerator":"5","denominator":"7"}},"beatSpans":[{"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"41142","remainder":{"numerator":"6","denominator":"7"}}},{"span":2,"start":{"frame":"41142","remainder":{"numerator":"6","denominator":"7"}},"end":{"frame":"82285","remainder":{"numerator":"5","denominator":"7"}}}]},
+      {"bar":2,"start":{"frame":"82285","remainder":{"numerator":"5","denominator":"7"}},"end":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"beatSpans":[{"span":1,"start":{"frame":"82285","remainder":{"numerator":"5","denominator":"7"}},"end":{"frame":"123428","remainder":{"numerator":"4","denominator":"7"}}},{"span":2,"start":{"frame":"123428","remainder":{"numerator":"4","denominator":"7"}},"end":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}}}]},
+      {"bar":3,"start":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"276571","remainder":{"numerator":"3","denominator":"7"}},"beatSpans":[{"span":1,"start":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"212571","remainder":{"numerator":"3","denominator":"7"}}},{"span":2,"start":{"frame":"212571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"244571","remainder":{"numerator":"3","denominator":"7"}}},{"span":3,"start":{"frame":"244571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"276571","remainder":{"numerator":"3","denominator":"7"}}}]},
+      {"bar":4,"start":{"frame":"276571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"388571","remainder":{"numerator":"3","denominator":"7"}},"beatSpans":[{"span":1,"start":{"frame":"276571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"324571","remainder":{"numerator":"3","denominator":"7"}}},{"span":2,"start":{"frame":"324571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"356571","remainder":{"numerator":"3","denominator":"7"}}},{"span":3,"start":{"frame":"356571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"388571","remainder":{"numerator":"3","denominator":"7"}}}]},
+      {"bar":5,"start":{"frame":"388571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"500571","remainder":{"numerator":"3","denominator":"7"}},"beatSpans":[{"span":1,"start":{"frame":"388571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"436571","remainder":{"numerator":"3","denominator":"7"}}},{"span":2,"start":{"frame":"436571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"468571","remainder":{"numerator":"3","denominator":"7"}}},{"span":3,"start":{"frame":"468571","remainder":{"numerator":"3","denominator":"7"}},"end":{"frame":"500571","remainder":{"numerator":"3","denominator":"7"}}}]}
+    ],
+    "positions": [],
+    "unavailableSpans": []
+  }
+}

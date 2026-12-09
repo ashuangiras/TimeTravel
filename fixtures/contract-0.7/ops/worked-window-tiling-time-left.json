@@ -1,0 +1,15 @@
+{
+  "name": "worked-window-tiling-time-left",
+  "description": "Assign time, division 2, frames [140,000, 165,000): the two tiling windows share the bound 165,000 and together hold the three ticks of the 140,000 to 190,000 window, once each; the join belongs to the left window.",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"window":{"firstFrame":"140000","endFrameExclusive":"165000"},"divisions":[2],"assign":"time","changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"140000","endFrameExclusive":"165000","frameCount":"25000"},
+    "positions": [
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"144000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"1"},"frames":["144000"],"divisions":[2]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"24","denominator":"7"},"frames":["164571","164572"],"divisions":[2]}
+    ],
+    "unavailableSpans": []
+  }
+}

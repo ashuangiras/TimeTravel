@@ -1,0 +1,7 @@
+{
+  "name": "changes-entry-without-at",
+  "description": "The entry has no at: invalid-field required at changes[0].at.",
+  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[{\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[3,2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[0].at", "rule": "required",
+                "message": "The request has no changes[0].at." }
+}

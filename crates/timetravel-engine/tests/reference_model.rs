@@ -448,6 +448,8 @@ mod model {
                     unavailable_spans.push(UnavailableSpan {
                         division,
                         span: u64::try_from(index + 1).expect("small"),
+                        first_bar: None,
+                        last_bar: None,
                         reason: "step-shorter-than-one-frame".to_owned(),
                         frames_per_step: fraction(&(length / ratio(division, 1))),
                     });
@@ -1374,6 +1376,7 @@ fn typed(request: &RefRequest) -> TypedGridRequest {
     };
     TypedGridRequest {
         version: "0.1".to_owned(),
+        changes: Vec::new(),
         tempo: TypedTempo {
             value: request.tempo_text.clone(),
             note,

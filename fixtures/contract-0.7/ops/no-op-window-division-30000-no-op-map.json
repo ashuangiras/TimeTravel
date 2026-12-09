@@ -1,0 +1,17 @@
+{
+  "name": "no-op-window-division-30000-no-op-map",
+  "description": "Division 30,000 (a step of 4/5 frame) over frames [90,000, 190,000): bar 1 span 4 and the four spans of bar 2. The same request with a no-op map (the top-level definition repeated at bars 2 and 5): every position, count and time is the same, and the three documented metadata families differ. unavailableSpans carries firstBar and lastBar: span 4 is one run [1, 2], spans 1 to 3 are runs [2, 2].",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"90000","endFrameExclusive":"190000"},"divisions":[30000],"changes":[{"at":{"bar":2},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]},{"at":{"bar":5},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"90000","endFrameExclusive":"190000","frameCount":"100000"},
+    "positions": [],
+    "unavailableSpans": [
+      {"division":30000,"span":1,"firstBar":2,"lastBar":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":2,"firstBar":2,"lastBar":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":3,"firstBar":2,"lastBar":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":30000,"span":4,"firstBar":1,"lastBar":2,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}}
+    ]
+  }
+}

@@ -331,6 +331,7 @@ impl SettingsDraft {
                 .map(WholeNumber::from)
                 .collect(),
             sample_rate,
+            changes: Vec::new(),
             start_bar,
             bar_count,
             divisions: rows.iter().copied().map(WholeNumber::from).collect(),

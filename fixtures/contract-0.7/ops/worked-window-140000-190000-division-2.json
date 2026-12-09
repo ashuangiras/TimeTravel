@@ -1,0 +1,16 @@
+{
+  "name": "worked-window-140000-190000-division-2",
+  "description": "Division 2 over frames [140,000, 190,000): three ticks: bar 2 span 2 at 1/2 (frame 144,000), the join (bar 3 span 1 at 0, 164,571 3/7) and bar 3 span 1 at 1/2 (188,571 3/7).",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"window":{"firstFrame":"140000","endFrameExclusive":"190000"},"divisions":[2],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"140000","endFrameExclusive":"190000","frameCount":"50000"},
+    "positions": [
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"144000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"1"},"frames":["144000"],"divisions":[2]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"24","denominator":"7"},"frames":["164571","164572"],"divisions":[2]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"188571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"55","denominator":"14"},"frames":["188571","188572"],"divisions":[2]}
+    ],
+    "unavailableSpans": []
+  }
+}

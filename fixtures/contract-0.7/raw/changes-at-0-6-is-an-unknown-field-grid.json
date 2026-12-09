@@ -1,0 +1,7 @@
+{
+  "name": "changes-at-0-6-is-an-unknown-field-grid",
+  "description": "A grid request that names 0.6 and carries changes: changes is an unknown field at 0.6, exactly as it was before 0.7.",
+  "input": { "text": "{\"version\":\"0.6\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[],\"changes\":[{\"at\":{\"bar\":2},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[3,2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.6", "code": "invalid-field", "field": "changes", "rule": "unknown-field",
+                "message": "The request has a field this version does not define: changes." }
+}

@@ -1,0 +1,15 @@
+{
+  "name": "no-op-coincidence-2-and-3-bars-no-op-map",
+  "description": "Cycles of 2 and 3 bars, count 2. The same request with a no-op map (the top-level definition repeated at bars 2 and 5): every position, count and time is the same, and the three documented metadata families differ. The period is reported in the class's own member, periodBars 6, not periodFrames and periodSeconds.",
+  "request": {"version":"0.7","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLengths":[{"amount":{"numerator":"2","denominator":"1"},"unit":"bars"},{"amount":{"numerator":"3","denominator":"1"},"unit":"bars"}],"count":2,"changes":[{"at":{"bar":2},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]},{"at":{"bar":5},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.7",
+    "periodBars": {"numerator":"6","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":7,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"576000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"12","denominator":"1"},"frames":["576000"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

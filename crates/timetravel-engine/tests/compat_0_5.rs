@@ -838,18 +838,18 @@ fn the_0_4_record_keeps_its_hashes() {
 
 // ---- the replay and the coverage of the record ------------------------------------------
 
-/// The one line of this record whose answer changes in contract 0.5: the
-/// unsupported-version error lists the supported versions, and the list gains
-/// `0.5`. It is compared exactly (below), never skipped.
+/// The one line of this record whose answer changes from contract 0.5 on: the
+/// unsupported-version error lists the supported versions, and the list gains each
+/// new version (`0.7` is the last). It is compared exactly (below), never skipped.
 const VERSION_99_0_LABEL: &str = "raw/version-99-0";
 
-/// What the 0.5 build answers for that request, written out in full: the 0.1
+/// What the 0.7 build answers for that request, written out in full: the 0.1
 /// envelope (the version is unsupported, so no version is identified), `99.0`
-/// as named, and the six supported versions.
-const VERSION_99_0_IN_0_5: &str = concat!(
+/// as named, and the seven supported versions.
+const VERSION_99_0_IN_0_7: &str = concat!(
     r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","#,
     r#""code":"unsupported-version","message":"Contract version 99.0 is not supported. "#,
-    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}"#
+    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
 );
 
 #[test]
@@ -876,18 +876,18 @@ fn the_unchanged_0_4_build_answers_every_case_as_the_record_does() {
             let edited = old
                 .replace(
                     message_old,
-                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
+                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
                 )
                 .replace(
                     list_old,
-                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
+                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
                 );
             assert_ne!(edited, old);
             assert_eq!(
-                edited, VERSION_99_0_IN_0_5,
+                edited, VERSION_99_0_IN_0_7,
                 "the record with only the two edits"
             );
-            assert_eq!(dispatcher_text(&case.input), VERSION_99_0_IN_0_5);
+            assert_eq!(dispatcher_text(&case.input), VERSION_99_0_IN_0_7);
             continue;
         }
         assert_is_baseline(line, &dispatcher_text(&case.input));

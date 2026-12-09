@@ -194,10 +194,10 @@ fn vocabulary_not_yet_supported_stays_reserved_in_the_vocabulary() {
 }
 
 #[test]
-fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_6() {
+fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_7() {
     assert_eq!(
         SUPPORTED_VERSIONS.as_slice(),
-        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]
+        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"]
     );
     let unsupported = ContractError::unsupported_version("99.0");
     assert_eq!(unsupported.version, "0.1");
@@ -211,13 +211,14 @@ fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_6() {
                 "0.3".to_owned(),
                 "0.4".to_owned(),
                 "0.5".to_owned(),
-                "0.6".to_owned()
+                "0.6".to_owned(),
+                "0.7".to_owned()
             ][..]
         )
     );
     assert_eq!(
         unsupported.message,
-        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6."
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7."
     );
     let malformed = ContractError::version_format("99");
     assert_eq!(malformed.version, "0.1");

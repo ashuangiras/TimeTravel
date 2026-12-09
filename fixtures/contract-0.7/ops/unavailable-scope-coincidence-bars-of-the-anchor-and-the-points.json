@@ -1,0 +1,29 @@
+{
+  "name": "unavailable-scope-coincidence-bars-of-the-anchor-and-the-points",
+  "description": "Eight Hz; bar 1 and 2 at 120 BPM 4/4 (spans of 4 frames), bars 3 to 5 in 2/4, bar 6 in 1/4 at 60 BPM (one span of 8 frames, so division 5 is available there), from bar 7 at 240 BPM 4/4 (spans of 2 frames). Division 5 is unavailable in a span shorter than 5 frames. Cycles of 2 and 3 bars meet every 6 bars: points at bars 1, 7 and 13 (periodBars 6) and the anchor's bar 1; the runs are [1, 1], [7, 7] and [13, 13] (the last two are 6 bars apart, so they never merge).",
+  "request": {"version":"0.7","operation":"coincidence","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":8,"cycleLengths":[{"amount":{"numerator":"2","denominator":"1"},"unit":"bars"},{"amount":{"numerator":"3","denominator":"1"},"unit":"bars"}],"count":3,"divisions":[5],"changes":[{"at":{"bar":3},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":2,"denominator":4},"beatGrouping":[1,1]},{"at":{"bar":6},"tempo":{"value":"60","note":"quarter"},"meter":{"numerator":1,"denominator":4},"beatGrouping":[1]},{"at":{"bar":7},"tempo":{"value":"240","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "coincidence-result",
+    "version": "0.7",
+    "periodBars": {"numerator":"6","denominator":"1"},
+    "points": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[]},
+      {"coordinate":{"bar":7,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"64","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"8","denominator":"1"},"frames":["64"],"divisions":[]},
+      {"coordinate":{"bar":13,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"112","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"14","denominator":"1"},"frames":["112"],"divisions":[]}
+    ],
+    "unavailableSpans": [
+      {"division":5,"span":1,"firstBar":1,"lastBar":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":1,"firstBar":7,"lastBar":7,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":1,"firstBar":13,"lastBar":13,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":1,"lastBar":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":7,"lastBar":7,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":2,"firstBar":13,"lastBar":13,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":3,"firstBar":1,"lastBar":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":3,"firstBar":7,"lastBar":7,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":3,"firstBar":13,"lastBar":13,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":4,"firstBar":1,"lastBar":1,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"4","denominator":"5"}},
+      {"division":5,"span":4,"firstBar":7,"lastBar":7,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}},
+      {"division":5,"span":4,"firstBar":13,"lastBar":13,"reason":"step-shorter-than-one-frame","framesPerStep":{"numerator":"2","denominator":"5"}}
+    ]
+  }
+}

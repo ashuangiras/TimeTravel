@@ -1,0 +1,13 @@
+{
+  "name": "locate-quantized-just-before-the-join-snaps-to-the-first-tick-of-bar-3",
+  "description": "Division 2, frame 164,571 (3/7 of a frame before the join): the nearest tick is the join, the first tick of bar 3, not the last tick of bar 2 (frame 144,000).",
+  "request": {"version":"0.7","operation":"locate","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"times":[{"frame":"164571"}],"divisions":[2],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "locate-result",
+    "version": "0.7",
+    "located": [
+      {"point":{"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"95999","denominator":"96000"}},"time":{"frame":"164571","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"54857","denominator":"16000"},"frames":["164571"],"divisions":[]},"nearestTick":{"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"24","denominator":"7"},"frames":["164571","164572"],"divisions":[2]},"residual":{"numerator":"-3","denominator":"7"}}
+    ],
+    "unavailableSpans": []
+  }
+}

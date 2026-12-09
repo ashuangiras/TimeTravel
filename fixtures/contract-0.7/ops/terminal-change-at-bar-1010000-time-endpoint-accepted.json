@@ -1,0 +1,15 @@
+{
+  "name": "terminal-change-at-bar-1010000-time-endpoint-accepted",
+  "description": "A change at bar 1,010,000 to 121 BPM (a last bar of 11520000/121 frames) moves the end of the timeline to L = 11732159904000/121 (not a whole frame). Assign time, division 23801, frames [96959999204, 96959999207): the endpoint (ceil(L)) is accepted; the window holds the last ticks before L. ",
+  "request": {"version":"0.7","operation":"window","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"window":{"firstFrame":"96959999204","endFrameExclusive":"96959999207"},"divisions":[23801],"assign":"time","changes":[{"at":{"bar":1010000},"tempo":{"value":"121","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1]}]},
+  "expected": {
+    "kind": "window-result",
+    "version": "0.7",
+    "window": {"firstFrame":"96959999204","endFrameExclusive":"96959999207","frameCount":"3"},
+    "positions": [
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"23799","denominator":"23801"}},"time":{"frame":"96959999204","remainder":{"numerator":"1761116","denominator":"2879921"}},"elapsedSeconds":{"numerator":"5817440372278","denominator":"2879921"},"frames":["96959999204","96959999205"],"divisions":[23801]},
+      {"coordinate":{"bar":1010000,"span":4,"fraction":{"numerator":"23800","denominator":"23801"}},"time":{"frame":"96959999205","remainder":{"numerator":"1761195","denominator":"2879921"}},"elapsedSeconds":{"numerator":"5817440372338","denominator":"2879921"},"frames":["96959999205","96959999206"],"divisions":[23801]}
+    ],
+    "unavailableSpans": []
+  }
+}

@@ -20,8 +20,9 @@
 //! whose ticks include the point; `unavailableSpans` is the grid's own list.
 
 use crate::exact::{ExactError, ExactFraction, FramePosition, SplitTime};
-use crate::generator::{Division, FrameRounding, UnavailableSpan, split_by_availability};
-use crate::timeline::Timeline;
+use crate::generator::{Availability, Division, FrameRounding, UnavailableSpan};
+use crate::runs::unavailable_runs_of_bars;
+use crate::timeline::TimelineMap;
 
 /// A musical coordinate that passed its value checks: a bar (from 1, or from -999 at
 /// contract 0.6, bar 0 and below being the bars before bar 1), a beat span
@@ -91,6 +92,9 @@ pub enum PointError {
         /// What failed.
         error: ExactError,
     },
+    /// The request has changes and its list of unavailable spans would hold more
+    /// than the cap (contract 0.7); decided after every point is answered.
+    UnavailableEntries,
 }
 
 /// One answered `resolve` point.
@@ -257,53 +261,35 @@ impl ReexpressedPoint {
     }
 }
 
-/// Where each coordinate of a timeline falls: the length of a bar and, for each
-/// span of a bar, its start within the bar, worked out once for a request.
-struct Placer<'a> {
-    timeline: &'a Timeline,
-    /// The start of each span within a bar; an entry is the error of the sum that
-    /// could not be formed (it fails only the points that name that span).
-    span_starts: Vec<Result<ExactFraction, ExactError>>,
-}
-
-impl<'a> Placer<'a> {
-    fn new(timeline: &'a Timeline) -> Self {
-        let mut span_starts = Vec::with_capacity(timeline.beat_groups().len());
-        let mut start: Result<ExactFraction, ExactError> = ExactFraction::from_integer(0);
-        for group in timeline.beat_groups() {
-            span_starts.push(start);
-            start = start.and_then(|so_far| so_far.checked_add(group.length_frames()));
-        }
-        Self {
-            timeline,
-            span_starts,
-        }
-    }
-
-    /// The exact time of a coordinate, kept as whole frame and remainder.
-    fn time_of(&self, coordinate: &Coordinate) -> Result<SplitTime, ExactError> {
-        let index = usize::try_from(coordinate.span)
-            .ok()
-            .and_then(|span| span.checked_sub(1))
-            .ok_or(ExactError::DivisionByZero)?;
-        let group = self
-            .timeline
-            .beat_groups()
-            .get(index)
-            .ok_or(ExactError::DivisionByZero)?;
-        let span_start = (*self
-            .span_starts
-            .get(index)
-            .ok_or(ExactError::DivisionByZero)?)?;
-        let bars_before = i128::from(coordinate.bar).saturating_sub(1);
-        let bar_start = ExactFraction::from_integer(bars_before)?
-            .checked_mul(self.timeline.bar_length_frames())?;
-        let origin = SplitTime::from_fraction(bar_start.checked_add(span_start)?)?;
-        origin.plus(SplitTime::from_product(
-            coordinate.fraction,
-            group.length_frames(),
-        )?)
-    }
+/// The exact time of a coordinate, kept as whole frame and remainder: the start
+/// of its bar in its own segment, the start of its span and the fraction of the
+/// span's length.
+fn time_of(map: &TimelineMap, coordinate: &Coordinate) -> Result<SplitTime, ExactError> {
+    let index = usize::try_from(coordinate.span)
+        .ok()
+        .and_then(|span| span.checked_sub(1))
+        .ok_or(ExactError::DivisionByZero)?;
+    let segment = map
+        .segment(map.segment_of_bar(coordinate.bar))
+        .ok_or(ExactError::DivisionByZero)?;
+    let group = segment
+        .timeline()
+        .beat_groups()
+        .get(index)
+        .ok_or(ExactError::DivisionByZero)?;
+    let span_start = segment
+        .layout()
+        .span_start(index)
+        .ok_or(ExactError::DivisionByZero)?;
+    let bars_before = i128::from(coordinate.bar).saturating_sub(1);
+    let origin = segment
+        .boundary(bars_before)?
+        .plus(span_start)?
+        .to_split_time()?;
+    origin.plus(SplitTime::from_product(
+        coordinate.fraction,
+        group.length_frames(),
+    )?)
 }
 
 /// The requested divisions as the grid sees them: sorted, repeats removed.
@@ -347,26 +333,26 @@ pub(crate) fn members(available: &[Division], fraction: ExactFraction) -> Vec<u6
 /// (the exact value bound); [`PointError::Timeline`] when the availability of a
 /// division cannot be worked out.
 pub fn resolve_points(
-    timeline: &Timeline,
+    map: &TimelineMap,
     points: &[Coordinate],
     divisions: &[Division],
     rounding: FrameRounding,
 ) -> Result<Resolved, PointError> {
-    let (unavailable_spans, available_by_group) =
-        split_by_availability(timeline, &distinct(divisions)).map_err(PointError::Timeline)?;
-    let placer = Placer::new(timeline);
+    let availability = Availability::of(map, &distinct(divisions)).map_err(PointError::Timeline)?;
+    let rate = map.sample_rate_hz();
     let answer = |coordinate: &Coordinate| -> Result<ResolvedPoint, ExactError> {
-        let time = placer.time_of(coordinate)?;
+        let time = time_of(map, coordinate)?;
         let (frames, nearest_frame) = frames_of(&time, rounding)?;
         let available = usize::try_from(coordinate.span)
             .ok()
             .and_then(|span| span.checked_sub(1))
-            .and_then(|index| available_by_group.get(index))
-            .map_or(&[][..], Vec::as_slice);
+            .map_or(&[][..], |index| {
+                availability.of_bar(map, coordinate.bar).available(index)
+            });
         Ok(ResolvedPoint {
             coordinate: *coordinate,
             time: time.position(),
-            elapsed_seconds: time.seconds(timeline.sample_rate())?,
+            elapsed_seconds: time.seconds(rate)?,
             frames,
             nearest_frame,
             divisions: members(available, coordinate.fraction),
@@ -377,6 +363,16 @@ pub fn resolve_points(
     for (index, coordinate) in points.iter().enumerate() {
         answered.push(answer(coordinate).map_err(|error| PointError::Point { index, error })?);
     }
+    let unavailable_spans = if map.has_changes() {
+        unavailable_runs_of_bars(
+            map,
+            &availability,
+            answered.iter().map(|point| point.coordinate.bar()),
+        )
+        .ok_or(PointError::UnavailableEntries)?
+    } else {
+        availability.union_of_all()
+    };
     Ok(Resolved {
         points: answered,
         unavailable_spans,
@@ -394,16 +390,15 @@ pub fn resolve_points(
 /// # Errors
 /// [`PointError::Point`] for the first point with an output beyond `2^127 - 1`.
 pub fn reexpress_points(
-    timeline: &Timeline,
+    map: &TimelineMap,
     points: &[PointInput],
     sample_rates: &[u64],
     rounding: FrameRounding,
 ) -> Result<Vec<ReexpressedPoint>, PointError> {
-    let placer = Placer::new(timeline);
-    let own_rate = timeline.sample_rate();
+    let own_rate = map.sample_rate_hz();
     let answer = |input: &PointInput| -> Result<ReexpressedPoint, ExactError> {
         let time = match input {
-            PointInput::Coordinate(coordinate) => placer.time_of(coordinate)?,
+            PointInput::Coordinate(coordinate) => time_of(map, coordinate)?,
             PointInput::Frame(time) => *time,
         };
         let elapsed_seconds = time.seconds(own_rate)?;

@@ -1,0 +1,22 @@
+{
+  "name": "grid-across-a-join-small-bars-with-a-division",
+  "description": "8 Hz: bar 1 at 60 BPM in 2/4 is 16 frames (beats of 8), from bar 2 120 BPM in 3/4 is 12 frames (beats of 4). Division 1 lists five ticks, two before and three after the join at frame 16.",
+  "request": {"version":"0.7","tempo":{"value":"60","note":"quarter"},"meter":{"numerator":2,"denominator":4},"beatGrouping":[1,1],"sampleRate":8,"startBar":1,"barCount":2,"divisions":[1],"changes":[{"at":{"bar":2},"tempo":{"value":"120","note":"quarter"},"meter":{"numerator":3,"denominator":4},"beatGrouping":[1,1,1]}]},
+  "expected": {
+    "kind": "grid-result",
+    "version": "0.7",
+    "range": {"startBar":1,"barCount":2,"firstFrame":"0","endFrameExclusive":"28","frameCount":"28"},
+    "bars": [
+      {"bar":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"16","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"8","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"8","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"16","remainder":{"numerator":"0","denominator":"1"}}}]},
+      {"bar":2,"start":{"frame":"16","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"28","remainder":{"numerator":"0","denominator":"1"}},"beatSpans":[{"span":1,"start":{"frame":"16","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"20","remainder":{"numerator":"0","denominator":"1"}}},{"span":2,"start":{"frame":"20","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"24","remainder":{"numerator":"0","denominator":"1"}}},{"span":3,"start":{"frame":"24","remainder":{"numerator":"0","denominator":"1"}},"end":{"frame":"28","remainder":{"numerator":"0","denominator":"1"}}}]}
+    ],
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"divisions":[1]},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"8","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"1"},"frames":["8"],"divisions":[1]},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"16","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"2","denominator":"1"},"frames":["16"],"divisions":[1]},
+      {"coordinate":{"bar":2,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"20","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"5","denominator":"2"},"frames":["20"],"divisions":[1]},
+      {"coordinate":{"bar":2,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"24","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"1"},"frames":["24"],"divisions":[1]}
+    ],
+    "unavailableSpans": []
+  }
+}

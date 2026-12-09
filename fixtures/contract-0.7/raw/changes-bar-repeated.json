@@ -1,0 +1,7 @@
+{
+  "name": "changes-bar-repeated",
+  "description": "Two entries at bar 4: an entry must start after the one before it, change-order at changes[1].at.bar.",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"resolve\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"points\":[{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}],\"changes\":[{\"at\":{\"bar\":4},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[3,2,2]},{\"at\":{\"bar\":4},\"tempo\":{\"value\":\"90\",\"note\":\"quarter\"},\"meter\":{\"numerator\":7,\"denominator\":8},\"beatGrouping\":[3,2,2]}]}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "changes[1].at.bar", "rule": "change-order",
+                "message": "Changes[1] at bar must be greater than the bar of the change before it." }
+}

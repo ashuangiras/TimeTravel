@@ -1319,14 +1319,14 @@ fn compat_0_4_the_0_3_record_repeats_the_0_2_record_but_for_the_unsupported_vers
 
 /// The unsupported-version error of 0.5 for a requested version, written out: the
 /// 0.1 envelope (an unsupported version is found before one is identified), the
-/// version as named, and the six supported versions. The two sentences that list
+/// version as named, and the seven supported versions. The two sentences that list
 /// the versions are literal text here, not built from `SUPPORTED_VERSIONS`.
 fn unsupported_text(requested: &str) -> String {
     format!(
         concat!(
             r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","#,
             r#""code":"unsupported-version","message":"Contract version {requested} is not supported. "#,
-            r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]}}"#
+            r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}}"#
         ),
         requested = requested
     )
@@ -1402,11 +1402,11 @@ fn compat_0_4_the_unsupported_version_lines_are_the_only_lines_that_change_and_e
         let edited = old
             .replace(
                 message_old,
-                "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
+                "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
             )
             .replace(
                 list_old,
-                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
+                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
             );
         assert_ne!(edited, old, "{record_name}");
         assert_eq!(
@@ -1424,7 +1424,7 @@ fn compat_0_4_the_unsupported_version_lines_are_the_only_lines_that_change_and_e
         assert_eq!(error.version, "0.1", "{fixture}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"].map(str::to_owned)[..]),
+            Some(&["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"].map(str::to_owned)[..]),
             "{fixture}"
         );
     }
@@ -1448,11 +1448,11 @@ fn grid_request_with_version(version: &str) -> String {
 }
 
 #[test]
-fn compat_0_4_every_other_unsupported_version_lists_the_six_supported_ones() {
+fn compat_0_4_every_other_unsupported_version_lists_the_seven_supported_ones() {
     // The rule is general: any well-formed version this build does not support,
-    // `"0.7"` first of them, is `unsupported-version` in the 0.1 envelope, naming
-    // what was requested and the six supported versions.
-    for version in ["99.0", "0.7", "0.9", "1.0", "0.0", "0.10", "2.0"] {
+    // `"0.8"` first of them, is `unsupported-version` in the 0.1 envelope, naming
+    // what was requested and the seven supported versions.
+    for version in ["99.0", "0.8", "0.9", "1.0", "0.0", "0.10", "2.0"] {
         let request = grid_request_with_version(version);
         assert_eq!(
             dispatcher_text(request.as_bytes()),

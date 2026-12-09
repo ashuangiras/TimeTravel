@@ -1,7 +1,7 @@
 {
   "name": "version-0-7-is-unsupported",
-  "description": "A request that names 0.7 is an unsupported version, found before any field: the answer lists the six supported versions.",
-  "input": { "text": "{\"version\":\"0.7\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[]}" },
-  "expected": { "kind": "error", "version": "0.1", "requestedVersion": "0.7", "code": "unsupported-version",
-                "message": "Contract version 0.7 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"] }
+  "description": "A request that names 0.8 is an unsupported version, found before any field: the answer lists the seven supported versions (the probe named 0.7 until contract 0.7 made it a supported version; the 0.7 build's answer to the original request is contract-0.7/grid/version-0-7-original-probe-at-0-7).",
+  "input": { "text": "{\"version\":\"0.8\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":1,\"divisions\":[]}" },
+  "expected": { "kind": "error", "version": "0.1", "requestedVersion": "0.8", "code": "unsupported-version",
+                "message": "Contract version 0.8 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"] }
 }

@@ -83,7 +83,9 @@ impl RecordedSetError {
 }
 
 /// The form of a request in which two requests are the same for the lookup.
-/// Derived from a [`GridRequest`]; never written anywhere.
+/// Derived from a [`GridRequest`]; never written anywhere. It deliberately leaves
+/// out `changes` (contract 0.7): only requests that name 0.1 are recorded, and a
+/// 0.1 request cannot carry any.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 struct LookupKey {
     version: String,

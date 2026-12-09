@@ -1242,6 +1242,7 @@ fn phase_and_unphase_the_typed_entries_answer_what_the_decoded_ones_answer() {
     });
     let phase = TypedPhaseRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo: tempo.clone(),
         meter,
         beat_grouping: vec![1, 1, 1, 1],
@@ -1282,6 +1283,7 @@ fn phase_and_unphase_the_typed_entries_answer_what_the_decoded_ones_answer() {
 
     let unphase = TypedUnphaseRequest {
         version: "0.4".to_owned(),
+        changes: Vec::new(),
         tempo,
         meter,
         beat_grouping: vec![1, 1, 1, 1],
@@ -1337,7 +1339,7 @@ fn phase_and_unphase_the_typed_entries_answer_what_the_decoded_ones_answer() {
         (error.code, error.version.as_str()),
         (ErrorCode::InvalidField, "0.3")
     );
-    bad.version = "0.7".to_owned();
+    bad.version = "0.8".to_owned();
     assert_eq!(
         answer_unphase_typed(&bad).expect_err("unsupported").code,
         ErrorCode::UnsupportedVersion

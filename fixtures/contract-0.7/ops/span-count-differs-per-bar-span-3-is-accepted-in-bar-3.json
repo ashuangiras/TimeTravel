@@ -1,0 +1,13 @@
+{
+  "name": "span-count-differs-per-bar-span-3-is-accepted-in-bar-3",
+  "description": "Bar 3 has three spans (7/8 grouped 3+2+2): span 3 of bar 3 is the span starting at 1,152,000/7 + 80,000 frames.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"points":[{"bar":3,"span":3,"fraction":{"numerator":"0","denominator":"1"}}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":3,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"244571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"107","denominator":"21"},"frames":["244571","244572"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

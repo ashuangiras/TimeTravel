@@ -1,0 +1,15 @@
+{
+  "name": "worked-resolve-bar-3-span-2-half-the-join-and-bar-0",
+  "description": "Bar 3 span 2 at 1/2 is 1,600,000/7 = frame 228,571 remainder 3/7; the join, bar 3 span 1 at 0, is frame 164,571 remainder 3/7 (a remainder, not a whole frame); bar 0 (pre-roll, laid out with the first segment) starts at -576,000/7 = frame -82,286 remainder 2/7.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"points":[{"bar":3,"span":2,"fraction":{"numerator":"1","denominator":"2"}},{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":3,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"228571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"100","denominator":"21"},"frames":["228571","228572"],"divisions":[]},
+      {"coordinate":{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"164571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"24","denominator":"7"},"frames":["164571","164572"],"divisions":[]},
+      {"coordinate":{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-82286","remainder":{"numerator":"2","denominator":"7"}},"elapsedSeconds":{"numerator":"-12","denominator":"7"},"frames":["-82286","-82285"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}

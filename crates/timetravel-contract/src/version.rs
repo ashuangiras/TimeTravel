@@ -11,7 +11,7 @@ pub const CURRENT_VERSION: &str = "0.1";
 
 /// The latest version this build speaks. A request names one exact version;
 /// there is no "latest" on the wire.
-pub const LATEST_VERSION: &str = "0.6";
+pub const LATEST_VERSION: &str = "0.7";
 
 /// Every supported version. A request names one exact version; there is no
 /// "latest".
@@ -30,6 +30,8 @@ pub const LATEST_VERSION: &str = "0.6";
 /// ([`ContractVersion::operations`]). A tempo written as a ratio, such as
 /// `400/3`, is read from `0.5` ([`ContractVersion::tempo_forms`]). From `0.6`
 /// positions may lie before the start of bar 1 ([`ContractVersion::position_domain`]).
+/// From `0.7` a request may carry `changes`, a list of tempo and meter changes at
+/// bar lines ([`ContractVersion::timeline_changes`]).
 ///
 /// # Examples
 ///
@@ -38,9 +40,9 @@ pub const LATEST_VERSION: &str = "0.6";
 ///     CURRENT_VERSION, ContractVersion, LATEST_VERSION, SUPPORTED_VERSIONS, is_major_minor,
 /// };
 ///
-/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6"]);
+/// assert_eq!(SUPPORTED_VERSIONS, ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"]);
 /// assert_eq!(CURRENT_VERSION, "0.1");
-/// assert_eq!(LATEST_VERSION, "0.6");
+/// assert_eq!(LATEST_VERSION, "0.7");
 ///
 /// // `99` is not written major.minor (`invalid-field`, rule `version-format`);
 /// // `99.0` is, but it is not supported (`unsupported-version`).
@@ -53,10 +55,18 @@ pub const LATEST_VERSION: &str = "0.6";
 /// assert!(ContractVersion::parse("0.4").is_some_and(|version| version.is_supported()));
 /// assert!(ContractVersion::parse("0.5").is_some_and(|version| version.is_supported()));
 /// assert!(ContractVersion::parse("0.6").is_some_and(|version| version.is_supported()));
-/// assert!(ContractVersion::parse("0.7").is_some_and(|version| !version.is_supported()));
+/// assert!(ContractVersion::parse("0.7").is_some_and(|version| version.is_supported()));
+/// assert!(ContractVersion::parse("0.8").is_some_and(|version| !version.is_supported()));
 /// ```
-pub const SUPPORTED_VERSIONS: [&str; 6] =
-    [CURRENT_VERSION, "0.2", "0.3", "0.4", "0.5", LATEST_VERSION];
+pub const SUPPORTED_VERSIONS: [&str; 7] = [
+    CURRENT_VERSION,
+    "0.2",
+    "0.3",
+    "0.4",
+    "0.5",
+    "0.6",
+    LATEST_VERSION,
+];
 
 /// The forms a tempo text may take in a request of a given version
 /// ([`ContractVersion::tempo_forms`]).
@@ -81,7 +91,7 @@ pub enum PositionDomain {
     /// `before-origin`.
     NonNegative,
     /// Up to 1,000 bars before bar 1 as well ([`crate::limits::PRE_ROLL_BARS`]): from
-    /// version `0.6`. Bar 1 beat 1 is still frame 0, bar 0 is the bar before it
+    /// version `0.6` (`0.7` included). Bar 1 beat 1 is still frame 0, bar 0 is the bar before it
     /// and a frame below 0 is written with a leading `-`.
     Signed,
 }
@@ -111,7 +121,7 @@ impl ContractVersion {
         Self(CURRENT_VERSION.to_owned())
     }
 
-    /// The latest version this build speaks ([`LATEST_VERSION`], `0.6`).
+    /// The latest version this build speaks ([`LATEST_VERSION`], `0.7`).
     #[must_use]
     pub fn latest() -> Self {
         Self(LATEST_VERSION.to_owned())
@@ -137,7 +147,7 @@ impl ContractVersion {
                 Operation::Locate,
                 Operation::Offset,
             ],
-            "0.4" | "0.5" | "0.6" => &Operation::ALL,
+            "0.4" | "0.5" | "0.6" | "0.7" => &Operation::ALL,
             _ => &[],
         }
     }
@@ -153,15 +163,15 @@ impl ContractVersion {
     #[must_use]
     pub fn tempo_forms(&self) -> TempoForms {
         match self.0.as_str() {
-            "0.5" | "0.6" => TempoForms::DecimalOrRatio,
+            "0.5" | "0.6" | "0.7" => TempoForms::DecimalOrRatio,
             _ => TempoForms::DecimalOnly,
         }
     }
 
     /// Where the positions of a request of this version may lie: from bar 1
     /// beat 1 onward for `0.1` to `0.5`, and up to 1,000 bars before it as well
-    /// from `0.6`. A version this build does not support reads no position; it
-    /// never reaches one, because the version is checked first.
+    /// from `0.6` (`0.7` included). A version this build does not support reads
+    /// no position; it never reaches one, because the version is checked first.
     ///
     /// This is the one place the position domain is gated by version. The
     /// decoder and the value checks of decoded and typed requests all read it, so
@@ -169,9 +179,23 @@ impl ContractVersion {
     #[must_use]
     pub fn position_domain(&self) -> PositionDomain {
         match self.0.as_str() {
-            "0.6" => PositionDomain::Signed,
+            "0.6" | "0.7" => PositionDomain::Signed,
             _ => PositionDomain::NonNegative,
         }
+    }
+
+    /// Whether a request of this version may carry `changes`, a list of tempo
+    /// and meter changes that each take effect at the start of a bar: only
+    /// `0.7`. Before it the member is an unknown field (`unknown-field` at
+    /// `changes`), whatever its value, and a version this build does not
+    /// support never reaches the question, because the version is checked first.
+    ///
+    /// This is the one place a version selects this behaviour. The decoder and
+    /// the value checks of decoded and typed requests all read it, so the three
+    /// agree by construction.
+    #[must_use]
+    pub fn timeline_changes(&self) -> bool {
+        self.0 == "0.7"
     }
 
     /// Whether this is version `0.1`: the version whose requests have no

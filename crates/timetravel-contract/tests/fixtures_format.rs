@@ -569,7 +569,8 @@ fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_four_versio
             "0.3".to_owned(),
             "0.4".to_owned(),
             "0.5".to_owned(),
-            "0.6".to_owned()
+            "0.6".to_owned(),
+            "0.7".to_owned()
         ])
     );
 }
@@ -631,4 +632,89 @@ fn fixtures_an_inverse_case_writes_the_locate_request_for_the_pairs_it_is_asked_
         pairs += case.pairs.len();
     }
     assert_eq!(pairs, 20, "the twenty pairs of the three inverse files");
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.7: the tempo and meter map fixtures (`fixtures/contract-0.7/`)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn fixtures_the_contract_0_7_folders_parse_and_every_recorded_request_decodes() {
+    let (mut grids, mut operations, mut raws, mut with_changes) = (0, 0, 0, 0);
+    for (path, text) in files_in("contract-0.7/grid") {
+        let fixture = parse_grid_fixture(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert!(path.ends_with(&format!("{}.json", fixture.name)), "{path}");
+        assert!(!fixture.description.is_empty(), "{path}");
+        assert!(matches!(fixture.expected, Outcome::GridResult(_)), "{path}");
+        assert!(
+            decode_request(fixture.request.as_bytes()).is_ok(),
+            "{path}: the request decodes"
+        );
+        assert!(fixture.request.contains(r#""version":"0.7""#), "{path}");
+        grids += 1;
+    }
+    for (path, text) in files_in("contract-0.7/ops") {
+        let example =
+            parse_operation_example(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert!(path.ends_with(&format!("{}.json", example.name)), "{path}");
+        assert!(!example.description.is_empty(), "{path}");
+        assert!(example.request.contains(r#""version":"0.7""#), "{path}");
+        // An answer's request is one the decoder accepts, with the `changes` it carries.
+        if matches!(example.expected, AnswerOutcome::Answer(_)) {
+            decode_any_request(example.request.as_bytes())
+                .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        }
+        if example.request.contains(r#""changes":[{"#) {
+            with_changes += 1;
+        }
+        operations += 1;
+    }
+    for (path, text) in files_in("contract-0.7/raw") {
+        let case = parse_raw_input_case(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert!(path.ends_with(&format!("{}.json", case.name)), "{path}");
+        assert!(!case.description.is_empty(), "{path}");
+        raws += 1;
+    }
+    assert_eq!((grids, operations, raws), (8, 59, 41));
+    assert!(
+        with_changes > 0,
+        "some examples carry a non-empty `changes`"
+    );
+}
+
+#[test]
+fn fixtures_the_thirty_changes_probe_expectations_are_one_line_each_in_probe_order() {
+    let text = fs::read_to_string(format!(
+        "{FIXTURES}/contract-0.7/changes-probes-expected.tsv"
+    ))
+    .expect("the expectations");
+    let lines: Vec<Vec<&str>> = text
+        .lines()
+        .filter(|line| !line.starts_with('#') && !line.is_empty())
+        .map(|line| line.split('\t').collect())
+        .collect();
+    assert_eq!(lines.len(), 30);
+    for (index, columns) in lines.iter().enumerate() {
+        let operation = [
+            "grid",
+            "resolve",
+            "reexpress",
+            "locate",
+            "offset",
+            "window",
+            "count",
+            "phase",
+            "unphase",
+            "coincidence",
+        ][index / 3];
+        let variant = ["empty", "valid", "malformed"][index % 3];
+        assert_eq!(columns[0], format!("c06/changes/{operation}-{variant}"));
+        assert_eq!(columns[3].len(), 64, "{}: a SHA-256", columns[0]);
+        assert_eq!(
+            columns.len(),
+            if columns[1] == "error" { 5 } else { 4 },
+            "{}: an error line carries its text",
+            columns[0]
+        );
+    }
 }

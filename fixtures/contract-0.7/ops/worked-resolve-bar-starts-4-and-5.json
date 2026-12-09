@@ -1,0 +1,14 @@
+{
+  "name": "worked-resolve-bar-starts-4-and-5",
+  "description": "The starts of bars 4 and 5 are exact sums: 1,936,000/7 = 276,571 3/7 and 2,720,000/7 = 388,571 3/7.",
+  "request": {"version":"0.7","operation":"resolve","tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000,"points":[{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":5,"span":1,"fraction":{"numerator":"0","denominator":"1"}}],"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[3,2,2]}]},
+  "expected": {
+    "kind": "resolve-result",
+    "version": "0.7",
+    "points": [
+      {"coordinate":{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"276571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"121","denominator":"21"},"frames":["276571","276572"],"divisions":[]},
+      {"coordinate":{"bar":5,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"388571","remainder":{"numerator":"3","denominator":"7"}},"elapsedSeconds":{"numerator":"170","denominator":"21"},"frames":["388571","388572"],"divisions":[]}
+    ],
+    "unavailableSpans": []
+  }
+}
