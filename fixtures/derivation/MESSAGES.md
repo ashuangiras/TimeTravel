@@ -153,3 +153,7 @@ length's amount, at every version. At 0.1 to 0.5 the fields above keep the unsig
 `unrepresentable-value` for a written magnitude above 2^127 − 1 keeps its wording ("A required exact value is too
 large to represent.", rule `exact-value-bound`, limit `exact-integer-magnitude`), at the value's own path.
 `before-origin` keeps its wording ("… lands before the start of bar 1.") at 0.3 to 0.5 and is not used at 0.6.
+
+## Contract 0.8
+
+`pulses` limit (`limit-exceeded`, `pulses`, `10000`, no field): "This request would list {n} pulses; at most 10000 are listed." Suggestion: "Use a shorter window or a longer cycle length, or ask pulse-count, which answers {n}." The 0.8 `operation` message names twelve operations, ending "…, count, pulses or pulse-count."; the version error lists 0.1 to 0.8.

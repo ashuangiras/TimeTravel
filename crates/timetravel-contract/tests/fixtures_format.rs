@@ -570,7 +570,8 @@ fn fixtures_the_twenty_new_raw_cases_parse_and_the_changed_one_lists_four_versio
             "0.4".to_owned(),
             "0.5".to_owned(),
             "0.6".to_owned(),
-            "0.7".to_owned()
+            "0.7".to_owned(),
+            "0.8".to_owned()
         ])
     );
 }
@@ -717,4 +718,59 @@ fn fixtures_the_thirty_changes_probe_expectations_are_one_line_each_in_probe_ord
             columns[0]
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.8: the pulse train fixtures (`fixtures/contract-0.8/`)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn fixtures_the_contract_0_8_folders_parse_and_every_recorded_request_decodes() {
+    let (mut grids, mut operations, mut raws, mut pulses, mut counts) = (0, 0, 0, 0, 0);
+    for (path, text) in files_in("contract-0.8/grid") {
+        let fixture = parse_grid_fixture(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert!(path.ends_with(&format!("{}.json", fixture.name)), "{path}");
+        assert!(!fixture.description.is_empty(), "{path}");
+        assert!(matches!(fixture.expected, Outcome::GridResult(_)), "{path}");
+        assert!(
+            decode_request(fixture.request.as_bytes()).is_ok(),
+            "{path}: the request decodes"
+        );
+        assert!(fixture.request.contains(r#""version":"0.8""#), "{path}");
+        grids += 1;
+    }
+    for (path, text) in files_in("contract-0.8/ops") {
+        let example =
+            parse_operation_example(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert!(path.ends_with(&format!("{}.json", example.name)), "{path}");
+        assert!(!example.description.is_empty(), "{path}");
+        assert!(example.request.contains(r#""version":"0.8""#), "{path}");
+        let AnswerOutcome::Answer(answer) = &example.expected else {
+            panic!("{path}: an operation example expects a result");
+        };
+        let request = decode_any_request(example.request.as_bytes())
+            .unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        match (&request, answer) {
+            (AnyRequest::Pulses(_), Answer::Pulses(result)) => {
+                assert!(!result.positions.is_empty(), "{path}");
+                pulses += 1;
+            }
+            (AnyRequest::PulseCount(_), Answer::PulseCount(_)) => counts += 1,
+            (AnyRequest::Resolve(_), Answer::Resolve(_)) => {}
+            _ => panic!("{path}: the request and the answer name different operations"),
+        }
+        operations += 1;
+    }
+    for (path, text) in files_in("contract-0.8/raw") {
+        let case = parse_raw_input_case(&text).unwrap_or_else(|error| panic!("{path}: {error:?}"));
+        assert!(path.ends_with(&format!("{}.json", case.name)), "{path}");
+        assert!(!case.description.is_empty(), "{path}");
+        raws += 1;
+    }
+    assert_eq!((grids, operations, raws), (1, 5, 6));
+    assert_eq!(
+        (pulses, counts),
+        (4, 1),
+        "four pulses examples and one pulse-count"
+    );
 }

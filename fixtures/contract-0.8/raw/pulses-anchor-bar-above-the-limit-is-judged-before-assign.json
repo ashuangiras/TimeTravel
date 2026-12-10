@@ -1,0 +1,8 @@
+{
+  "name": "pulses-anchor-bar-above-the-limit-is-judged-before-assign",
+  "description": "A coordinate anchor in bar 1,010,001 and an assign that is not allowed: the bar limit is judged first (limit-exceeded bar-number at anchor.coordinate.bar).",
+  "input": { "text": "{\"version\":\"0.8\",\"operation\":\"pulses\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"3\",\"denominator\":\"8\"},\"unit\":\"whole-notes\"},\"anchor\":{\"coordinate\":{\"bar\":1010001,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}},\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"144000\"},\"assign\":\"sometime\"}" },
+  "expected": { "kind": "error", "version": "0.8", "code": "limit-exceeded", "field": "anchor.coordinate.bar",
+                "limit": { "name": "bar-number", "value": "1010000" },
+                "message": "Anchor coordinate bar is above the limit of 1010000." }
+}

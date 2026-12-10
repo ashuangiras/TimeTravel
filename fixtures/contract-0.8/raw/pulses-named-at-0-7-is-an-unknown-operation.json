@@ -1,0 +1,7 @@
+{
+  "name": "pulses-named-at-0-7-is-an-unknown-operation",
+  "description": "pulses at version 0.7: the operation is not in the set of 0.7, so the answer is the one any other unknown name gets (invalid-field allowed-value at operation, naming the ten operations of 0.7).",
+  "input": { "text": "{\"version\":\"0.7\",\"operation\":\"pulses\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"3\",\"denominator\":\"8\"},\"unit\":\"whole-notes\"},\"anchor\":{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}},\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"288000\"}}" },
+  "expected": { "kind": "error", "version": "0.7", "code": "invalid-field", "field": "operation", "rule": "allowed-value",
+                "message": "Operation must be one of grid, resolve, reexpress, locate, offset, phase, unphase, coincidence, window or count." }
+}

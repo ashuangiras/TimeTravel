@@ -965,6 +965,31 @@ impl ContractError {
         .into()
     }
 
+    /// A `pulses` window would hold more than 10,000 pulses (contract 0.8):
+    /// `limit-exceeded`, limit `pulses`, with no field. `count` is the number of
+    /// pulses the window holds, as canonical decimal text (it is writable: a
+    /// count above 2^127 - 1 is `unrepresentable-value` first). The suggestion
+    /// names a shorter window, a longer cycle length and `pulse-count`, which has
+    /// no such limit.
+    #[must_use]
+    pub fn pulses_limit(count: &str) -> Self {
+        ErrorBody {
+            suggestion: Some(format!(
+                "Use a shorter window or a longer cycle length, or ask pulse-count, which answers {count}."
+            )),
+            ..Self::limit_exceeded_body(
+                None,
+                "pulses",
+                &limits::PULSES.to_string(),
+                &format!(
+                    "This request would list {count} pulses; at most {} are listed.",
+                    limits::PULSES
+                ),
+            )
+        }
+        .into()
+    }
+
     /// The end of a window is before its first frame (0.4): `allowed-range` at
     /// `window.endFrameExclusive`.
     #[must_use]

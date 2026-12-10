@@ -391,6 +391,61 @@ pub struct CountResult {
     pub unavailable_spans: Vec<UnavailableSpan>,
 }
 
+/// One pulse of a `pulses` answer (contract 0.8): where it is, on which frames
+/// it lies and its cycle index. A pulse is not a grid position, so it has no
+/// `divisions`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PulsePosition {
+    /// Bar, beat span and fraction.
+    pub coordinate: MusicalCoordinate,
+    /// The exact point on the timeline.
+    pub time: FramePosition,
+    /// The exact elapsed seconds, `(frame + remainder) / sampleRate`.
+    pub elapsed_seconds: Fraction,
+    /// One frame when the pulse lies on a frame, otherwise the frame before and
+    /// the frame after.
+    pub frames: Vec<String>,
+    /// The nearest whole frame; present only when `frameRounding: "nearest"` or
+    /// `assign: "nearest-frame"` was requested. An exact half goes to the later
+    /// frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub nearest_frame: Option<String>,
+    /// The cycle index, a canonical signed decimal string: 0 at the anchor and
+    /// negative before it. Distinct pulses keep distinct indices even when they
+    /// round to one frame.
+    pub cycle: String,
+}
+
+/// The answer to a `pulses` request (contract 0.8): the pulses of one train
+/// that the window selects, in ascending exact time, at most 10,000 (more is
+/// refused with `limit-exceeded`, limit `pulses`). It has no
+/// `unavailableSpans`: a pulse request names no divisions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PulsesResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The window, with its frame count.
+    pub window: WindowBounds,
+    /// The pulses of the window, ascending by exact time.
+    pub positions: Vec<PulsePosition>,
+}
+
+/// The answer to a `pulse-count` request (contract 0.8): the number of pulses
+/// the same `pulses` request would list, without building them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PulseCountResult {
+    /// The version of the request this answers.
+    pub version: String,
+    /// The window, with its frame count.
+    pub window: WindowBounds,
+    /// The number of pulses, a canonical decimal string; `"0"` when the window
+    /// holds none. It has no `pulses` limit.
+    pub count: String,
+}
+
 /// One instant of a `phase` answer (contract 0.4): where it is and how far
 /// through its cycle.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -496,7 +551,8 @@ pub struct CoincidenceResult {
 /// The answer to a supported request of any operation, told apart by `kind`:
 /// `grid-result`, `resolve-result`, `reexpress-result`, from contract 0.3
 /// `locate-result` and `offset-result`, and from 0.4 `window-result`,
-/// `count-result`, `phase-result`, `unphase-result` and `coincidence-result`.
+/// `count-result`, `phase-result`, `unphase-result` and `coincidence-result`,
+/// and from 0.8 `pulses-result` and `pulse-count-result`.
 ///
 /// `encode_answer` of an [`Answer::Grid`] is the text `encode_result` writes
 /// for that result, byte for byte.
@@ -536,6 +592,12 @@ pub enum Answer {
     /// A coincidence result (`kind: "coincidence-result"`, from 0.4).
     #[serde(rename = "coincidence-result")]
     Coincidence(CoincidenceResult),
+    /// A pulses result (`kind: "pulses-result"`, from 0.8).
+    #[serde(rename = "pulses-result")]
+    Pulses(PulsesResult),
+    /// A pulse-count result (`kind: "pulse-count-result"`, from 0.8).
+    #[serde(rename = "pulse-count-result")]
+    PulseCount(PulseCountResult),
 }
 
 impl From<GridResult> for Answer {
@@ -598,6 +660,18 @@ impl From<CoincidenceResult> for Answer {
     }
 }
 
+impl From<PulsesResult> for Answer {
+    fn from(result: PulsesResult) -> Self {
+        Self::Pulses(result)
+    }
+}
+
+impl From<PulseCountResult> for Answer {
+    fn from(result: PulseCountResult) -> Self {
+        Self::PulseCount(result)
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(tag = "kind")]
 enum AnswerOutcomeWire {
@@ -621,6 +695,10 @@ enum AnswerOutcomeWire {
     Unphase(UnphaseResult),
     #[serde(rename = "coincidence-result")]
     Coincidence(CoincidenceResult),
+    #[serde(rename = "pulses-result")]
+    Pulses(PulsesResult),
+    #[serde(rename = "pulse-count-result")]
+    PulseCount(PulseCountResult),
     #[serde(rename = "error")]
     Error(ContractError),
 }
@@ -655,6 +733,8 @@ impl From<AnswerOutcomeWire> for AnswerOutcome {
             AnswerOutcomeWire::Phase(result) => Self::Answer(Answer::Phase(result)),
             AnswerOutcomeWire::Unphase(result) => Self::Answer(Answer::Unphase(result)),
             AnswerOutcomeWire::Coincidence(result) => Self::Answer(Answer::Coincidence(result)),
+            AnswerOutcomeWire::Pulses(result) => Self::Answer(Answer::Pulses(result)),
+            AnswerOutcomeWire::PulseCount(result) => Self::Answer(Answer::PulseCount(result)),
             AnswerOutcomeWire::Error(error) => Self::Error(error),
         }
     }

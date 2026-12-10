@@ -1,0 +1,16 @@
+{
+  "name": "pulses-two-pulses-in-one-sample-nearest-frame",
+  "description": "A cycle of 1/2 frame from frame 0, window [0, 2) assigned by nearest frame: cycle -1 (-1/2, in bar 0) to cycle 2 (1); cycles -1 and 0 share nearest frame 0 and cycles 1 and 2 share nearest frame 1, and the four stay four positions with their own cycle indices.",
+  "request": {"version":"0.8","operation":"pulses","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"2"},"unit":"frames"},"anchor":{"frame":"0"},"window":{"firstFrame":"0","endFrameExclusive":"2"},"assign":"nearest-frame"},
+  "expected": {
+    "kind": "pulses-result",
+    "version": "0.8",
+    "window": {"firstFrame":"0","endFrameExclusive":"2","frameCount":"2"},
+    "positions": [
+      {"coordinate":{"bar":0,"span":4,"fraction":{"numerator":"47999","denominator":"48000"}},"time":{"frame":"-1","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"-1","denominator":"96000"},"frames":["-1","0"],"nearestFrame":"0","cycle":"-1"},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"nearestFrame":"0","cycle":"0"},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"48000"}},"time":{"frame":"0","remainder":{"numerator":"1","denominator":"2"}},"elapsedSeconds":{"numerator":"1","denominator":"96000"},"frames":["0","1"],"nearestFrame":"1","cycle":"1"},
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"1","denominator":"24000"}},"time":{"frame":"1","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"1","denominator":"48000"},"frames":["1"],"nearestFrame":"1","cycle":"2"}
+    ]
+  }
+}

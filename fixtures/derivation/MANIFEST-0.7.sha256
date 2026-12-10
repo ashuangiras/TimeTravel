@@ -3,9 +3,9 @@ b6b40f5154923a9e6404cea773f5184d2ea637b1fb00032f84e8037e42ae5120  fixtures/contr
 23ac2902dc11be3772fac3f6adafb592cd993ae5d9e6e7ec6009e341a614149c  fixtures/contract-0.7/grid/grid-across-a-join-the-worked-bars-2-and-3.json
 5db012edc1013a27f09d79549687d44519d4111d6d56a664de519db9b24fcb00  fixtures/contract-0.7/grid/grid-changes-empty-list.json
 96a12ff22591c43eac479c4f72a8f948357c2b7bd0a821de0712e3853d239520  fixtures/contract-0.7/grid/grid-changes-omitted.json
-5c3a90aa1ca5a1c246d43ebce7bbdec4f9ee98b852480fcaed0bb8df44dbe396  fixtures/contract-0.7/grid/tempo-ratio-original-probe-at-0-7.json
+6b5e1a65fa583389ce4a3b8ca768e82d9f6a3d899d5b114e5ea0767e7681c5cd  fixtures/contract-0.7/grid/tempo-ratio-original-probe-at-0-7.json
 d6822ae6ca4a929b305ee5f5455ca317682d13738d0a344914559949fa79f85a  fixtures/contract-0.7/grid/unavailable-scope-grid-every-bar-of-the-range.json
-c4d37fc329ba0aee0fde0539f3d6ffd11fdb1d86ccec3fc71769de63483a36a9  fixtures/contract-0.7/grid/version-0-7-original-probe-at-0-7.json
+95351c484119158e46d638d57bfef14791eadcd5d48c82881410a9c155751d3f  fixtures/contract-0.7/grid/version-0-7-original-probe-at-0-7.json
 8f248bd15062dd62ac5779ceee0cb130ac50be7acbfcdf093678bb62d8c1c593  fixtures/contract-0.7/grid/worked-grid-bars-1-to-5-no-divisions.json
 e43786ca94aa334d3b4fc093dba5dd74504e63b12421c3e80430bc1be4a7b1d6  fixtures/contract-0.7/ops/change-at-bar-1010000-is-accepted-and-defines-the-last-bar.json
 c670dc33b37f9f34b658f4fc9ffce77e8a6c338288f40478d2157242666d2a8e  fixtures/contract-0.7/ops/changes-256-entries-are-accepted.json
@@ -107,11 +107,11 @@ bc24cbad52106e42b7141add052b1c3164fff20b1c2ef4ebb41d1cf99ef87e91  fixtures/contr
 9e46a65f0a22d128e357054ea4cdd6e9563e900fccca1aee15389f7924e1de5c  fixtures/contract-0.7/raw/unavailable-entries-precedence-grid-positions-win.json
 514a4f83af48faf5791454e2d58194274ac76e0d92bba52b85a4f2a25ae6a48f  fixtures/contract-0.7/raw/unavailable-entries-precedence-resolve-item-failure-wins.json
 35d7cf55e79dc362fc5e06fa96470503adc36fc19cfec01f43469656698d3972  fixtures/contract-0.7/raw/worked-unit-mix-bars-with-seconds.json
-8da43ec6f2857abb64fb3427cc7a7951b2900d0b388afba3585e8562acd9f6f6  fixtures/derivation/generate_fixtures.py
-ac4a3b657745fa6b4b46b11f780d0ce42c88aade5d39aef3b70d81a2de956df2  fixtures/derivation/generate_fixtures_0_5.py
+09d32471ac8726e610384feafe973287e8ef3c4d279a671164492b48edf84441  fixtures/derivation/generate_fixtures.py
+99842897385a16832390bba0570155d257037c0c3026789c57de808aeb5ce95b  fixtures/derivation/generate_fixtures_0_5.py
 73632c4ef95f7a78bdd5b802dd76bb377879bb0cf6589a32a13d55ec618ccc2d  fixtures/derivation/generate_fixtures_0_7.py
 6b321b43b6235445a8b2a307d811e37cc5b26f9d54459bccd1b2ed5cf18ada32  fixtures/derivation/model.py
 0418ae92316fda2b67dddc391d6688dcad9c1be24c466bf71564ae3547b65abe  fixtures/derivation/model_0_5.py
 f743ea1a852ce475d780f0d1ad9be37076c4a679672e59f34f4a3a0e5e90afd0  fixtures/derivation/model_0_6.py
 bcc8bd1a1997c3242c38d339967291658374c7c520d9f28f8695f9cb1bf25f40  fixtures/derivation/model_0_7.py
-3aefd0753b7820e6e339cfa046297d329d413d6c8966588c596944216b1256f3  fixtures/derivation/probe_results_0_7.py
+3afaafbb900469ca73025bd5628c80cfeeb7a3b24ccc9a594dd11d027255b4d1  fixtures/derivation/probe_results_0_7.py

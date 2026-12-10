@@ -422,6 +422,23 @@ fn contract_0_7_cases() -> Vec<Case> {
     cases
 }
 
+/// The 1 grid fixture, 5 operation examples and 6 raw cases of contract 0.8 (`fixtures/contract-0.8/`,
+/// pulse trains and the original version probe), named `contract-0.8/<folder>/<name>`.
+fn contract_0_8_cases() -> Vec<Case> {
+    let mut cases = grid_shaped_cases("contract-0.8/grid", "contract-0.8/grid");
+    cases.extend(operation_cases("contract-0.8/ops"));
+    cases.extend(json_files("contract-0.8/raw").into_iter().map(|path| {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let case = parse_raw_input_case(&text).expect("a raw-input case");
+        Case {
+            name: format!("contract-0.8/raw/{}", case.name),
+            bytes: case.input.to_bytes(),
+            expected: encode_error(&case.expected),
+        }
+    }));
+    cases
+}
+
 /// One byte over the cap, generated and never stored (NFR10.7).
 fn oversized_case() -> Case {
     let mut bytes = br#"{"version":"0.1"}"#.to_vec();
@@ -496,6 +513,7 @@ fn all_cases() -> Vec<Case> {
     cases.extend(contract_0_5_cases());
     cases.extend(contract_0_6_cases());
     cases.extend(contract_0_7_cases());
+    cases.extend(contract_0_8_cases());
     cases.push(oversized_case());
     cases.push(tempo_121_case());
     cases.push(exact_cap_case());
@@ -637,6 +655,8 @@ fn probes() -> Vec<Probe> {
     }
     probes.extend(contract_0_3_probes());
     probes.extend(contract_0_4_probes());
+    probes.extend(pulse_probes());
+    probes.extend(change_train_probes());
     probes
 }
 
@@ -957,7 +977,7 @@ fn gating_cases() -> Vec<GatingCase> {
 }
 
 /// The grid request of `version-99-0` with another version, and the exact error
-/// every surface must give: the 0.1 envelope, the version as named, the seven
+/// every surface must give: the 0.1 envelope, the version as named, the eight
 /// supported versions.
 fn unsupported_cases() -> Vec<GatingCase> {
     let committed = parse_raw_input_case(
@@ -966,7 +986,7 @@ fn unsupported_cases() -> Vec<GatingCase> {
     )
     .expect("a raw-input case");
     let base = String::from_utf8(committed.input.to_bytes()).expect("a text request");
-    ["99.0", "0.8", "0.9", "1.0", "0.0"]
+    ["99.0", "0.10", "0.9", "1.0", "0.0"]
         .into_iter()
         .map(|version| {
             let request = base.replacen(r#""version":"99.0""#, &format!(r#""version":"{version}""#), 1);
@@ -974,7 +994,7 @@ fn unsupported_cases() -> Vec<GatingCase> {
                 concat!(
                     r#"{{"kind":"error","version":"0.1","requestedVersion":"{version}","#,
                     r#""code":"unsupported-version","message":"Contract version {version} is not supported. "#,
-                    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}}"#
+                    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}}"#
                 ),
                 version = version
             );
@@ -1848,11 +1868,11 @@ fn agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface
         .expect("an error line holds its text");
     let (message_old, message_new) = (
         "Supported versions: 0.1.",
-        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]"#,
     );
     assert_eq!(old.matches(message_old).count(), 1);
     assert_eq!(old.matches(list_old).count(), 1);
@@ -1882,14 +1902,14 @@ fn agreement_version_99_0_is_the_one_baseline_line_that_changes_on_every_surface
         assert_eq!(error.version, "0.1", "{surface}");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&SEVEN_VERSIONS.map(str::to_owned)[..]),
+            Some(&EIGHT_VERSIONS.map(str::to_owned)[..]),
             "{surface}"
         );
     }
 }
 
 /// The versions this build supports, as `supportedVersions` lists them.
-const SEVEN_VERSIONS: [&str; 7] = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"];
+const EIGHT_VERSIONS: [&str; 8] = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"];
 
 // ---- contract 0.2: the resolve side of the shared inverse fixtures --------------
 
@@ -2279,11 +2299,11 @@ fn agreement_version_99_0_is_the_one_0_2_baseline_line_that_changes_on_every_sur
     let edited = old
         .replace(
             message_old,
-            "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
+            "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.",
         )
         .replace(
             list_old,
-            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
+            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]"#,
         );
     assert_ne!(edited, old);
     let path = workspace_root().join("fixtures/raw/version-99-0.json");
@@ -2306,9 +2326,9 @@ fn agreement_version_99_0_is_the_one_0_2_baseline_line_that_changes_on_every_sur
 }
 
 #[test]
-fn agreement_every_other_unsupported_version_lists_the_seven_supported_ones_on_every_surface() {
-    // `"99.0"`, `"0.8"`, `"0.9"`, `"1.0"` and `"0.0"`: well formed, not supported;
-    // the 0.1 envelope, the version as named, the seven supported versions.
+fn agreement_every_other_unsupported_version_lists_the_eight_supported_ones_on_every_surface() {
+    // `"99.0"`, `"0.10"`, `"0.9"`, `"1.0"` and `"0.0"`: well formed, not supported;
+    // the 0.1 envelope, the version as named, the eight supported versions.
     let probes = probe_map();
     let cases = unsupported_cases();
     assert_eq!(cases.len(), 5);
@@ -2320,7 +2340,7 @@ fn agreement_every_other_unsupported_version_lists_the_seven_supported_ones_on_e
         assert_eq!(error.version, "0.1", "{}", case.probe.name);
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&SEVEN_VERSIONS.map(str::to_owned)[..]),
+            Some(&EIGHT_VERSIONS.map(str::to_owned)[..]),
             "{}",
             case.probe.name
         );
@@ -2677,9 +2697,9 @@ fn agreement_the_38_raw_cases_added_by_0_4_are_identical_and_equal_their_committ
 }
 
 #[test]
-fn agreement_the_two_changed_raw_cases_list_the_seven_supported_versions_on_every_surface() {
+fn agreement_the_two_changed_raw_cases_list_the_eight_supported_versions_on_every_surface() {
     // `version-99-0` and `unsupported-version-0-9` are the only older raw files
-    // whose answer 0.7 changes: the supported list gains 0.7, in the message and
+    // whose answer 0.8 changes: the supported list gains 0.8, in the message and
     // in `supportedVersions`. The error is found before a version is identified,
     // so it carries 0.1. The text is written out here, and is the committed
     // expected error and the answer of every surface.
@@ -2689,7 +2709,7 @@ fn agreement_the_two_changed_raw_cases_list_the_seven_supported_versions_on_ever
             concat!(
                 r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","#,
                 r#""code":"unsupported-version","message":"Contract version {requested} is not supported. "#,
-                r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}}"#
+                r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}}"#
             ),
             requested = requested
         );
@@ -2721,7 +2741,8 @@ fn agreement_the_two_changed_raw_cases_list_the_seven_supported_versions_on_ever
                         "0.4".to_owned(),
                         "0.5".to_owned(),
                         "0.6".to_owned(),
-                        "0.7".to_owned()
+                        "0.7".to_owned(),
+                        "0.8".to_owned()
                     ][..]
                 ),
                 "{name}: {surface}"
@@ -3289,11 +3310,11 @@ fn agreement_the_unsupported_version_lines_of_the_0_3_record_change_on_every_sur
         let edited = old
             .replace(
                 message_old,
-                "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
+                "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.",
             )
             .replace(
                 list_old,
-                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
+                r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]"#,
             );
         assert_ne!(edited, old, "{label}");
 
@@ -3313,7 +3334,7 @@ fn agreement_the_unsupported_version_lines_of_the_0_3_record_change_on_every_sur
         assert_eq!(error.version, "0.1", "{label}: found before identification");
         assert_eq!(
             error.supported_versions.as_deref(),
-            Some(&SEVEN_VERSIONS.map(str::to_owned)[..]),
+            Some(&EIGHT_VERSIONS.map(str::to_owned)[..]),
             "{label}"
         );
     }
@@ -3544,5 +3565,595 @@ fn agreement_the_contract_0_7_fixtures_are_identical_on_every_surface_and_equal_
     );
     for case in &cases {
         assert_agreement(case);
+    }
+}
+
+// ---- contract 0.8: pulse trains (`pulses` and `pulse-count`) ----------------------------
+
+#[test]
+fn agreement_the_contract_0_8_fixtures_are_identical_on_every_surface_and_equal_their_record() {
+    // 1 grid fixture (the original version probe), 5 operation examples and 6 raw cases of
+    // pulse trains: the library, the real program, the bridge's text entry and the compiled
+    // bridge in Node give the committed result or error, byte for byte.
+    let cases = contract_0_8_cases();
+    assert_eq!(cases.len(), 1 + 5 + 6);
+    assert!(
+        cases.iter().any(|case| case
+            .text()
+            .is_some_and(|text| text.contains(r#""operation":"pulses""#))),
+        "some case asks for pulses"
+    );
+    for case in &cases {
+        assert_agreement(case);
+    }
+}
+
+/// 120 quarter-note BPM, 4/4 grouped 1+1+1+1, 48 kHz: a bar is 96,000 frames.
+const TRAIN_PLAIN: &str = r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000"#;
+/// 140 quarter-note BPM, 4/4 grouped 2+2: a whole note is 82,285 5/7 frames.
+const TRAIN_FRACTIONAL: &str = r#""tempo":{"value":"140","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[2,2],"sampleRate":48000"#;
+const TRAIN_ANCHOR_BAR_1: &str =
+    r#""anchor":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}}"#;
+const TRAIN_ANCHOR_FRAME_0: &str = r#""anchor":{"frame":"0"}"#;
+const TRAIN_THREE_EIGHTHS: &str =
+    r#""cycleLength":{"amount":{"numerator":"3","denominator":"8"},"unit":"whole-notes"}"#;
+
+/// The exact text of the 0.8 error `limit-exceeded`, limit `pulses`, for 10,001 pulses.
+const PULSES_LIMIT_10001: &str = r#"{"kind":"error","version":"0.8","code":"limit-exceeded","limit":{"name":"pulses","value":"10000"},"message":"This request would list 10001 pulses; at most 10000 are listed.","suggestion":"Use a shorter window or a longer cycle length, or ask pulse-count, which answers 10001."}"#;
+/// A count above 2^127 - 1, judged before the limit of 10,000 pulses (PC3).
+const PULSES_UNREPRESENTABLE_COUNT: &str = r#"{"kind":"error","version":"0.8","code":"unrepresentable-value","field":"window","rule":"exact-value-bound","limit":{"name":"exact-integer-magnitude","value":"170141183460469231731687303715884105727"},"message":"A required exact value is too large to represent."}"#;
+/// The 0.1 answer to any request that has an `operation` member.
+const OPERATION_AT_0_1: &str = r#"{"kind":"error","version":"0.1","code":"invalid-field","field":"operation","rule":"unknown-field","message":"The request has a field this version does not define: operation."}"#;
+
+/// A request of `operation` at `version`: the timeline, the cycle length, the anchor
+/// (or none), the window, and the rest of the members, in the order the design writes.
+fn train_request(
+    version: &str,
+    operation: &str,
+    timeline: &str,
+    cycle: &str,
+    anchor: &str,
+    window: (&str, &str),
+    rest: &str,
+) -> String {
+    let anchor = if anchor.is_empty() {
+        String::new()
+    } else {
+        format!(",{anchor}")
+    };
+    format!(
+        r#"{{"version":"{version}","operation":"{operation}",{timeline},{cycle}{anchor},"window":{{"firstFrame":"{}","endFrameExclusive":"{}"}}{rest}}}"#,
+        window.0, window.1
+    )
+}
+
+fn train_window(first: &str, end: &str, frame_count: &str) -> String {
+    format!(
+        r#"{{"firstFrame":"{first}","endFrameExclusive":"{end}","frameCount":"{frame_count}"}}"#
+    )
+}
+
+fn train_count_answer(window: &str, count: &str) -> String {
+    format!(
+        r#"{{"kind":"pulse-count-result","version":"0.8","window":{window},"count":"{count}"}}"#
+    )
+}
+
+fn train_pulses_answer(window: &str, positions: &[&str]) -> String {
+    format!(
+        r#"{{"kind":"pulses-result","version":"0.8","window":{window},"positions":[{}]}}"#,
+        positions.join(",")
+    )
+}
+
+/// The 0.8 requests and the exact answer of each, written out. The pulse tables come
+/// from the independent oracle of the engine's `pulses.rs` (PT1, PT8b, CL4, PC1 to PC3),
+/// and the error texts from the design.
+fn pulse_cases() -> Vec<GatingCase> {
+    let mut cases: Vec<GatingCase> = Vec::new();
+    let mut add = |name: String, request: String, expected: String| {
+        cases.push(GatingCase {
+            probe: Probe {
+                name: format!("pulses-0-8/{name}"),
+                bytes: request.into_bytes(),
+            },
+            expected,
+        });
+    };
+
+    // PT1: a pulse every 3/8 of a whole note, 36,000 frames; the first four pulses.
+    let pt1_window = train_window("0", "144000", "144000");
+    add(
+        "pt1/pulses".to_owned(),
+        train_request(
+            "0.8",
+            "pulses",
+            TRAIN_PLAIN,
+            TRAIN_THREE_EIGHTHS,
+            TRAIN_ANCHOR_BAR_1,
+            ("0", "144000"),
+            "",
+        ),
+        concat!(
+            r#"{"kind":"pulses-result","version":"0.8","window":{"firstFrame":"0","endFrameExclusive":"144000","frameCount":"144000"},"positions":["#,
+            r#"{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"cycle":"0"},"#,
+            r#"{"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"36000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"4"},"frames":["36000"],"cycle":"1"},"#,
+            r#"{"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"72000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"2"},"frames":["72000"],"cycle":"2"},"#,
+            r#"{"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"108000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"4"},"frames":["108000"],"cycle":"3"}]}"#
+        )
+        .to_owned(),
+    );
+    add(
+        "pt1/pulse-count".to_owned(),
+        train_request(
+            "0.8",
+            "pulse-count",
+            TRAIN_PLAIN,
+            TRAIN_THREE_EIGHTHS,
+            TRAIN_ANCHOR_BAR_1,
+            ("0", "144000"),
+            "",
+        ),
+        train_count_answer(&pt1_window, "4"),
+    );
+
+    // PT8b: 140 BPM, so a pulse at 123,428 4/7 lies between frames 123,428 and 123,429
+    // (cycle 4), and one at 154,285 5/7 between 154,285 and 154,286 (cycle 5). By time a
+    // pulse belongs to the window of its floor frame; by nearest frame, to its nearest.
+    let pulse_4 = |nearest: bool| {
+        format!(
+            r#"{{"coordinate":{{"bar":2,"span":2,"fraction":{{"numerator":"0","denominator":"1"}}}},"time":{{"frame":"123428","remainder":{{"numerator":"4","denominator":"7"}}}},"elapsedSeconds":{{"numerator":"18","denominator":"7"}},"frames":["123428","123429"]{},"cycle":"4"}}"#,
+            if nearest {
+                r#","nearestFrame":"123429""#
+            } else {
+                ""
+            }
+        )
+    };
+    let pulse_5 = |nearest: bool| {
+        format!(
+            r#"{{"coordinate":{{"bar":2,"span":2,"fraction":{{"numerator":"3","denominator":"4"}}}},"time":{{"frame":"154285","remainder":{{"numerator":"5","denominator":"7"}}}},"elapsedSeconds":{{"numerator":"45","denominator":"14"}},"frames":["154285","154286"]{},"cycle":"5"}}"#,
+            if nearest {
+                r#","nearestFrame":"154286""#
+            } else {
+                ""
+            }
+        )
+    };
+    let by_nearest = r#","assign":"nearest-frame""#;
+    let first_window = train_window("120000", "123429", "3429");
+    let second_window = train_window("123429", "160000", "36571");
+    for (name, window, assign, positions) in [
+        (
+            "pt8b/by-time-first",
+            ("120000", "123429"),
+            "",
+            vec![pulse_4(false)],
+        ),
+        (
+            "pt8b/by-time-second",
+            ("123429", "160000"),
+            "",
+            vec![pulse_5(false)],
+        ),
+        (
+            "pt8b/by-nearest-first",
+            ("120000", "123429"),
+            by_nearest,
+            vec![],
+        ),
+        (
+            "pt8b/by-nearest-second",
+            ("123429", "160000"),
+            by_nearest,
+            vec![pulse_4(true), pulse_5(true)],
+        ),
+    ] {
+        let window_text = if window.0 == "120000" {
+            &first_window
+        } else {
+            &second_window
+        };
+        let positions: Vec<&str> = positions.iter().map(String::as_str).collect();
+        for operation in ["pulses", "pulse-count"] {
+            let request = train_request(
+                "0.8",
+                operation,
+                TRAIN_FRACTIONAL,
+                TRAIN_THREE_EIGHTHS,
+                TRAIN_ANCHOR_FRAME_0,
+                window,
+                assign,
+            );
+            let expected = if operation == "pulses" {
+                train_pulses_answer(window_text, &positions)
+            } else {
+                train_count_answer(window_text, &positions.len().to_string())
+            };
+            add(format!("{name}/{operation}"), request, expected);
+        }
+    }
+
+    // CL4: by nearest frame, the pulse of cycle -192,000,001 rounds to frame -96,000,000
+    // but lies before the timeline, so it is not in the window; the pulse of cycle
+    // -192,000,000 is, with frame and nearest frame -96,000,000 (bar -999).
+    let cl4_window = train_window("-96000000", "-95999999", "1");
+    for operation in ["pulses", "pulse-count"] {
+        add(
+            format!("cl4/{operation}"),
+            train_request(
+                "0.8",
+                operation,
+                TRAIN_PLAIN,
+                r#""cycleLength":{"amount":{"numerator":"1","denominator":"2"},"unit":"frames"}"#,
+                TRAIN_ANCHOR_BAR_1,
+                ("-96000000", "-95999999"),
+                by_nearest,
+            ),
+            if operation == "pulses" {
+                train_pulses_answer(
+                    &cl4_window,
+                    &[
+                        r#"{"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"nearestFrame":"-96000000","cycle":"-192000000"}"#,
+                    ],
+                )
+            } else {
+                train_count_answer(&cl4_window, "1")
+            },
+        );
+    }
+
+    // PC2: one pulse a frame, window [0, 10,001): `pulses` refuses with the limit, no
+    // field, and the suggestion names `pulse-count`, which answers 10,001.
+    let one_frame =
+        r#""cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"frames"}"#;
+    add(
+        "pc2/pulses-limit".to_owned(),
+        train_request(
+            "0.8",
+            "pulses",
+            TRAIN_PLAIN,
+            one_frame,
+            "",
+            ("0", "10001"),
+            "",
+        ),
+        PULSES_LIMIT_10001.to_owned(),
+    );
+    add(
+        "pc2/pulse-count".to_owned(),
+        train_request(
+            "0.8",
+            "pulse-count",
+            TRAIN_PLAIN,
+            one_frame,
+            "",
+            ("0", "10001"),
+            "",
+        ),
+        train_count_answer(&train_window("0", "10001", "10001"), "10001"),
+    );
+
+    // PC3: a cycle of 1/10^30 frame over a window of 10^9 frames is 10^39 pulses, above
+    // 2^127 - 1: both operations are `unrepresentable-value` at `window`, before the limit.
+    let tiny = r#""cycleLength":{"amount":{"numerator":"1","denominator":"1000000000000000000000000000000"},"unit":"frames"}"#;
+    for operation in ["pulses", "pulse-count"] {
+        add(
+            format!("pc3/{operation}"),
+            train_request(
+                "0.8",
+                operation,
+                TRAIN_PLAIN,
+                tiny,
+                "",
+                ("0", "1000000000"),
+                "",
+            ),
+            PULSES_UNREPRESENTABLE_COUNT.to_owned(),
+        );
+    }
+
+    // The legacy rejection: at 0.2 to 0.7 the two names are not operations, and the
+    // answer is byte for byte the one to `frobnicate`; at 0.1 `operation` is not a field.
+    for (version, message) in [
+        (
+            "0.2",
+            "Operation must be one of grid, resolve or reexpress.",
+        ),
+        (
+            "0.3",
+            "Operation must be one of grid, resolve, reexpress, locate or offset.",
+        ),
+        ("0.4", TEN_OPERATIONS_MESSAGE),
+        ("0.5", TEN_OPERATIONS_MESSAGE),
+        ("0.6", TEN_OPERATIONS_MESSAGE),
+        ("0.7", TEN_OPERATIONS_MESSAGE),
+    ] {
+        let expected = format!(
+            r#"{{"kind":"error","version":"{version}","code":"invalid-field","field":"operation","rule":"allowed-value","message":"{message}"}}"#
+        );
+        for operation in ["frobnicate", "pulses", "pulse-count"] {
+            add(
+                format!("legacy/{version}/{operation}"),
+                train_request(
+                    version,
+                    operation,
+                    TRAIN_PLAIN,
+                    TRAIN_THREE_EIGHTHS,
+                    TRAIN_ANCHOR_BAR_1,
+                    ("0", "144000"),
+                    "",
+                ),
+                expected.clone(),
+            );
+        }
+    }
+    for operation in ["pulses", "pulse-count"] {
+        add(
+            format!("legacy/0.1/{operation}"),
+            train_request(
+                "0.1",
+                operation,
+                TRAIN_PLAIN,
+                TRAIN_THREE_EIGHTHS,
+                TRAIN_ANCHOR_BAR_1,
+                ("0", "144000"),
+                "",
+            ),
+            OPERATION_AT_0_1.to_owned(),
+        );
+    }
+    cases
+}
+
+/// What 0.4 to 0.7 say to an operation they do not define.
+const TEN_OPERATIONS_MESSAGE: &str = "Operation must be one of grid, resolve, reexpress, locate, offset, phase, unphase, coincidence, window or count.";
+
+fn pulse_probes() -> Vec<Probe> {
+    pulse_cases().into_iter().map(|case| case.probe).collect()
+}
+
+#[test]
+fn agreement_pulse_trains_are_identical_on_every_surface_and_equal_the_written_answers() {
+    // PT1 (`pulses` and `pulse-count`), PT8b and CL4 (both assignment rules), the
+    // `pulses` limit refusal and the unrepresentable count (PC2, PC3): the library,
+    // the real program, the bridge's text entry and the compiled bridge in Node give the
+    // exact text written out above, byte for byte.
+    let probes = probe_map();
+    let cases: Vec<GatingCase> = pulse_cases()
+        .into_iter()
+        .filter(|case| !case.probe.name.starts_with("pulses-0-8/legacy/"))
+        .collect();
+    assert_eq!(cases.len(), 2 + 8 + 2 + 2 + 2, "the 0.8 cases");
+    for case in &cases {
+        let text = agreed_text(&probes[&case.probe.name]);
+        assert_eq!(text, case.expected, "{}", case.probe.name);
+    }
+}
+
+#[test]
+fn agreement_pulses_and_pulse_count_before_0_8_are_the_unknown_operation_answer_on_every_surface() {
+    // At 0.2 to 0.7 `pulses` and `pulse-count` are answered byte for byte as `frobnicate`
+    // is (the version's own `allowed-value` message); at 0.1 `operation` is an
+    // `unknown-field`. Every case on the four surfaces.
+    let probes = probe_map();
+    let cases: Vec<GatingCase> = pulse_cases()
+        .into_iter()
+        .filter(|case| case.probe.name.starts_with("pulses-0-8/legacy/"))
+        .collect();
+    assert_eq!(cases.len(), 6 * 3 + 2, "the legacy cases");
+    for case in &cases {
+        let text = agreed_text(&probes[&case.probe.name]);
+        assert_eq!(text, case.expected, "{}", case.probe.name);
+    }
+}
+
+#[test]
+fn agreement_the_0_8_pulse_limit_refusal_has_the_pulses_limit_and_no_field_on_every_surface() {
+    // The fields of the refusal, read from the decoded text of one surface agreed on by all.
+    let probes = probe_map();
+    let text = agreed_text(&probes["pulses-0-8/pc2/pulses-limit"]);
+    let error = error_of(&text, "the four surfaces");
+    assert_eq!(error.code, ErrorCode::LimitExceeded);
+    assert_eq!(error.version, "0.8");
+    assert_eq!(error.field, None);
+    let limit = error.limit.as_ref().expect("a limit");
+    assert_eq!(
+        (limit.name.as_str(), limit.value.as_str()),
+        ("pulses", "10000")
+    );
+}
+
+// ---- pulse trains across `changes` and a ratio tempo (PT2, PT13) and GV1, built at run time ----
+//
+// No committed fixture bytes: the requests are made here and the expected answers are the tables
+// below, which are the independent oracle's values for the design cases PT2, PT13 and GV1 (the same
+// literals as the engine's `pulses.rs`).
+
+/// PT2: from bar 3, 90 BPM 7/8 grouped 2+2+3.
+const TRAIN_TEMPO_CHANGE: &str = r#""tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"changes":[{"at":{"bar":3},"tempo":{"value":"90","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3]}]"#;
+/// PT13 and GV1: a ratio tempo, then 267/2 BPM in 7/8 grouped 2+2+3 from bar 3.
+const TRAIN_RATIO_CHANGE: &str = r#""tempo":{"value":"400/3","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"changes":[{"at":{"bar":3},"tempo":{"value":"267/2","note":"quarter"},"meter":{"numerator":7,"denominator":8},"beatGrouping":[2,2,3]}]"#;
+
+/// One pulse: `cycle`, time frame and remainder (numerator, denominator), coordinate bar, span and
+/// fraction (numerator, denominator), elapsed seconds (numerator, denominator) and the frames.
+type TrainPulse = (
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    i64,
+    u32,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static str,
+    &'static [&'static str],
+);
+
+#[rustfmt::skip]
+const PT2_PULSES: &[TrainPulse] = &[
+    ("0", "0", "0", "1", 1, 1, "0", "1", "0", "1", &["0"]),
+    ("1", "36000", "0", "1", 1, 2, "1", "2", "3", "4", &["36000"]),
+    ("2", "72000", "0", "1", 1, 4, "0", "1", "3", "2", &["72000"]),
+    ("3", "108000", "0", "1", 2, 1, "1", "2", "9", "4", &["108000"]),
+    ("4", "144000", "0", "1", 2, 3, "0", "1", "3", "1", &["144000"]),
+    ("5", "180000", "0", "1", 2, 4, "1", "2", "15", "4", &["180000"]),
+    ("6", "224000", "0", "1", 3, 2, "0", "1", "14", "3", &["224000"]),
+    ("7", "272000", "0", "1", 3, 3, "1", "3", "17", "3", &["272000"]),
+    ("8", "320000", "0", "1", 4, 1, "1", "2", "20", "3", &["320000"]),
+];
+#[rustfmt::skip]
+const PT13_PULSES: &[TrainPulse] = &[
+    ("-2", "-64800", "0", "1", 0, 2, "0", "1", "-27", "20", &["-64800"]),
+    ("-1", "-32400", "0", "1", 0, 3, "1", "2", "-27", "40", &["-32400"]),
+    ("0", "0", "0", "1", 1, 1, "0", "1", "0", "1", &["0"]),
+    ("1", "32400", "0", "1", 1, 2, "1", "2", "27", "40", &["32400"]),
+    ("2", "64800", "0", "1", 1, 4, "0", "1", "27", "20", &["64800"]),
+    ("3", "97200", "0", "1", 2, 1, "1", "2", "81", "40", &["97200"]),
+    ("4", "129600", "0", "1", 2, 3, "0", "1", "27", "10", &["129600"]),
+    ("5", "162000", "0", "1", 2, 4, "1", "2", "27", "8", &["162000"]),
+    ("6", "194373", "3", "89", 3, 2, "0", "1", "1802", "445", &["194373", "194374"]),
+    ("7", "226732", "52", "89", 3, 3, "1", "3", "2102", "445", &["226732", "226733"]),
+    ("8", "259092", "12", "89", 4, 1, "1", "2", "2402", "445", &["259092", "259093"]),
+];
+
+struct ChangeTrain {
+    name: &'static str,
+    timeline: &'static str,
+    /// `firstFrame`, `endFrameExclusive` and the `frameCount` the answer states.
+    window: (&'static str, &'static str, &'static str),
+    pulses: &'static [TrainPulse],
+}
+
+fn change_trains() -> [ChangeTrain; 2] {
+    [
+        ChangeTrain {
+            name: "pt2",
+            timeline: TRAIN_TEMPO_CHANGE,
+            window: ("0", "330000", "330000"),
+            pulses: PT2_PULSES,
+        },
+        ChangeTrain {
+            name: "pt13",
+            timeline: TRAIN_RATIO_CHANGE,
+            window: ("-86400", "260000", "346400"),
+            pulses: PT13_PULSES,
+        },
+    ]
+}
+
+fn train_position(pulse: &TrainPulse) -> String {
+    let (cycle, frame, rn, rd, bar, span, fnum, fden, sn, sd, frames) = *pulse;
+    let frames = frames
+        .iter()
+        .map(|frame| format!("\"{frame}\""))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!(
+        r#"{{"coordinate":{{"bar":{bar},"span":{span},"fraction":{{"numerator":"{fnum}","denominator":"{fden}"}}}},"time":{{"frame":"{frame}","remainder":{{"numerator":"{rn}","denominator":"{rd}"}}}},"elapsedSeconds":{{"numerator":"{sn}","denominator":"{sd}"}},"frames":[{frames}],"cycle":"{cycle}"}}"#
+    )
+}
+
+fn change_train_name(train: &ChangeTrain, operation: &str) -> String {
+    format!("pulses-0-8/changes/{}/{operation}", train.name)
+}
+
+/// GV1: the five positions of `resolve`, before bar 1, across the join and after it.
+const GV1_POINTS: &str = r#""points":[{"bar":0,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":0,"span":4,"fraction":{"numerator":"1","denominator":"2"}},{"bar":3,"span":1,"fraction":{"numerator":"0","denominator":"1"}},{"bar":3,"span":3,"fraction":{"numerator":"1","denominator":"2"}},{"bar":4,"span":1,"fraction":{"numerator":"0","denominator":"1"}}]"#;
+
+fn gv1_request(version: &str) -> String {
+    format!(r#"{{"version":"{version}","operation":"resolve",{TRAIN_RATIO_CHANGE},{GV1_POINTS}}}"#)
+}
+
+const GV1_NAME_0_8: &str = "pulses-0-8/changes/gv1/resolve-at-0-8";
+const GV1_NAME_0_7: &str = "pulses-0-8/changes/gv1/resolve-at-0-7";
+
+fn change_train_probes() -> Vec<Probe> {
+    let mut probes = Vec::new();
+    for train in change_trains() {
+        for operation in ["pulses", "pulse-count"] {
+            probes.push(Probe {
+                name: change_train_name(&train, operation),
+                bytes: train_request(
+                    "0.8",
+                    operation,
+                    train.timeline,
+                    TRAIN_THREE_EIGHTHS,
+                    TRAIN_ANCHOR_BAR_1,
+                    (train.window.0, train.window.1),
+                    "",
+                )
+                .into_bytes(),
+            });
+        }
+    }
+    for (name, version) in [(GV1_NAME_0_8, "0.8"), (GV1_NAME_0_7, "0.7")] {
+        probes.push(Probe {
+            name: name.to_owned(),
+            bytes: gv1_request(version).into_bytes(),
+        });
+    }
+    probes
+}
+
+#[test]
+fn agreement_pulse_trains_across_changes_and_a_ratio_tempo_are_identical_on_every_surface_and_equal_the_oracle()
+ {
+    // PT2 (a tempo and meter change between pulses 5 and 6, a step of 44,000 frames) and PT13 (a ratio
+    // tempo, pre-roll and a change together): `pulses` gives the written table and `pulse-count` its
+    // length, byte for byte, on the library, the real program, the bridge's text entry and the compiled
+    // bridge in Node.
+    let probes = probe_map();
+    for train in change_trains() {
+        let (first, end, frame_count) = train.window;
+        let window = train_window(first, end, frame_count);
+        let positions: Vec<String> = train.pulses.iter().map(train_position).collect();
+        let positions: Vec<&str> = positions.iter().map(String::as_str).collect();
+
+        let name = change_train_name(&train, "pulses");
+        assert_eq!(
+            agreed_text(&probes[&name]),
+            train_pulses_answer(&window, &positions),
+            "{name}"
+        );
+        let name = change_train_name(&train, "pulse-count");
+        assert_eq!(
+            agreed_text(&probes[&name]),
+            train_count_answer(&window, &train.pulses.len().to_string()),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn agreement_gv1_resolve_at_0_8_keeps_ratio_tempo_pre_roll_and_changes_on_every_surface() {
+    // GV1: `resolve` at 0.8 gives frames -86,400; -10,800; 172,800; 232,125 75/89 and 248,305 55/89
+    // (the design's values), every surface agrees, and the answer is the 0.7 answer with the version
+    // 0.8 (both versions on every surface).
+    let probes = probe_map();
+    let at_0_8 = agreed_text(&probes[GV1_NAME_0_8]);
+    let at_0_7 = agreed_text(&probes[GV1_NAME_0_7]);
+    assert_eq!(
+        at_0_8.replacen(r#""version":"0.8""#, r#""version":"0.7""#, 1),
+        at_0_7
+    );
+    assert!(at_0_8.starts_with(r#"{"kind":"resolve-result","version":"0.8","#));
+    assert_eq!(at_0_8.matches(r#""coordinate":"#).count(), 5);
+    let mut from = 0;
+    for (frame, numerator, denominator) in [
+        ("-86400", "0", "1"),
+        ("-10800", "0", "1"),
+        ("172800", "0", "1"),
+        ("232125", "75", "89"),
+        ("248305", "55", "89"),
+    ] {
+        let time = format!(
+            r#""time":{{"frame":"{frame}","remainder":{{"numerator":"{numerator}","denominator":"{denominator}"}}}}"#
+        );
+        let at = at_0_8[from..]
+            .find(&time)
+            .unwrap_or_else(|| panic!("{time}\nnot found in order in\n{at_0_8}"));
+        from += at + time.len();
     }
 }

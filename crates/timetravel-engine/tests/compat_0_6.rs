@@ -1320,7 +1320,7 @@ fn the_0_5_record_keeps_its_hashes() {
 /// E2, the one request of the record that names 0.6 (the 0.5 build refused it as an
 /// unsupported version; the 0.6 build supports 0.6, so it answers it): its label and its
 /// original bytes, kept as a literal. The live fixture of contract 0.5 was retargeted to
-/// 0.7 in contract 0.6 and again to 0.8 in contract 0.7 so that it stays an
+/// 0.7 in contract 0.6, to 0.8 in contract 0.7 and to 0.9 in contract 0.8 so that it stays an
 /// unsupported-version probe; the record holds the SHA-256 of the 0.6 bytes, so the
 /// original request is replayed from here.
 const E2_LABEL: &str = "c05/raw/tempo-ratio-at-0-6";
@@ -1374,7 +1374,7 @@ fn e2_the_retargeted_probe_keeps_its_original_bytes_and_the_0_6_build_answers_th
         "the literal is the recorded request"
     );
     assert_eq!(line.kind, "error", "the 0.5 build refused it");
-    // The live fixture is the same request with only the version changed, to 0.8.
+    // The live fixture is the same request with only the version changed, to 0.9.
     let live = fixture_cases()
         .into_iter()
         .find(|case| case.label == E2_LABEL)
@@ -1383,15 +1383,15 @@ fn e2_the_retargeted_probe_keeps_its_original_bytes_and_the_0_6_build_answers_th
     let at_0_7 = E2_ORIGINAL.replacen(r#""version":"0.6""#, r#""version":"0.7""#, 1);
     assert_eq!(
         live,
-        E2_ORIGINAL.replacen(r#""version":"0.6""#, r#""version":"0.8""#, 1)
+        E2_ORIGINAL.replacen(r#""version":"0.6""#, r#""version":"0.9""#, 1)
     );
-    // The build refuses the live probe as the unsupported version it now is, listing seven versions...
+    // The build refuses the live probe as the unsupported version it now is, listing eight versions...
     assert_eq!(
         dispatcher_text(live.as_bytes()),
         concat!(
-            r#"{"kind":"error","version":"0.1","requestedVersion":"0.8","code":"unsupported-version","message":"#,
-            r#""Contract version 0.8 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
-            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
+            r#"{"kind":"error","version":"0.1","requestedVersion":"0.9","code":"unsupported-version","message":"#,
+            r#""Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","#,
+            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}"#
         )
     );
     // ...answers the original bytes (naming 0.6) with the grid the independent model derived...

@@ -16,10 +16,10 @@
 //! (priority C, L, A, P, G), so a line in two is counted once by the class that decides its response.
 //!
 //! * **L**, supported-list changes: a recorded answer that lists the supported versions for a request that names
-//!   a still unsupported version. From 0.7 it lists seven. As written only (the request names no version the
+//!   a still unsupported version. From 0.8 it lists eight. As written only (the request names no version the
 //!   rewrite can replace): two substring replacements, each once, equal a literal and the live answer.
 //! * **A**, version-activation probes: a recorded request that names 0.7 (a refusal at 0.6, a valid request at
-//!   0.7). The live fixture is retargeted to 0.8; the original bytes now give the committed model-derived result.
+//!   0.7). The live fixture is retargeted to 0.9; the original bytes now give the committed model-derived result.
 //! * **G**, inherited gating lines: lines that do not name their own version exactly once (the four of the 0.4
 //!   record, the five of the 0.5 baseline and the five of the 0.6 baseline). They are constants by label,
 //!   asserted equal to the scan, and each is also checked as written here against its explicit expectation.
@@ -48,7 +48,7 @@ use compat_sha256::sha256_hex;
 const OPERATIONS_0_4: [&str; 5] = ["window", "count", "phase", "unphase", "coincidence"];
 const GENERATED_PER_OPERATION_0_4: usize = 80;
 const RECORDS: [&str; 6] = ["0-1", "0-2", "0-3", "0-4", "0-5", "0-6"];
-const SUPPORTED: [&str; 7] = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"];
+const SUPPORTED: [&str; 8] = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"];
 
 /// The lines of the 0.4 record that do not name 0.4 exactly once: the three that name an operation their own
 /// version did not recognise and the one with an unsupported version (also class L).
@@ -97,11 +97,11 @@ const CLASS_A_RESULT_FIXTURES: [&str; 2] = [
     "fixtures/contract-0.7/grid/tempo-ratio-original-probe-at-0-7.json",
 ];
 
-/// What this build answers to a request that names 0.8, written out in full.
-const UNSUPPORTED_0_8: &str = concat!(
-    r#"{"kind":"error","version":"0.1","requestedVersion":"0.8","code":"unsupported-version","#,
-    r#""message":"Contract version 0.8 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
-    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
+/// What this build answers to a request that names 0.9, written out in full.
+const UNSUPPORTED_0_9: &str = concat!(
+    r#"{"kind":"error","version":"0.1","requestedVersion":"0.9","code":"unsupported-version","#,
+    r#""message":"Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","#,
+    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}"#
 );
 
 /// The counts of the Step 2 inventory (`step2-inventory.md`): lines of class L in each record, class A, and
@@ -768,15 +768,15 @@ fn unsupported_now(requested: &str) -> String {
     format!(
         concat!(
             r#"{{"kind":"error","version":"0.1","requestedVersion":"{requested}","code":"unsupported-version","#,
-            r#""message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
-            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}}"#
+            r#""message":"Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","#,
+            r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}}"#
         ),
         requested = requested
     )
 }
 
 #[test]
-fn class_l_every_recorded_list_of_supported_versions_becomes_the_seven_version_answer_as_written() {
+fn class_l_every_recorded_list_of_supported_versions_becomes_the_eight_version_answer_as_written() {
     let mut count = 0;
     for scan in scans() {
         for (line, input) in scan.of(Class::L) {
@@ -810,11 +810,11 @@ fn class_l_every_recorded_list_of_supported_versions_becomes_the_seven_version_a
             let edited = old
                 .replace(
                     &message_old,
-                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
+                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.",
                 )
                 .replace(
                     &list_old,
-                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
+                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]"#,
                 );
             assert_ne!(edited, old, "{}", line.label);
             let literal = unsupported_now(requested);
@@ -873,13 +873,13 @@ fn class_a_the_requests_that_named_0_7_are_retargeted_and_their_original_bytes_g
             "{label}: the literal is the recorded request"
         );
         assert_eq!(line.kind, "error", "{label}: the 0.6 build refused it");
-        let retargeted = original.replacen(r#""version":"0.7""#, r#""version":"0.8""#, 1);
+        let retargeted = original.replacen(r#""version":"0.7""#, r#""version":"0.9""#, 1);
         assert_ne!(retargeted, original, "{label}");
         assert_eq!(
             live, retargeted,
-            "{label}: the live request is the 0.8 retarget"
+            "{label}: the live request is the 0.9 retarget"
         );
-        assert_eq!(answer_text(live), UNSUPPORTED_0_8, "{label}: the retarget");
+        assert_eq!(answer_text(live), UNSUPPORTED_0_9, "{label}: the retarget");
         let fixture = parse_grid_fixture(&read(result_fixture))
             .unwrap_or_else(|error| panic!("{result_fixture}: {error:?}"));
         assert_eq!(fixture.request, original, "{label}");
@@ -903,13 +903,13 @@ fn class_g_the_gating_lines_are_the_scanned_constants_and_each_answers_as_writte
         for (line, input) in scan.of(Class::G) {
             if line.label == E2_LABEL {
                 // Valid at 0.6 and at 0.7: the committed fixture is the explicit expectation. Its request
-                // is the original (naming 0.6); the live file is that request retargeted to 0.8.
+                // is the original (naming 0.6); the live file is that request retargeted to 0.9.
                 let fixture = parse_grid_fixture(&read(E2_ANSWER_FIXTURE))
                     .unwrap_or_else(|error| panic!("{E2_ANSWER_FIXTURE}: {error:?}"));
                 assert_eq!(
                     fixture
                         .request
-                        .replacen(r#""version":"0.6""#, r#""version":"0.8""#, 1),
+                        .replacen(r#""version":"0.6""#, r#""version":"0.9""#, 1),
                     input,
                     "{}",
                     line.label

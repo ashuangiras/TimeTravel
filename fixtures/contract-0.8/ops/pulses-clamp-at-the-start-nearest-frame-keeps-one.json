@@ -1,0 +1,13 @@
+{
+  "name": "pulses-clamp-at-the-start-nearest-frame-keeps-one",
+  "description": "A cycle of 1/2 frame, window [-96,000,000, -95,999,999) by nearest frame, no anchor member (bar 1, span 1, 0): one pulse, cycle -192,000,000 at the start of bar -999. The pulse at -96,000,000.5 has nearest frame -96,000,000 but is before the timeline, so the half-frame shift does not bring it in.",
+  "request": {"version":"0.8","operation":"pulses","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"2"},"unit":"frames"},"window":{"firstFrame":"-96000000","endFrameExclusive":"-95999999"},"assign":"nearest-frame"},
+  "expected": {
+    "kind": "pulses-result",
+    "version": "0.8",
+    "window": {"firstFrame":"-96000000","endFrameExclusive":"-95999999","frameCount":"1"},
+    "positions": [
+      {"coordinate":{"bar":-999,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"-96000000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"-2000","denominator":"1"},"frames":["-96000000"],"nearestFrame":"-96000000","cycle":"-192000000"}
+    ]
+  }
+}

@@ -109,11 +109,18 @@ pub enum Operation {
     /// How many ticks a half-open frame range holds, without building them
     /// (from 0.4).
     Count,
+    /// The pulses of one train inside a half-open frame range (from 0.8).
+    Pulses,
+    /// How many pulses of one train a half-open frame range holds, without
+    /// building them (from 0.8).
+    PulseCount,
 }
 
 impl Operation {
-    /// Every operation any version defines, in the contract's order (the order
-    /// the 0.4 `allowed-value` message lists them in).
+    /// The ten operations of 0.4 to 0.7, in the contract's order (the order the
+    /// 0.4 `allowed-value` message lists them in). It does not hold
+    /// [`Operation::Pulses`] or [`Operation::PulseCount`]; see
+    /// [`Operation::ALL_0_8`].
     pub const ALL: [Self; 10] = [
         Self::Grid,
         Self::Resolve,
@@ -125,6 +132,23 @@ impl Operation {
         Self::Coincidence,
         Self::Window,
         Self::Count,
+    ];
+
+    /// The twelve operations of 0.8: [`Operation::ALL`] and then `pulses` and
+    /// `pulse-count`.
+    pub const ALL_0_8: [Self; 12] = [
+        Self::Grid,
+        Self::Resolve,
+        Self::Reexpress,
+        Self::Locate,
+        Self::Offset,
+        Self::Phase,
+        Self::Unphase,
+        Self::Coincidence,
+        Self::Window,
+        Self::Count,
+        Self::Pulses,
+        Self::PulseCount,
     ];
 
     /// The operation as written in `operation`.
@@ -141,6 +165,8 @@ impl Operation {
             Self::Coincidence => "coincidence",
             Self::Window => "window",
             Self::Count => "count",
+            Self::Pulses => "pulses",
+            Self::PulseCount => "pulse-count",
         }
     }
 
@@ -150,7 +176,7 @@ impl Operation {
     /// [`ContractVersion::operations`].
     #[must_use]
     pub fn from_name(name: &str) -> Option<Self> {
-        Self::ALL
+        Self::ALL_0_8
             .into_iter()
             .find(|operation| operation.as_str() == name)
     }
@@ -633,6 +659,63 @@ pub struct CountRequest {
     pub assign: Option<String>,
 }
 
+/// A `pulses` request: the pulses of one train inside a half-open frame range
+/// (contract 0.8). A `window` request with no `divisions`, plus a cycle length
+/// and an anchor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PulsesRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
+    /// The window.
+    pub window: WindowSpec,
+    /// The step between two pulses.
+    pub cycle_length: CycleLengthInput,
+    /// Where pulse 0 lies; `None` when omitted, which means bar 1, span 1,
+    /// fraction 0 (frame 0).
+    pub anchor: Option<InstantInput>,
+    /// The assignment rule as written; `None` when omitted, which means `time`.
+    pub assign: Option<String>,
+    /// The optional frame-rounding choice, as supplied.
+    pub frame_rounding: Option<String>,
+}
+
+/// A `pulse-count` request: how many pulses of one train a half-open frame
+/// range holds (contract 0.8). A `pulses` request without `frameRounding`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PulseCountRequest {
+    /// The contract version the request names.
+    pub version: ContractVersion,
+    /// The tempo.
+    pub tempo: Tempo,
+    /// The meter.
+    pub meter: Meter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<WholeNumber>,
+    /// Frames a second.
+    pub sample_rate: WholeNumber,
+    /// The timeline changes (contract 0.7); empty when there are none.
+    pub changes: Vec<TimelineChange>,
+    /// The window.
+    pub window: WindowSpec,
+    /// The step between two pulses.
+    pub cycle_length: CycleLengthInput,
+    /// Where pulse 0 lies; `None` when omitted, which means bar 1, span 1,
+    /// fraction 0 (frame 0).
+    pub anchor: Option<InstantInput>,
+    /// The assignment rule as written; `None` when omitted, which means `time`.
+    pub assign: Option<String>,
+}
+
 /// A `phase` request: the cycle index and exact phase of each instant
 /// (contract 0.4).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -748,6 +831,10 @@ pub enum AnyRequest {
     Window(WindowRequest),
     /// A `count` request (0.4).
     Count(CountRequest),
+    /// A `pulses` request (0.8).
+    Pulses(PulsesRequest),
+    /// A `pulse-count` request (0.8).
+    PulseCount(PulseCountRequest),
 }
 
 impl AnyRequest {
@@ -765,6 +852,8 @@ impl AnyRequest {
             Self::Coincidence(request) => &request.version,
             Self::Window(request) => &request.version,
             Self::Count(request) => &request.version,
+            Self::Pulses(request) => &request.version,
+            Self::PulseCount(request) => &request.version,
         }
     }
 
@@ -782,6 +871,8 @@ impl AnyRequest {
             Self::Coincidence(_) => Operation::Coincidence,
             Self::Window(_) => Operation::Window,
             Self::Count(_) => Operation::Count,
+            Self::Pulses(_) => Operation::Pulses,
+            Self::PulseCount(_) => Operation::PulseCount,
         }
     }
 }

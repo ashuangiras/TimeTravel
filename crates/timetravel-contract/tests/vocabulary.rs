@@ -194,10 +194,10 @@ fn vocabulary_not_yet_supported_stays_reserved_in_the_vocabulary() {
 }
 
 #[test]
-fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_7() {
+fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_8() {
     assert_eq!(
         SUPPORTED_VERSIONS.as_slice(),
-        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"]
+        ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]
     );
     let unsupported = ContractError::unsupported_version("99.0");
     assert_eq!(unsupported.version, "0.1");
@@ -212,13 +212,14 @@ fn vocabulary_the_supported_versions_are_exactly_0_1_to_0_7() {
                 "0.4".to_owned(),
                 "0.5".to_owned(),
                 "0.6".to_owned(),
-                "0.7".to_owned()
+                "0.7".to_owned(),
+                "0.8".to_owned()
             ][..]
         )
     );
     assert_eq!(
         unsupported.message,
-        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7."
+        "Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8."
     );
     let malformed = ContractError::version_format("99");
     assert_eq!(malformed.version, "0.1");
@@ -524,4 +525,61 @@ fn documentation_the_summary_states_the_version_policy() {
         "the version policy sentence is missing"
     );
     assert!(section.contains("An unsupported version is refused with the supported set."));
+}
+
+fn schema(name: &str) -> String {
+    let path = format!(
+        "{}/../../docs/schema/{name}.schema.json",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
+}
+
+#[test]
+fn documentation_the_0_8_schemas_name_the_pulse_operations_kinds_and_limit() {
+    let request = schema("request-0.8");
+    let outcome = schema("outcome-0.8");
+    for text in [&request, &outcome] {
+        serde_json::from_str::<serde_json::Value>(text).expect("a JSON document");
+        assert!(text.contains("contract version 0.8"));
+    }
+    for needle in [
+        r#""enum": ["grid", "resolve", "reexpress", "locate", "offset", "phase", "unphase", "coincidence", "window", "count", "pulses", "pulse-count"]"#,
+        r#""PulsesRequest": {"#,
+        r#""PulseCountRequest": {"#,
+        r##"{ "$ref": "#/definitions/PulsesRequest" }"##,
+        r##"{ "$ref": "#/definitions/PulseCountRequest" }"##,
+        r#""operation": { "const": "pulses" }"#,
+        r#""operation": { "const": "pulse-count" }"#,
+        r#""cycleLength""#,
+        r#""anchor""#,
+        "limit pulses",
+    ] {
+        assert!(request.contains(needle), "request-0.8 lacks {needle:?}");
+    }
+    for needle in [
+        r#""kind": { "const": "pulses-result" }"#,
+        r#""kind": { "const": "pulse-count-result" }"#,
+        r##"{ "$ref": "#/definitions/PulsesResult" }"##,
+        r##"{ "$ref": "#/definitions/PulseCountResult" }"##,
+        r#""PulsePosition": {"#,
+        r#""cycle""#,
+        r#""maxItems": 10000"#,
+        r#""enum": ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]"#,
+        "also pulses (value 10000",
+    ] {
+        assert!(outcome.contains(needle), "outcome-0.8 lacks {needle:?}");
+    }
+}
+
+#[test]
+fn vocabulary_the_pulses_limit_names_the_count_a_shorter_window_and_pulse_count() {
+    let error = ContractError::pulses_limit("10001");
+    assert_eq!(error.code, ErrorCode::LimitExceeded);
+    assert_eq!(error.field, None);
+    assert_eq!(error.version, "0.1");
+    assert_eq!(
+        encode_error(&error),
+        r#"{"kind":"error","version":"0.1","code":"limit-exceeded","limit":{"name":"pulses","value":"10000"},"message":"This request would list 10001 pulses; at most 10000 are listed.","suggestion":"Use a shorter window or a longer cycle length, or ask pulse-count, which answers 10001."}"#
+    );
 }

@@ -1,7 +1,7 @@
 {
   "name": "tempo-ratio-at-0-6",
-  "description": "A ratio tempo in a request that names 0.8 (the probe named 0.6 until contract 0.6 made it a supported version and 0.7 from then until contract 0.7 made that one supported too; the 0.6 build's answer to the original request is contract-0.6/grid/tempo-ratio-original-probe-at-0-6 and the 0.7 build's answer to the 0.7 form is contract-0.7/grid/tempo-ratio-original-probe-at-0-7): unsupported-version, found before any field.",
-  "input": { "text": "{\"version\":\"0.8\",\"tempo\":{\"value\":\"400/3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
-  "expected": { "kind": "error", "version": "0.1", "requestedVersion": "0.8", "code": "unsupported-version",
-                "message": "Contract version 0.8 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"] }
+  "description": "A ratio tempo in a request that names 0.9 (the probe named 0.6 until contract 0.6 made it a supported version, 0.7 from then until contract 0.7 made that one supported too, and 0.8 from then until contract 0.8 made that one supported as well, so it was retargeted to 0.9; the 0.6 build's answer to the original request is contract-0.6/grid/tempo-ratio-original-probe-at-0-6, the 0.7 build's answer to the 0.7 form is contract-0.7/grid/tempo-ratio-original-probe-at-0-7 and the 0.8 build's answer to the 0.8 form is contract-0.8/grid/tempo-ratio-original-probe-at-0-8): unsupported-version, found before any field.",
+  "input": { "text": "{\"version\":\"0.9\",\"tempo\":{\"value\":\"400/3\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"startBar\":1,\"barCount\":2,\"divisions\":[7]}" },
+  "expected": { "kind": "error", "version": "0.1", "requestedVersion": "0.9", "code": "unsupported-version",
+                "message": "Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.", "supportedVersions": ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"] }
 }

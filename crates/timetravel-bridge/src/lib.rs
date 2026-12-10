@@ -2,7 +2,7 @@
 //!
 //! One call takes one request as text and returns one outcome as text: the
 //! result document on success or the error document on failure, told apart by
-//! `kind`. The request may be of any operation contract 0.1 to 0.7 define
+//! `kind`. The request may be of any operation contract 0.1 to 0.8 define
 //! (`grid`, from 0.2 `resolve` and `reexpress`, from 0.3 `locate` and `offset`);
 //! the result's `kind` names it (`grid-result`, `resolve-result`,
 //! `reexpress-result`, `locate-result`, `offset-result`). It measures the
@@ -232,7 +232,8 @@ mod tests {
                     "0.4".to_owned(),
                     "0.5".to_owned(),
                     "0.6".to_owned(),
-                    "0.7".to_owned()
+                    "0.7".to_owned(),
+                    "0.8".to_owned()
                 ][..]
             )
         );

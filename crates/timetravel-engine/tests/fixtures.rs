@@ -22,12 +22,13 @@ use timetravel_contract::{
 use timetravel_engine::api::{
     TypedChange, TypedCoincidenceRequest, TypedCoordinate, TypedCountRequest, TypedCycleLength,
     TypedDuration, TypedFraction, TypedGridRequest, TypedInstant, TypedLocateRequest, TypedMeter,
-    TypedOffsetItem, TypedOffsetRequest, TypedPhaseRequest, TypedPoint, TypedReexpressRequest,
-    TypedResolveRequest, TypedSignedFraction, TypedTempo, TypedTime, TypedUnphaseItem,
-    TypedUnphaseRequest, TypedWindow, TypedWindowRequest, answer, answer_any_encoded,
-    answer_coincidence_typed, answer_count_typed, answer_encoded, answer_locate_typed,
-    answer_offset_typed, answer_phase_typed, answer_reexpress_typed, answer_resolve_typed,
-    answer_typed, answer_unphase_typed, answer_window_typed,
+    TypedOffsetItem, TypedOffsetRequest, TypedPhaseRequest, TypedPoint, TypedPulseCountRequest,
+    TypedPulsesRequest, TypedReexpressRequest, TypedResolveRequest, TypedSignedFraction,
+    TypedTempo, TypedTime, TypedUnphaseItem, TypedUnphaseRequest, TypedWindow, TypedWindowRequest,
+    answer, answer_any_encoded, answer_coincidence_typed, answer_count_typed, answer_encoded,
+    answer_locate_typed, answer_offset_typed, answer_phase_typed, answer_pulse_count_typed,
+    answer_pulses_typed, answer_reexpress_typed, answer_resolve_typed, answer_typed,
+    answer_unphase_typed, answer_window_typed,
 };
 use timetravel_engine::generator::FrameRounding;
 use timetravel_engine::timeline::CountedNote;
@@ -265,6 +266,8 @@ fn fixtures_every_envelope_resolve_and_reexpress_example_gives_its_recorded_resu
                 Answer::Phase(_) => "phase",
                 Answer::Unphase(_) => "unphase",
                 Answer::Coincidence(_) => "coincidence",
+                Answer::Pulses(_) => "pulses",
+                Answer::PulseCount(_) => "pulse-count",
             };
             assert_eq!(kind_of(&actual), kind_of(expected), "{}", example.name);
         }
@@ -717,6 +720,39 @@ fn answer_through_the_typed_entry(request: &str) -> Result<Answer, ContractError
             })
             .map(Answer::Coincidence)
         }
+        AnyRequest::Pulses(pulses) => answer_pulses_typed(&TypedPulsesRequest {
+            version: pulses.version.as_str().to_owned(),
+            changes: typed_changes(&pulses.changes),
+            tempo: typed_tempo(&pulses.tempo),
+            meter: typed_meter(&pulses.meter),
+            beat_grouping: numbers(&pulses.beat_grouping),
+            sample_rate: pulses.sample_rate.to_u64().expect("a rate"),
+            cycle_length: typed_cycle(&pulses.cycle_length),
+            anchor: typed_anchor(pulses.anchor.as_ref()),
+            window: typed_window(
+                &pulses.window.first_frame.to_string(),
+                &pulses.window.end_frame_exclusive.to_string(),
+            ),
+            assign: typed_assign(pulses.assign.as_deref()),
+            frame_rounding: typed_rounding(pulses.frame_rounding.as_deref()),
+        })
+        .map(Answer::Pulses),
+        AnyRequest::PulseCount(count) => answer_pulse_count_typed(&TypedPulseCountRequest {
+            version: count.version.as_str().to_owned(),
+            changes: typed_changes(&count.changes),
+            tempo: typed_tempo(&count.tempo),
+            meter: typed_meter(&count.meter),
+            beat_grouping: numbers(&count.beat_grouping),
+            sample_rate: count.sample_rate.to_u64().expect("a rate"),
+            cycle_length: typed_cycle(&count.cycle_length),
+            anchor: typed_anchor(count.anchor.as_ref()),
+            window: typed_window(
+                &count.window.first_frame.to_string(),
+                &count.window.end_frame_exclusive.to_string(),
+            ),
+            assign: typed_assign(count.assign.as_deref()),
+        })
+        .map(Answer::PulseCount),
         AnyRequest::Grid(grid) => answer_typed(&TypedGridRequest {
             version: grid.version.as_str().to_owned(),
             changes: typed_changes(&grid.changes),
@@ -1185,7 +1221,7 @@ fn fixtures_raw_the_38_cases_of_contract_0_4_have_the_errors_the_contract_table_
 }
 
 #[test]
-fn fixtures_raw_the_two_changed_cases_list_the_seven_supported_versions() {
+fn fixtures_raw_the_two_changed_cases_list_the_eight_supported_versions() {
     for (name, requested) in [("version-99-0", "99.0"), ("unsupported-version-0-9", "0.9")] {
         let (_, case) = raw_cases()
             .into_iter()
@@ -1204,14 +1240,15 @@ fn fixtures_raw_the_two_changed_cases_list_the_seven_supported_versions() {
                     "0.4".to_owned(),
                     "0.5".to_owned(),
                     "0.6".to_owned(),
-                    "0.7".to_owned()
+                    "0.7".to_owned(),
+                    "0.8".to_owned()
                 ][..]
             )
         );
         assert_eq!(
             case.expected.message,
             format!(
-                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7."
+                "Contract version {requested} is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8."
             )
         );
         let error = answer_any_encoded(&case.input.to_bytes()).expect_err("unsupported");
@@ -1609,5 +1646,156 @@ fn contract_0_7_the_manifest_pins_every_fixture_and_every_derivation_script() {
         on_disk.len(),
         CONTRACT_0_7_GRID_FILES + CONTRACT_0_7_OPERATION_FILES + CONTRACT_0_7_RAW_FILES + 1,
         "the three folders and changes-probes-expected.tsv"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.8: the pulse train fixtures under `fixtures/contract-0.8/`
+//
+// Derived by `fixtures/derivation/generate_fixtures_0_8.py` (an exact model of
+// its own, over `model_0_7.py`) before the engine answered `pulses` and
+// `pulse-count`. The grid file is the original version probe (class A), whose
+// request names 0.8 (the 400/3 probe is the 0.7 fixture at run time); the
+// manifest `MANIFEST-0.8.sha256` pins every file and the
+// derivation scripts. An operation example is answered by the decoded entry and
+// by the typed entry of its operation.
+// ---------------------------------------------------------------------------
+
+const CONTRACT_0_8_GRID_FILES: usize = 1;
+const CONTRACT_0_8_OPERATION_FILES: usize = 5;
+const CONTRACT_0_8_RAW_FILES: usize = 6;
+
+#[test]
+fn contract_0_8_every_grid_fixture_gives_its_recorded_result() {
+    let paths = files("contract-0.8/grid");
+    assert_eq!(paths.len(), CONTRACT_0_8_GRID_FILES);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable fixture");
+        let fixture = parse_grid_fixture(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), fixture.name);
+        let Outcome::GridResult(expected) = &fixture.expected else {
+            panic!("{}: a success fixture expects a result", path.display());
+        };
+        let decoded = answer_encoded(fixture.request.as_bytes());
+        assert_eq!(decoded.as_ref(), Ok(expected), "{}", fixture.name);
+        let typed = answer_through_the_typed_entry(&fixture.request)
+            .unwrap_or_else(|error| panic!("{} (typed): {error:?}", fixture.name));
+        assert_eq!(
+            typed,
+            Answer::Grid(expected.clone()),
+            "{} (typed)",
+            fixture.name
+        );
+    }
+}
+
+#[test]
+fn contract_0_8_every_operation_fixture_gives_its_recorded_outcome() {
+    let (mut count, mut pulses) = (0, 0);
+    for path in files("contract-0.8/ops") {
+        let text = fs::read_to_string(&path).expect("a readable example");
+        let example = parse_operation_example(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), example.name);
+        let decoded = answer_any_encoded(example.request.as_bytes());
+        let typed = answer_through_the_typed_entry(&example.request);
+        match &example.expected {
+            AnswerOutcome::Answer(expected) => {
+                if matches!(expected, Answer::Pulses(_) | Answer::PulseCount(_)) {
+                    pulses += 1;
+                }
+                assert_eq!(decoded.as_ref(), Ok(expected), "{}", example.name);
+                assert_eq!(typed.as_ref(), Ok(expected), "{} (typed)", example.name);
+                assert_eq!(
+                    encode_answer(expected),
+                    committed_expected_text(&path),
+                    "{}",
+                    example.name
+                );
+            }
+            AnswerOutcome::Error(expected) => {
+                assert_eq!(decoded.as_ref().err(), Some(expected), "{}", example.name);
+                assert_eq!(
+                    typed.as_ref().err(),
+                    Some(expected),
+                    "{} (typed)",
+                    example.name
+                );
+            }
+        }
+        count += 1;
+    }
+    assert_eq!(count, CONTRACT_0_8_OPERATION_FILES);
+    assert_eq!(pulses, 5, "four pulses examples and one pulse-count");
+}
+
+#[test]
+fn contract_0_8_every_raw_case_gives_its_recorded_error() {
+    let paths = files("contract-0.8/raw");
+    assert_eq!(paths.len(), CONTRACT_0_8_RAW_FILES);
+    for path in paths {
+        let text = fs::read_to_string(&path).expect("a readable case");
+        let case = parse_raw_input_case(&text)
+            .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()));
+        assert_eq!(stem(&path), case.name);
+        let outcome = answer_any_encoded(&case.input.to_bytes());
+        assert_eq!(
+            outcome.as_ref().err(),
+            Some(&case.expected),
+            "{}",
+            case.name
+        );
+        assert_eq!(
+            encode_answer_outcome(&outcome),
+            encode_error(&case.expected),
+            "{}",
+            case.name
+        );
+    }
+}
+
+#[test]
+fn contract_0_8_the_manifest_pins_every_fixture_and_every_derivation_script() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let manifest = fs::read_to_string(root.join("fixtures/derivation/MANIFEST-0.8.sha256"))
+        .expect("the manifest");
+    let mut listed = BTreeSet::new();
+    for line in manifest.lines().filter(|line| !line.is_empty()) {
+        let (digest, path) = line
+            .split_once("  ")
+            .expect("a digest, two spaces and a path");
+        let bytes = fs::read(root.join(path)).unwrap_or_else(|error| panic!("{path}: {error}"));
+        assert_eq!(compat_sha256::sha256_hex(&bytes), digest, "{path}");
+        assert!(listed.insert(path.to_owned()), "{path} is listed twice");
+    }
+    assert!(
+        listed.contains("fixtures/derivation/generate_fixtures_0_8.py"),
+        "the manifest pins the generator itself"
+    );
+    let mut on_disk = Vec::new();
+    all_files_under(&root.join("fixtures/contract-0.8"), &mut on_disk);
+    let on_disk: BTreeSet<String> = on_disk
+        .iter()
+        .map(|path| {
+            path.strip_prefix(&root)
+                .expect("under the repository")
+                .to_string_lossy()
+                .into_owned()
+        })
+        .collect();
+    let listed_fixtures: BTreeSet<String> = listed
+        .iter()
+        .filter(|path| path.starts_with("fixtures/contract-0.8/"))
+        .cloned()
+        .collect();
+    assert_eq!(
+        listed_fixtures, on_disk,
+        "the manifest lists exactly the files of fixtures/contract-0.8"
+    );
+    assert_eq!(
+        on_disk.len(),
+        CONTRACT_0_8_GRID_FILES + CONTRACT_0_8_OPERATION_FILES + CONTRACT_0_8_RAW_FILES,
+        "the three folders"
     );
 }

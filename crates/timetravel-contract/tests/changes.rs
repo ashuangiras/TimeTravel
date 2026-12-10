@@ -42,6 +42,11 @@ fn members(operation: Operation) -> String {
         Operation::Window | Operation::Count => {
             r#""window":{"firstFrame":"0","endFrameExclusive":"4800"}"#.to_owned()
         }
+        Operation::Pulses | Operation::PulseCount => {
+            format!(
+                r#""window":{{"firstFrame":"0","endFrameExclusive":"4800"}},"cycleLength":{BARS}"#
+            )
+        }
     }
 }
 
@@ -182,7 +187,7 @@ fn guard_changes_is_an_unknown_field_at_0_1_to_0_6_for_every_operation() {
 
 #[test]
 fn guard_a_later_unsupported_version_is_still_unsupported_with_changes() {
-    let request = doc("0.8", Operation::Grid, Some(&single(ENTRY)));
+    let request = doc("0.9", Operation::Grid, Some(&single(ENTRY)));
     let error = refusal(&request);
     assert_eq!(
         text_of(&error, "code"),

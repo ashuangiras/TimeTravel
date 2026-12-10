@@ -2,7 +2,7 @@
 //!
 //! Builds the real streams, passes the program's arguments (without its name,
 //! undecoded) to the runner and exits with its code. The program answers a
-//! request of any operation of contract 0.1 to 0.7 (`answer_any_encoded`): a
+//! request of any operation of contract 0.1 to 0.8 (`answer_any_encoded`): a
 //! 0.1 request is a grid request and is answered exactly as before. The tool
 //! takes no arguments: any argument is refused before standard input is read
 //! (BR1.1). It has no flag, environment variable or build option that changes

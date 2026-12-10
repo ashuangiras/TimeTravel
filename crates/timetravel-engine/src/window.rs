@@ -154,6 +154,21 @@ fn prepare<'a>(
     bars: BarBounds,
 ) -> Result<Prepared<'a>, WindowError> {
     let (context, _) = Context::new(map, divisions, rounding, bars)?;
+    let interval = cut(map, window, assignment, bars)?;
+    Ok(Prepared { context, interval })
+}
+
+/// The window `[first, end)` of whole frames as an exact interval of time cut to
+/// the timeline `[start of bar bars.min, end of bar bars.max)`: the first frame
+/// is checked against the floor, then the endpoint (both per assignment), then
+/// the interval is shifted by half a frame for the nearest frame and clamped in
+/// the time domain. `None` when nothing of the timeline lies in it.
+pub(crate) fn cut(
+    map: &TimelineMap,
+    window: (i128, i128),
+    assignment: Assignment,
+    bars: BarBounds,
+) -> Result<Option<(Num, Num)>, WindowError> {
     let end_of_timeline = map.bar_end(bars.max)?;
     let start_of_timeline = map.bar_start(bars.min)?;
     let half = Num::from_fraction(ExactFraction::new(1, 2)?);
@@ -183,8 +198,7 @@ fn prepare<'a>(
     if hi.compare(&end_of_timeline) == Ordering::Greater {
         hi = end_of_timeline;
     }
-    let interval = (hi.compare(&lo) == Ordering::Greater).then_some((lo, hi));
-    Ok(Prepared { context, interval })
+    Ok((hi.compare(&lo) == Ordering::Greater).then_some((lo, hi)))
 }
 
 /// The beat-span numbers (counting from 0) that the interval overlaps in at

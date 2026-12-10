@@ -1,0 +1,17 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["A2-D1", "A2-D2", "A2-D3", "A2-D4", "A2-D5", "A2-D6", "A2-D7", "A2-D8", "A2-D9", "A2-D10", "A2-D11"],
+  "coverage": [
+    { "id": "A2-D1", "status": "OK", "target": "crates/timetravel-engine/tests/pulses.rs" },
+    { "id": "A2-D2", "status": "OK", "target": "crates/timetravel-engine/tests/pulses_gate.rs" },
+    { "id": "A2-D3", "status": "OK", "target": "crates/timetravel-engine/tests/pulses_properties.rs" },
+    { "id": "A2-D4", "status": "OK", "target": "crates/timetravel-engine/tests/pulses.rs" },
+    { "id": "A2-D5", "status": "OK", "target": "crates/timetravel-contract/tests/pulses_decode.rs" },
+    { "id": "A2-D6", "status": "OK", "target": "crates/timetravel-engine/tests/fixtures.rs" },
+    { "id": "A2-D7", "status": "OK", "target": "crates/timetravel-contract/tests/pulses_decode.rs" },
+    { "id": "A2-D8", "status": "OK", "target": "crates/timetravel-contract/tests/pulses_decode.rs" },
+    { "id": "A2-D9", "status": "OK", "target": "docs/api.md" },
+    { "id": "A2-D10", "status": "OK", "target": "scripts/check.sh" },
+    { "id": "A2-D11", "status": "OK", "target": "crates/timetravel-engine/tests/pulses_order.rs" }
+  ]
+}

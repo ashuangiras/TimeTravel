@@ -1166,7 +1166,7 @@ fn the_0_6_record_keeps_its_hashes() {
 
 /// The live fixtures of the record whose request names 0.7 (an unsupported version of the
 /// 0.6 build, a supported one of the 0.7 build): class A, the version-activation probes.
-/// A retarget to 0.8 (done in contract 0.7) makes its live request differ from the recorded
+/// A retarget to 0.9 (done in contract 0.8; it was 0.8 in contract 0.7) makes its live request differ from the recorded
 /// one; the original request is kept below as a literal and the record holds its SHA-256.
 const CLASS_A_LABELS: [&str; 2] = [
     "c06/raw/version-0-7-is-unsupported",
@@ -1187,30 +1187,30 @@ const CLASS_A_RESULT_FIXTURES: [&str; 2] = [
     "fixtures/contract-0.7/grid/tempo-ratio-original-probe-at-0-7.json",
 ];
 
-/// What the 0.7 build answers to a request that names 0.8, written out in full.
-const UNSUPPORTED_0_8: &str = concat!(
-    r#"{"kind":"error","version":"0.1","requestedVersion":"0.8","code":"unsupported-version","#,
-    r#""message":"Contract version 0.8 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
-    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
+/// What the 0.8 build answers to a request that names 0.9, written out in full.
+const UNSUPPORTED_0_9: &str = concat!(
+    r#"{"kind":"error","version":"0.1","requestedVersion":"0.9","code":"unsupported-version","#,
+    r#""message":"Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","#,
+    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}"#
 );
 
 /// Class L, the supported-list changes: the recorded unsupported-version answers of
 /// requests that name a still unsupported version. They list the six versions the 0.6
-/// build supported; the 0.7 build lists seven. Each is compared exactly, as written only.
+/// build supported; the 0.8 build lists eight. Each is compared exactly, as written only.
 const CLASS_L_LABELS: [&str; 2] = ["live/raw/unsupported-version-0-9", "live/raw/version-99-0"];
 
-/// What the 0.7 build answers to each request of [`CLASS_L_LABELS`], written out in full
+/// What the 0.8 build answers to each request of [`CLASS_L_LABELS`], written out in full
 /// (not built from the supported-version constant), in the same order.
 const CLASS_L_NOW: [&str; 2] = [
     concat!(
         r#"{"kind":"error","version":"0.1","requestedVersion":"0.9","code":"unsupported-version","#,
-        r#""message":"Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
+        r#""message":"Contract version 0.9 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}"#
     ),
     concat!(
         r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","code":"unsupported-version","#,
-        r#""message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
+        r#""message":"Contract version 99.0 is not supported. Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}"#
     ),
 ];
 
@@ -1219,7 +1219,7 @@ fn the_0_6_build_answers_every_case_as_the_record_does_except_a_retargeted_probe
     // Every request is sent as written (naming 0.6 or, for the fixtures, the version
     // each names) and must give the recorded answer: an error by exact text, a result
     // by byte length and SHA-256. A fixture's request must also be the one the record
-    // holds the digest of. The exceptions are the class A probes, retargeted to 0.8
+    // holds the digest of. The exceptions are the class A probes, retargeted to 0.9
     // (their answers are checked apart, in the class A test below), and the class L
     // lines, whose answer is compared with its literal (derived from the record in the
     // class L test below).
@@ -1254,7 +1254,7 @@ fn the_0_6_build_answers_every_case_as_the_record_does_except_a_retargeted_probe
 }
 
 #[test]
-fn class_l_the_recorded_lists_of_six_versions_become_the_seven_version_answers() {
+fn class_l_the_recorded_lists_of_six_versions_become_the_eight_version_answers() {
     // The recorded lines that are an unsupported-version answer, apart from the class A
     // probes (whose requests name 0.7), are exactly the class L lines.
     let record = record();
@@ -1272,11 +1272,11 @@ fn class_l_the_recorded_lists_of_six_versions_become_the_seven_version_answers()
     let cases = fixture_cases();
     let (message_old, message_new) = (
         "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6.",
-        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
+        "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.",
     );
     let (list_old, list_new) = (
         r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6"]"#,
-        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
+        r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]"#,
     );
     for (label, now) in CLASS_L_LABELS.into_iter().zip(CLASS_L_NOW) {
         let line = record
@@ -1328,22 +1328,22 @@ fn the_class_a_originals_are_the_recorded_requests() {
         );
         assert_eq!(line.kind, "error", "{label}: the 0.6 build refused it");
 
-        // The live fixture is the original with only its version string changed, to 0.8,
-        // and the 0.7 build refuses it as the unsupported version it now is.
+        // The live fixture is the original with only its version string changed, to 0.9,
+        // and the 0.8 build refuses it as the unsupported version it now is.
         let live = cases
             .iter()
             .find(|case| case.label == label)
             .unwrap_or_else(|| panic!("the live fixture {label}"));
         let live = String::from_utf8(live.input.clone()).expect("UTF-8");
-        let retargeted = original.replacen(r#""version":"0.7""#, r#""version":"0.8""#, 1);
+        let retargeted = original.replacen(r#""version":"0.7""#, r#""version":"0.9""#, 1);
         assert_ne!(retargeted, original, "{label}");
         assert_eq!(
             live, retargeted,
-            "{label}: the live request is the 0.8 retarget"
+            "{label}: the live request is the 0.9 retarget"
         );
         assert_eq!(
             dispatcher_text(live.as_bytes()),
-            UNSUPPORTED_0_8,
+            UNSUPPORTED_0_9,
             "{label}: the retargeted probe"
         );
 

@@ -1,4 +1,4 @@
-//! The documented input limits of contract versions 0.1 to 0.7, in one place
+//! The documented input limits of contract versions 0.1 to 0.8, in one place
 //! (`contract-summary.md`, "Limits, in one place").
 //!
 //! A value at a limit is accepted and the first value beyond it is refused.
@@ -8,7 +8,8 @@
 //! [`SAMPLE_RATES_PER_REQUEST`] exist from contract 0.2, [`CYCLES_PER_REQUEST`]
 //! and [`COINCIDENCE_COUNT`] from 0.4, [`TEMPO_NUMERATOR_DIGITS`] and
 //! [`TEMPO_DENOMINATOR_DIGITS`] from 0.5, [`PRE_ROLL_BARS`] from 0.6,
-//! [`CHANGES_PER_REQUEST`] and [`UNAVAILABLE_ENTRIES`] from 0.7; the others are
+//! [`CHANGES_PER_REQUEST`] and [`UNAVAILABLE_ENTRIES`] from 0.7, [`PULSES`] from
+//! 0.8; the others are
 //! 0.1's. From 0.4
 //! [`POSITIONS`] also bounds the positions of a `window`, and
 //! [`POINTS_PER_REQUEST`] also counts the `points` of `phase` and the `items`
@@ -109,3 +110,7 @@ pub const CHANGES_PER_REQUEST: usize = 256;
 /// request with `changes` can reach it: without them a list has at most 2,048
 /// entries. It is the last refusal decided before an answer is returned.
 pub const UNAVAILABLE_ENTRIES: usize = 10_000;
+/// From contract 0.8: the positions of one `pulses` answer, decided from the
+/// count before any pulse is built (`pulses`). The error names no field and
+/// carries a suggestion; `pulse-count` has no such limit.
+pub const PULSES: usize = 10_000;

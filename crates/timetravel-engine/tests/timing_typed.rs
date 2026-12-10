@@ -242,7 +242,7 @@ fn typed_the_version_decides_whether_the_operation_exists() {
     // A malformed and an unsupported version, found before any identification.
     let error = answer_locate_typed(&request("99")).expect_err("a malformed version");
     assert_eq!(error.rule.as_deref(), Some("version-format"));
-    let error = answer_locate_typed(&request("0.8")).expect_err("not supported");
+    let error = answer_locate_typed(&request("0.9")).expect_err("not supported");
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
     assert_eq!(
         error.supported_versions.as_deref(),
@@ -254,7 +254,8 @@ fn typed_the_version_decides_whether_the_operation_exists() {
                 "0.4".to_owned(),
                 "0.5".to_owned(),
                 "0.6".to_owned(),
-                "0.7".to_owned()
+                "0.7".to_owned(),
+                "0.8".to_owned()
             ][..]
         )
     );

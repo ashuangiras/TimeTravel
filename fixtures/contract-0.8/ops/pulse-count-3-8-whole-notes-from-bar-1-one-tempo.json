@@ -1,0 +1,11 @@
+{
+  "name": "pulse-count-3-8-whole-notes-from-bar-1-one-tempo",
+  "description": "The same train and window asked as pulse-count: 8 (the windows [0, 72,000), [72,000, 144,000) and [144,000, 288,000) count 2, 2 and 4).",
+  "request": {"version":"0.8","operation":"pulse-count","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"3","denominator":"8"},"unit":"whole-notes"},"anchor":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},"window":{"firstFrame":"0","endFrameExclusive":"288000"}},
+  "expected": {
+    "kind": "pulse-count-result",
+    "version": "0.8",
+    "window": {"firstFrame":"0","endFrameExclusive":"288000","frameCount":"288000"},
+    "count": "8"
+  }
+}

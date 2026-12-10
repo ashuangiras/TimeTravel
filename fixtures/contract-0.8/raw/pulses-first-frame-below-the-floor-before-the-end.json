@@ -1,0 +1,8 @@
+{
+  "name": "pulses-first-frame-below-the-floor-before-the-end",
+  "description": "A first frame of -96,000,001 and an end of 96,960,000,001: the start is judged before the end (limit-exceeded pre-roll-bars at window.firstFrame).",
+  "input": { "text": "{\"version\":\"0.8\",\"operation\":\"pulses\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1\"},\"unit\":\"bars\"},\"anchor\":{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}},\"window\":{\"firstFrame\":\"-96000001\",\"endFrameExclusive\":\"96960000001\"}}" },
+  "expected": { "kind": "error", "version": "0.8", "code": "limit-exceeded", "field": "window.firstFrame",
+                "limit": { "name": "pre-roll-bars", "value": "1000" },
+                "message": "Window first frame is more than 1000 bars before bar 1." }
+}

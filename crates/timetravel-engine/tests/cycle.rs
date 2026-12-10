@@ -1339,7 +1339,7 @@ fn phase_and_unphase_the_typed_entries_answer_what_the_decoded_ones_answer() {
         (error.code, error.version.as_str()),
         (ErrorCode::InvalidField, "0.3")
     );
-    bad.version = "0.8".to_owned();
+    bad.version = "0.9".to_owned();
     assert_eq!(
         answer_unphase_typed(&bad).expect_err("unsupported").code,
         ErrorCode::UnsupportedVersion

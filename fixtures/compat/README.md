@@ -191,6 +191,10 @@ class only, and each has its own explicit expected response, never skipped:
 The inventory behind these counts is `aidlc/spaces/default/intents/261209-tempo-meter-maps/construction/code-generation/step2-inventory.md`.
 Nothing else in this folder is edited by 0.7: the two files of the 0.6 baseline were added and no earlier file changed.
 
+## Contract 0.8 (`replay_0_8.rs`)
+
+Same two checks, naming `"0.8"`, over all records including `outcomes-0-7.tsv` (70 cases). L: the eight lines list eight versions. A: the live probes now name `0.9`; their 0.8 results are `contract-0.8/grid/version-0-7-original-probe-at-0-8.json` and the 0.7 `tempo-ratio-original-probe-at-0-7.json` rewritten to 0.8 at run time. G, P, C as in 0.7. New: N (`pulses` requests, none recorded) and O (`raw/operation-not-in-0-4`, now naming twelve operations).
+
 ## Later use
 
 U2's compatibility test regenerates the variants and compares U2's answer for

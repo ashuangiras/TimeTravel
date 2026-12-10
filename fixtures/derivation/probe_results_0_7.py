@@ -31,11 +31,11 @@ def recorded_request_digest(record, label):
 def probes():
     return [
         ("tempo-ratio-original-probe-at-0-7",
-         "The exact request of contract-0.5/raw/tempo-ratio-at-0-6 as it was written from contract 0.6 until contract 0.7 (before it was retargeted to 0.8): a grid at the ratio tempo 400/3 that names 0.7. The 0.6 build refused it as an unsupported version; the 0.7 build answers it with the 0.6 answer and the version 0.7.",
+         "The exact request of contract-0.5/raw/tempo-ratio-at-0-6 as it was written from contract 0.6 until contract 0.7 (before it was retargeted to 0.9, because contract 0.8 made 0.8 a supported version): a grid at the ratio tempo 400/3 that names 0.7. The 0.6 build refused it as an unsupported version; the 0.7 build answers it with the 0.6 answer and the version 0.7.",
          G5.grid_text("0.7", "400/3"),
          "live/contract-0.5/raw/tempo-ratio-at-0-6"),
         ("version-0-7-original-probe-at-0-7",
-         "The exact request of contract-0.6/raw/version-0-7-is-unsupported as it was written until contract 0.7 (before it was retargeted to 0.8): a one-bar grid at 120 BPM, 4/4, 48 kHz with no divisions that names 0.7. The 0.6 build refused it as an unsupported version; the 0.7 build answers it with the 0.6 answer and the version 0.7.",
+         "The exact request of contract-0.6/raw/version-0-7-is-unsupported as it was written until contract 0.7 (before it was retargeted to 0.9, because contract 0.8 made 0.8 a supported version): a one-bar grid at 120 BPM, 4/4, 48 kHz with no divisions that names 0.7. The 0.6 build refused it as an unsupported version; the 0.7 build answers it with the 0.6 answer and the version 0.7.",
          G.request(None, TA, "0.7", startBar=1, barCount=1, divisions=[]),
          "c06/raw/version-0-7-is-unsupported"),
     ]

@@ -140,7 +140,7 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7 and follow the
+//! The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7 and 0.8 and follow the
 //! contract's versioning rules: a request names one exact version, and a later
 //! minor version may add fields to results and errors, which a caller ignores. A
 //! 0.1 request is answered exactly as before; 0.2 adds the `operation` field and
@@ -152,7 +152,12 @@
 //! `i64` bars and `i128` frames) while a request that names 0.1 to 0.5 refuses
 //! them as before, 0.7 reads `changes`, a list of tempo and meter changes at bar
 //! lines (a typed request takes `changes: Vec<TypedChange>`; the member is an
-//! unknown field at 0.1 to 0.6), and
+//! unknown field at 0.1 to 0.6), 0.8 adds `pulses` (the pulses of a train of
+//! equal steps in a unit, in a half-open range of frames, at most 10,000) and
+//! `pulse-count` (how many there are, without building them): a typed request is
+//! [`api::TypedPulsesRequest`] or [`api::TypedPulseCountRequest`], answered by
+//! [`api::answer_pulses_typed`] and [`api::answer_pulse_count_typed`] (an
+//! exhaustive `match` on [`timetravel_contract::Answer`] gains two arms), and
 //! a request with an identified supported version gets its errors in that
 //! version. A 0.2 request that names `locate` or `offset` keeps its 0.2 error,
 //! and a 0.3 request that names one of the 0.4 operations keeps its 0.3 error.
@@ -222,6 +227,7 @@ pub mod generator;
 pub mod input;
 pub mod layout;
 pub mod operations;
+mod pulse;
 pub mod range;
 mod runs;
 pub mod timeline;

@@ -1,0 +1,13 @@
+{
+  "name": "pulses-clamp-at-the-end-nearest-frame-keeps-one",
+  "description": "A cycle of 1 bar, window [96,959,904,000, 96,960,000,001) by nearest frame: one pulse, cycle 1,009,999 at the start of bar 1,010,000. The pulse at the end of the timeline (cycle 1,010,000, nearest frame 96,960,000,000) does not exist.",
+  "request": {"version":"0.8","operation":"pulses","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"1","denominator":"1"},"unit":"bars"},"anchor":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},"window":{"firstFrame":"96959904000","endFrameExclusive":"96960000001"},"assign":"nearest-frame"},
+  "expected": {
+    "kind": "pulses-result",
+    "version": "0.8",
+    "window": {"firstFrame":"96959904000","endFrameExclusive":"96960000001","frameCount":"96001"},
+    "positions": [
+      {"coordinate":{"bar":1010000,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"96959904000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"2019998","denominator":"1"},"frames":["96959904000"],"nearestFrame":"96959904000","cycle":"1009999"}
+    ]
+  }
+}

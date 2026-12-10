@@ -52,6 +52,14 @@
 //! name (see the `changes` module), so that the first fault is found in the
 //! documented order: the count, then each entry in order.
 //!
+//! **Contract 0.8.** `pulses` and `pulse-count` exist from `0.8` only. Step 4
+//! checks their nested objects in the order `window`, `cycleLength` and its
+//! `amount`, `anchor` and its form; step 5 reads the timeline, `window`,
+//! `cycleLength`, the optional `anchor`, `assign` and (`pulses` only)
+//! `frameRounding`. `divisions` is an unknown field in both. The values (a
+//! cycle length above zero, the anchor's limits, the window and the count) are
+//! the engine's.
+//!
 //! **Nesting depth.** Depth is the number of JSON objects and arrays open at
 //! the same time. The root value (the request's top-level object) is depth 1,
 //! each object or array inside another adds 1, and scalars add no level. At
@@ -79,9 +87,9 @@ use crate::number::WholeNumber;
 use crate::request::{
     AnyRequest, CoincidenceRequest, CoordinateInput, CountRequest, CycleLengthInput, DurationInput,
     ExactText, FractionInput, GridRequest, InstantInput, LocateRequest, Meter, OffsetItem,
-    OffsetRequest, Operation, PhaseRequest, ReexpressPoint, ReexpressRequest, ResolveRequest,
-    SignedExactText, SignedFractionInput, Tempo, TimeInput, TimelineChange, UnphaseItem,
-    UnphaseRequest, WindowRequest, WindowSpec,
+    OffsetRequest, Operation, PhaseRequest, PulseCountRequest, PulsesRequest, ReexpressPoint,
+    ReexpressRequest, ResolveRequest, SignedExactText, SignedFractionInput, Tempo, TimeInput,
+    TimelineChange, UnphaseItem, UnphaseRequest, WindowRequest, WindowSpec,
 };
 use crate::scan;
 use crate::version::{ContractVersion, PositionDomain};
@@ -216,6 +224,34 @@ const COINCIDENCE_FIELDS: [&str; 11] = [
     "count",
     "divisions",
     "frameRounding",
+];
+/// The fields of a `pulses` request (0.8): no `divisions`.
+const PULSES_FIELDS: [&str; 11] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "window",
+    "cycleLength",
+    "anchor",
+    "assign",
+    "frameRounding",
+];
+/// The fields of a `pulse-count` request (0.8): a `pulses` request without
+/// `frameRounding`.
+const PULSE_COUNT_FIELDS: [&str; 10] = [
+    "version",
+    "operation",
+    "tempo",
+    "meter",
+    "beatGrouping",
+    "sampleRate",
+    "window",
+    "cycleLength",
+    "anchor",
+    "assign",
 ];
 const TEMPO_FIELDS: [&str; 3] = ["value", "note", "dotted"];
 const METER_FIELDS: [&str; 2] = ["numerator", "denominator"];
@@ -512,7 +548,9 @@ fn reject_unknown_in_points(root: &Members, operation: Operation) -> Result<(), 
             | Operation::Unphase
             | Operation::Coincidence
             | Operation::Window
-            | Operation::Count => {}
+            | Operation::Count
+            | Operation::Pulses
+            | Operation::PulseCount => {}
             Operation::Resolve => reject_unknown_in_coordinate(point, &path, operation)?,
             Operation::Reexpress => {
                 let Node::Object(fields) = point else {
@@ -734,6 +772,8 @@ fn check_unknown_fields(
         (false, Operation::Coincidence) => &COINCIDENCE_FIELDS,
         (false, Operation::Window) => &WINDOW_FIELDS,
         (false, Operation::Count) => &COUNT_FIELDS,
+        (false, Operation::Pulses) => &PULSES_FIELDS,
+        (false, Operation::PulseCount) => &PULSE_COUNT_FIELDS,
     };
     // From 0.7 `changes` is a member of every operation; before it, it is an
     // unknown field like any other (the one place a version selects this is
@@ -755,6 +795,11 @@ fn check_unknown_fields(
         Operation::Locate => reject_unknown_in_times(root, operation),
         Operation::Offset => reject_unknown_in_items(root, operation),
         Operation::Window | Operation::Count => reject_unknown_in_window(root, operation),
+        Operation::Pulses | Operation::PulseCount => {
+            reject_unknown_in_window(root, operation)?;
+            reject_unknown_in_the_cycle_length(root, operation)?;
+            reject_unknown_in_anchor(root, operation)
+        }
         Operation::Phase => {
             reject_unknown_in_the_cycle_length(root, operation)?;
             reject_unknown_in_anchor(root, operation)?;
@@ -1345,6 +1390,59 @@ fn read_count(version: ContractVersion, root: &Members) -> Result<CountRequest, 
     })
 }
 
+/// Step 5 for `pulses`: the timeline (`changes` included), then `window`,
+/// `cycleLength`, the optional `anchor`, the optional `assign` and the optional
+/// `frameRounding`.
+fn read_pulses(version: ContractVersion, root: &Members) -> Result<PulsesRequest, ContractError> {
+    let domain = version.position_domain();
+    let timeline = read_timeline(root, &version, Operation::Pulses)?;
+    let window = read_window_spec(root, domain)?;
+    let cycle_length =
+        read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
+    let anchor = read_anchor(root, domain)?;
+    let assign = read_assign(root)?;
+    let frame_rounding = read_frame_rounding(root)?;
+    Ok(PulsesRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
+        window,
+        cycle_length,
+        anchor,
+        assign,
+        frame_rounding,
+    })
+}
+
+/// Step 5 for `pulse-count`: as `pulses`, without `frameRounding`.
+fn read_pulse_count(
+    version: ContractVersion,
+    root: &Members,
+) -> Result<PulseCountRequest, ContractError> {
+    let domain = version.position_domain();
+    let timeline = read_timeline(root, &version, Operation::PulseCount)?;
+    let window = read_window_spec(root, domain)?;
+    let cycle_length =
+        read_cycle_length(required(root, "cycleLength", "cycleLength")?, "cycleLength")?;
+    let anchor = read_anchor(root, domain)?;
+    let assign = read_assign(root)?;
+    Ok(PulseCountRequest {
+        version,
+        tempo: timeline.tempo,
+        meter: timeline.meter,
+        beat_grouping: timeline.beat_grouping,
+        sample_rate: timeline.sample_rate,
+        changes: timeline.changes,
+        window,
+        cycle_length,
+        anchor,
+        assign,
+    })
+}
+
 /// Step 5 for `phase`: the timeline, then `cycleLength`, the optional `anchor`,
 /// then `points` and each instant.
 fn read_phase(version: ContractVersion, root: &Members) -> Result<PhaseRequest, ContractError> {
@@ -1502,6 +1600,8 @@ fn decode(input: &[u8], grid_only: bool) -> Result<AnyRequest, ContractError> {
         Operation::Coincidence => read_coincidence(version, &root).map(AnyRequest::Coincidence),
         Operation::Window => read_window(version, &root).map(AnyRequest::Window),
         Operation::Count => read_count(version, &root).map(AnyRequest::Count),
+        Operation::Pulses => read_pulses(version, &root).map(AnyRequest::Pulses),
+        Operation::PulseCount => read_pulse_count(version, &root).map(AnyRequest::PulseCount),
     };
     request.map_err(carry)
 }
@@ -1559,6 +1659,8 @@ pub fn decode_request(input: &[u8]) -> Result<GridRequest, ContractError> {
         | AnyRequest::Unphase(_)
         | AnyRequest::Coincidence(_)
         | AnyRequest::Window(_)
-        | AnyRequest::Count(_) => Err(ContractError::operation_allowed_value()),
+        | AnyRequest::Count(_)
+        | AnyRequest::Pulses(_)
+        | AnyRequest::PulseCount(_) => Err(ContractError::operation_allowed_value()),
     }
 }

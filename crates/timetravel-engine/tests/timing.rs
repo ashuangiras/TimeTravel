@@ -1489,7 +1489,9 @@ fn timing_a_0_3_request_of_each_operation_gives_the_matching_result_kind() {
             | Answer::Count(_)
             | Answer::Phase(_)
             | Answer::Unphase(_)
-            | Answer::Coincidence(_) => ("other", ""),
+            | Answer::Coincidence(_)
+            | Answer::Pulses(_)
+            | Answer::PulseCount(_) => ("other", ""),
         };
         assert_eq!((actual, version), (kind, "0.3"));
     }
@@ -1597,12 +1599,12 @@ fn timing_an_error_carries_the_identified_version_and_one_found_before_it_carrie
         "not json".to_owned(),
         r#"{"operation":"locate"}"#.to_owned(),
         r#"{"version":"3","operation":"locate"}"#.to_owned(),
-        r#"{"version":"0.8","operation":"locate"}"#.to_owned(),
+        r#"{"version":"0.9","operation":"locate"}"#.to_owned(),
         r#"{"version":"99.0","operation":"offset"}"#.to_owned(),
     ] {
         assert_eq!(refused(&doc).version, "0.1", "{doc}");
     }
-    let error = refused(r#"{"version":"0.8","operation":"locate"}"#);
+    let error = refused(r#"{"version":"0.9","operation":"locate"}"#);
     assert_eq!(error.code, ErrorCode::UnsupportedVersion);
     assert_eq!(
         error.supported_versions.as_deref(),
@@ -1614,7 +1616,8 @@ fn timing_an_error_carries_the_identified_version_and_one_found_before_it_carrie
                 "0.4".to_owned(),
                 "0.5".to_owned(),
                 "0.6".to_owned(),
-                "0.7".to_owned()
+                "0.7".to_owned(),
+                "0.8".to_owned()
             ][..]
         )
     );

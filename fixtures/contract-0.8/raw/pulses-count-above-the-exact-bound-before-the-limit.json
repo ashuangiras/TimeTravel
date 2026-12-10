@@ -1,0 +1,8 @@
+{
+  "name": "pulses-count-above-the-exact-bound-before-the-limit",
+  "description": "A cycle of 1/10^30 frames over [0, 10^9): the count is 10^39, above 2^127 - 1, so it is judged before the 10,000 limit (unrepresentable-value at window).",
+  "input": { "text": "{\"version\":\"0.8\",\"operation\":\"pulses\",\"tempo\":{\"value\":\"120\",\"note\":\"quarter\"},\"meter\":{\"numerator\":4,\"denominator\":4},\"beatGrouping\":[1,1,1,1],\"sampleRate\":48000,\"cycleLength\":{\"amount\":{\"numerator\":\"1\",\"denominator\":\"1000000000000000000000000000000\"},\"unit\":\"frames\"},\"anchor\":{\"coordinate\":{\"bar\":1,\"span\":1,\"fraction\":{\"numerator\":\"0\",\"denominator\":\"1\"}}},\"window\":{\"firstFrame\":\"0\",\"endFrameExclusive\":\"1000000000\"}}" },
+  "expected": { "kind": "error", "version": "0.8", "code": "unrepresentable-value", "field": "window", "rule": "exact-value-bound",
+                "limit": { "name": "exact-integer-magnitude", "value": "170141183460469231731687303715884105727" },
+                "message": "A required exact value is too large to represent." }
+}

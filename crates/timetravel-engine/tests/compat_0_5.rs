@@ -840,16 +840,16 @@ fn the_0_4_record_keeps_its_hashes() {
 
 /// The one line of this record whose answer changes from contract 0.5 on: the
 /// unsupported-version error lists the supported versions, and the list gains each
-/// new version (`0.7` is the last). It is compared exactly (below), never skipped.
+/// new version (`0.8` is the last). It is compared exactly (below), never skipped.
 const VERSION_99_0_LABEL: &str = "raw/version-99-0";
 
-/// What the 0.7 build answers for that request, written out in full: the 0.1
+/// What the 0.8 build answers for that request, written out in full: the 0.1
 /// envelope (the version is unsupported, so no version is identified), `99.0`
-/// as named, and the seven supported versions.
+/// as named, and the eight supported versions.
 const VERSION_99_0_IN_0_7: &str = concat!(
     r#"{"kind":"error","version":"0.1","requestedVersion":"99.0","#,
     r#""code":"unsupported-version","message":"Contract version 99.0 is not supported. "#,
-    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]}"#
+    r#"Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.","supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]}"#
 );
 
 #[test]
@@ -876,11 +876,11 @@ fn the_unchanged_0_4_build_answers_every_case_as_the_record_does() {
             let edited = old
                 .replace(
                     message_old,
-                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7.",
+                    "Supported versions: 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8.",
                 )
                 .replace(
                     list_old,
-                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7"]"#,
+                    r#""supportedVersions":["0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8"]"#,
                 );
             assert_ne!(edited, old);
             assert_eq!(

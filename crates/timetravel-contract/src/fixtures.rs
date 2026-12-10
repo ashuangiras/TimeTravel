@@ -447,7 +447,9 @@ fn check_0_4_result(answer: &Answer) -> Result<(), FixtureError> {
         | Answer::Locate(_)
         | Answer::Offset(_)
         | Answer::Window(_)
-        | Answer::Count(_) => Ok(()),
+        | Answer::Count(_)
+        | Answer::Pulses(_)
+        | Answer::PulseCount(_) => Ok(()),
     }
 }
 

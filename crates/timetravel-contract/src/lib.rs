@@ -1,7 +1,7 @@
 //! The shared TimeTravel contract, its limits and the one decoder.
 //!
 //! This crate owns the messages (request, result, error) of contract versions
-//! 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7, the documented limits, the error wording (BR6.1) and the
+//! 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7 and 0.8, the documented limits, the error wording (BR6.1) and the
 //! **one** shared decoder that the command line tool and the browser bridge both
 //! use, so they cannot diverge (C1). It is the only crate that reads or writes
 //! JSON (NFR10.16). It knows nothing of musical arithmetic: the engine depends
@@ -24,7 +24,8 @@
 //!   signed [`SignedFraction`] residual) and [`OffsetResult`], all five as an
 //!   [`Answer`]; from 0.4 the results [`WindowResult`] (with [`WindowBounds`]),
 //!   [`CountResult`], [`PhaseResult`] (with [`PhasePoint`]), [`UnphaseResult`]
-//!   and [`CoincidenceResult`].
+//!   and [`CoincidenceResult`]; from 0.8 [`PulsesResult`] (with
+//!   [`PulsePosition`]) and [`PulseCountResult`].
 //! * The error: [`ContractError`], whose fields are those of [`ErrorBody`],
 //!   with [`ErrorCode`] and [`Limit`].
 //! * Text: [`Outcome`], [`encode_result`], [`encode_error`],
@@ -60,7 +61,7 @@
 //!
 //! # Compatibility
 //!
-//! The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6 and 0.7, and a request
+//! The messages are contract versions 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7 and 0.8, and a request
 //! names one exact version. Request fields are strict: a field the version does
 //! not define is refused. A 0.1 request is a grid request and is answered
 //! exactly as in 0.1, and `operation` is an unknown field in it. A 0.2 request
@@ -81,7 +82,10 @@
 //! as it always did. A 0.7 request is a 0.6 request that may also carry `changes`,
 //! a list of tempo and meter changes at bar lines
 //! ([`ContractVersion::timeline_changes`]); the member is an unknown field at 0.1
-//! to 0.6. An error carries the request's version
+//! to 0.6. A 0.8 request is a 0.7 request that may also name `pulses` or
+//! `pulse-count`, which exist from 0.8 only: a 0.2 to 0.7 request that names one
+//! keeps that version's own `allowed-value` error, and at 0.1 `operation` is an
+//! unknown field. An error carries the request's version
 //! once the decoder has identified a supported one, and `0.1` before that
 //! ([`CURRENT_VERSION`]). Result and error documents are open: a later minor
 //! version may add fields, and a caller ignores the ones it does not know, as
@@ -154,15 +158,17 @@ pub use recorded::{RecordedExample, RecordedSet, RecordedSetError, RecordedSetEr
 pub use request::{
     AnyRequest, Assign, CoincidenceRequest, CoordinateInput, CountRequest, CycleLengthInput,
     DurationInput, DurationUnit, ExactText, FractionInput, GridRequest, InstantInput,
-    LocateRequest, Meter, OffsetItem, OffsetRequest, Operation, PhaseRequest, ReexpressPoint,
-    ReexpressRequest, ResolveRequest, SignedExactText, SignedFractionInput, Tempo, TimeInput,
-    TimelineChange, UnphaseItem, UnphaseRequest, WindowRequest, WindowSpec,
+    LocateRequest, Meter, OffsetItem, OffsetRequest, Operation, PhaseRequest, PulseCountRequest,
+    PulsesRequest, ReexpressPoint, ReexpressRequest, ResolveRequest, SignedExactText,
+    SignedFractionInput, Tempo, TimeInput, TimelineChange, UnphaseItem, UnphaseRequest,
+    WindowRequest, WindowSpec,
 };
 pub use result::{
     Answer, AnswerOutcome, Bar, BeatSpan, BoundaryPoint, CoincidenceResult, CountResult, Fraction,
     FramePosition, GridResult, LocateResult, LocatedTime, MusicalCoordinate, OffsetResult, Outcome,
-    PhasePoint, PhaseResult, Position, Range, RateEntry, ReexpressResult, ReexpressedPoint,
-    ResolveResult, SignedFraction, UnavailableSpan, UnphaseResult, WindowBounds, WindowResult,
+    PhasePoint, PhaseResult, Position, PulseCountResult, PulsePosition, PulsesResult, Range,
+    RateEntry, ReexpressResult, ReexpressedPoint, ResolveResult, SignedFraction, UnavailableSpan,
+    UnphaseResult, WindowBounds, WindowResult,
 };
 pub use version::{
     CURRENT_VERSION, ContractVersion, LATEST_VERSION, PositionDomain, SUPPORTED_VERSIONS,

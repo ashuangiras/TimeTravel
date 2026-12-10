@@ -32,7 +32,7 @@ import model_0_6 as M6  # noqa: E402
 ROOT = HERE.parents[1]
 OUT = "fixtures/contract-0.6"
 VERSION = "0.6"
-SUPPORTED = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7"]
+SUPPORTED = ["0.1", "0.2", "0.3", "0.4", "0.5", "0.6", "0.7", "0.8"]
 
 # ----------------------------------------------------------------------------- timelines
 TA = TL5("120", "quarter", 4, 4, [1, 1, 1, 1], 48000)       # a beat is 24,000 frames, a bar 96,000
@@ -438,10 +438,10 @@ def build_raw():
         request("window", TF, **win(-1000000, -1000001, [1])),
         error("invalid-field", "window.endFrameExclusive", rule="allowed-range",
               message="Window end frame must be at or after the first frame."))
-    raw("version-0-7-is-unsupported", "A request that names 0.8 is an unsupported version, found before any field: the answer lists the seven supported versions (the probe named 0.7 until contract 0.7 made it a supported version; the 0.7 build's answer to the original request is contract-0.7/grid/version-0-7-original-probe-at-0-7).",
-        request(None, TA, startBar=1, barCount=1, divisions=[]) | {"version": "0.8"},
-        G.error("0.1", "unsupported-version", requested="0.8",
-                message="Contract version 0.8 is not supported. Supported versions: " + ", ".join(SUPPORTED) + ".",
+    raw("version-0-7-is-unsupported", "A request that names 0.9 is an unsupported version, found before any field: the answer lists the eight supported versions (the probe named 0.7 until contract 0.7 made it a supported version and 0.8 from then until contract 0.8 made that one supported too, so it was retargeted to 0.9; the 0.7 build's answer to the original request is contract-0.7/grid/version-0-7-original-probe-at-0-7 and the 0.8 build's answer to the 0.8 form is contract-0.8/grid/version-0-7-original-probe-at-0-8).",
+        request(None, TA, startBar=1, barCount=1, divisions=[]) | {"version": "0.9"},
+        G.error("0.1", "unsupported-version", requested="0.9",
+                message="Contract version 0.9 is not supported. Supported versions: " + ", ".join(SUPPORTED) + ".",
                 supported=SUPPORTED))
 
 

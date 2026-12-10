@@ -68,10 +68,11 @@ use timetravel_contract::{
     ContractVersion, CoordinateInput, CountRequest, CountResult, CycleLengthInput, DurationUnit,
     ErrorBody, ExactText, FractionInput, GridRequest, GridResult, InstantInput, LocateRequest,
     LocateResult, Meter, OffsetItem, OffsetRequest, OffsetResult, Operation, PhaseRequest,
-    PhaseResult, PositionDomain, ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest,
-    ResolveResult, SignedExactText, SignedFractionInput, Tempo, TimeInput, TimelineChange,
-    UnphaseItem, UnphaseRequest, UnphaseResult, WholeNumber, WindowRequest, WindowResult,
-    WindowSpec, decode_any_request, decode_request, limits,
+    PhaseResult, PositionDomain, PulseCountRequest, PulseCountResult, PulsesRequest, PulsesResult,
+    ReexpressPoint, ReexpressRequest, ReexpressResult, ResolveRequest, ResolveResult,
+    SignedExactText, SignedFractionInput, Tempo, TimeInput, TimelineChange, UnphaseItem,
+    UnphaseRequest, UnphaseResult, WholeNumber, WindowRequest, WindowResult, WindowSpec,
+    decode_any_request, decode_request, limits,
 };
 
 use crate::coincidence::{Coincidences, class_mix_at, coincidences, unit_mix_at};
@@ -87,6 +88,7 @@ use crate::operations::{
     Coordinate, PointError, PointInput, ReexpressedPoint, Resolved, ResolvedPoint,
     reexpress_points, resolve_points,
 };
+use crate::pulse::{Pulse, PulseError, lattice};
 use crate::range::{
     BarRange, RangeError, check_bar_count, check_start_bar, resolve_map as resolve_range,
 };
@@ -190,7 +192,7 @@ pub struct TypedChange {
 /// to the encoded-request limits (`request-bytes`, `json-nesting-depth`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TypedGridRequest {
-    /// The contract version the request names (`0.1` to `0.7` are supported).
+    /// The contract version the request names (`0.1` to `0.8` are supported).
     pub version: String,
     /// The tempo.
     pub tempo: TypedTempo,
@@ -1452,6 +1454,8 @@ pub fn answer_any(request: &AnyRequest) -> Result<Answer, ContractError> {
         }
         AnyRequest::Window(window) => answer_window(window).map(Answer::Window),
         AnyRequest::Count(count) => answer_count(count).map(Answer::Count),
+        AnyRequest::Pulses(pulses) => answer_pulses(pulses).map(Answer::Pulses),
+        AnyRequest::PulseCount(count) => answer_pulse_count(count).map(Answer::PulseCount),
     }
 }
 
@@ -3679,5 +3683,389 @@ pub fn answer_coincidence(
         )
         .map_err(|error| map_cycle_error(error, CycleOperation::Coincidence))?;
         Ok(coincidence_text(request.version.as_str(), &answered))
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Contract 0.8: pulse trains (`pulses`, `pulse-count`)
+// ---------------------------------------------------------------------------
+
+/// A `pulses` request in the Rust caller's form (contract 0.8): the timeline
+/// fields of [`TypedGridRequest`], the cycle length, the anchor, the window, how a
+/// pulse is assigned to the window and the rounding. It means exactly what the wire
+/// request means and is checked by the same code. The operation exists from `"0.8"`
+/// only: an earlier version refuses it as a request of that version that names it
+/// is. Every field must be given: the typed request has no default, so the anchor is
+/// written (the origin is bar 1, span 1, fraction 0).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedPulsesRequest {
+    /// The contract version the request names (`0.8`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
+    /// The step between two pulses.
+    pub cycle_length: TypedCycleLength,
+    /// Where pulse 0 lies.
+    pub anchor: TypedInstant,
+    /// The half-open range of whole frames.
+    pub window: TypedWindow,
+    /// How a pulse is assigned to the window.
+    pub assign: Assign,
+    /// Whether every pulse carries the nearest whole frame.
+    pub frame_rounding: FrameRounding,
+}
+
+/// A `pulse-count` request in the Rust caller's form (contract 0.8): a
+/// [`TypedPulsesRequest`] without the rounding.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypedPulseCountRequest {
+    /// The contract version the request names (`0.8`).
+    pub version: String,
+    /// The tempo.
+    pub tempo: TypedTempo,
+    /// The meter.
+    pub meter: TypedMeter,
+    /// The beat grouping, in notes of the meter's denominator.
+    pub beat_grouping: Vec<u64>,
+    /// Frames a second: 1 to 1,000,000.
+    pub sample_rate: u64,
+    /// The timeline changes (contract 0.7); empty for none.
+    pub changes: Vec<TypedChange>,
+    /// The step between two pulses.
+    pub cycle_length: TypedCycleLength,
+    /// Where pulse 0 lies.
+    pub anchor: TypedInstant,
+    /// The half-open range of whole frames.
+    pub window: TypedWindow,
+    /// How a pulse is assigned to the window.
+    pub assign: Assign,
+}
+
+impl TypedPulsesRequest {
+    /// The one conversion into the internal form: the version first, then each
+    /// part in its wire form.
+    fn to_request(&self) -> Result<PulsesRequest, ContractError> {
+        Ok(PulsesRequest {
+            version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            window: typed_window(self.window)?,
+            cycle_length: typed_cycle_length(self.cycle_length)?,
+            anchor: Some(typed_instant(self.anchor)?),
+            assign: Some(self.assign.as_str().to_owned()),
+            frame_rounding: wire_rounding(self.frame_rounding),
+        })
+    }
+}
+
+impl TypedPulseCountRequest {
+    /// The one conversion into the internal form.
+    fn to_request(&self) -> Result<PulseCountRequest, ContractError> {
+        Ok(PulseCountRequest {
+            version: typed_version(&self.version)?,
+            changes: wire_changes(&self.changes),
+            tempo: wire_tempo(&self.tempo),
+            meter: wire_meter(self.meter),
+            beat_grouping: wire_numbers(&self.beat_grouping),
+            sample_rate: WholeNumber::from(self.sample_rate),
+            window: typed_window(self.window)?,
+            cycle_length: typed_cycle_length(self.cycle_length)?,
+            anchor: Some(typed_instant(self.anchor)?),
+            assign: Some(self.assign.as_str().to_owned()),
+        })
+    }
+}
+
+/// The fields the two pulse operations share, borrowed from either request.
+struct PulseFields<'a> {
+    version: &'a ContractVersion,
+    changes: &'a [TimelineChange],
+    tempo: &'a Tempo,
+    meter: &'a Meter,
+    beat_grouping: &'a [WholeNumber],
+    sample_rate: &'a WholeNumber,
+    window: &'a WindowSpec,
+    cycle_length: &'a CycleLengthInput,
+    anchor: Option<&'a InstantInput>,
+    assign: Option<&'a str>,
+    frame_rounding: Option<&'a str>,
+}
+
+/// A pulse request whose every field passed its check.
+struct ValidPulses {
+    map: TimelineMap,
+    window: (i128, i128),
+    cycle: CycleLength,
+    anchor: Instant,
+    choices: (Assignment, FrameRounding),
+}
+
+/// The value checks of `pulses` and `pulse-count`, in the order of contract 0.8
+/// (section 7, step 6): the position gates of a version that reads no position
+/// before bar 1, the timeline fields, `changes`, then `window`, `cycleLength`,
+/// `anchor` (a coordinate's bar limits first), `assign` and `frameRounding`. One
+/// function for the decoded and the typed path alike.
+fn validate_pulses(
+    fields: &PulseFields<'_>,
+    operation: Operation,
+) -> Result<ValidPulses, ContractError> {
+    gate_changes(fields.version, fields.changes, operation)?;
+    let domain = fields.version.position_domain();
+    gate_window(domain, fields.window)?;
+    if let Some(anchor) = fields.anchor {
+        gate_instant(domain, anchor, "anchor")?;
+    }
+    let timeline = validate_timeline(
+        fields.version,
+        fields.tempo,
+        fields.meter,
+        fields.beat_grouping,
+        fields.sample_rate,
+    )?;
+    let map = timeline.map(fields.version, fields.changes)?;
+    let window = validate_window(fields.window)?;
+    let cycle = validate_cycle_length("cycleLength", fields.cycle_length)?;
+    let anchor = validate_anchor(fields.anchor, &map, domain)?;
+    let assignment = validate_assign(fields.assign)?;
+    let rounding = validate_rounding(fields.frame_rounding)?;
+    // The nearest frame is always visible when it decides the assignment.
+    let rounding = if assignment == Assignment::NearestFrame {
+        FrameRounding::Nearest
+    } else {
+        rounding
+    };
+    Ok(ValidPulses {
+        map,
+        window,
+        cycle,
+        anchor,
+        choices: (assignment, rounding),
+    })
+}
+
+/// Maps a failed pulse request to the contract's error: an anchor in a bar
+/// outside the range is `limit-exceeded` (`bar-number` or `pre-roll-bars`) at
+/// `anchor`, an anchor time beyond `2^127 - 1` is `unrepresentable-value` at
+/// `anchor`, a window start or end outside the timeline is the window's own
+/// limit, and a count or a pulse beyond `2^127 - 1` is `unrepresentable-value` at
+/// `window`.
+fn map_pulse_error(error: PulseError) -> ContractError {
+    match error {
+        PulseError::Anchor(ItemFault::LocatedBar) => ContractError::located_bar_limit("anchor"),
+        PulseError::Anchor(ItemFault::PreRoll) => ContractError::pre_roll_limit("anchor"),
+        PulseError::Anchor(ItemFault::Exact(ExactError::Overflow)) => {
+            ContractError::unrepresentable_at("anchor")
+        }
+        PulseError::Window(window) => map_window_error(window),
+        PulseError::Timeline(exact) => map_exact_error(exact),
+        PulseError::Output(ExactError::Overflow) => ContractError::unrepresentable_at("window"),
+        PulseError::Anchor(_) | PulseError::Output(_) => ContractError::engine_failure(),
+    }
+}
+
+fn pulse_text(pulse: &Pulse) -> wire::PulsePosition {
+    let point = &pulse.position;
+    wire::PulsePosition {
+        coordinate: wire::MusicalCoordinate {
+            bar: point.coordinate().bar(),
+            span: u64::from(point.coordinate().span()),
+            fraction: fraction_text(point.coordinate().fraction()),
+        },
+        time: frame_text(&point.time()),
+        elapsed_seconds: fraction_text(point.elapsed_seconds()),
+        frames: point.frames().iter().map(ToString::to_string).collect(),
+        nearest_frame: point.nearest_frame().map(|frame| frame.to_string()),
+        cycle: pulse.cycle.to_string(),
+    }
+}
+
+/// Answers a typed `pulses` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_pulses`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_pulses`]; a malformed version is
+/// `version-format`, an unsupported one `unsupported-version`, and a version
+/// before `0.8` refuses the operation.
+///
+/// # Examples
+///
+/// ```
+/// use timetravel_contract::{Assign, DurationUnit};
+/// use timetravel_engine::api::{
+///     TypedCoordinate, TypedCycleLength, TypedFraction, TypedInstant, TypedMeter,
+///     TypedPulsesRequest, TypedTempo, TypedWindow, answer_pulses_typed,
+/// };
+/// use timetravel_engine::generator::FrameRounding;
+/// use timetravel_engine::timeline::CountedNote;
+///
+/// // A pulse every three eighth notes (3/8 of a whole note) at 120 quarter-note
+/// // BPM, 4/4 and 48 kHz, from bar 1: the window [0, 144,000) holds the pulses at
+/// // frames 0, 36,000, 72,000 and 108,000, cycles 0 to 3 (case PT1 of the design).
+/// let request = TypedPulsesRequest {
+///     version: "0.8".to_owned(),
+///     changes: Vec::new(),
+///     tempo: TypedTempo {
+///         value: "120".to_owned(),
+///         note: CountedNote::Quarter,
+///         dotted: false,
+///     },
+///     meter: TypedMeter {
+///         numerator: 4,
+///         denominator: 4,
+///     },
+///     beat_grouping: vec![1, 1, 1, 1],
+///     sample_rate: 48_000,
+///     cycle_length: TypedCycleLength {
+///         amount: TypedFraction {
+///             numerator: 3,
+///             denominator: 8,
+///         },
+///         unit: DurationUnit::WholeNotes,
+///     },
+///     anchor: TypedInstant::Coordinate(TypedCoordinate {
+///         bar: 1,
+///         span: 1,
+///         fraction: TypedFraction {
+///             numerator: 0,
+///             denominator: 1,
+///         },
+///     }),
+///     window: TypedWindow {
+///         first_frame: 0,
+///         end_frame_exclusive: 144_000,
+///     },
+///     assign: Assign::Time,
+///     frame_rounding: FrameRounding::Off,
+/// };
+/// let Ok(result) = answer_pulses_typed(&request) else {
+///     panic!("the request is valid");
+/// };
+/// let frames: Vec<&str> = result
+///     .positions
+///     .iter()
+///     .map(|pulse| pulse.time.frame.as_str())
+///     .collect();
+/// let cycles: Vec<&str> = result.positions.iter().map(|pulse| pulse.cycle.as_str()).collect();
+/// assert_eq!(frames, ["0", "36000", "72000", "108000"]);
+/// assert_eq!(cycles, ["0", "1", "2", "3"]);
+/// // The fourth pulse is past the bar line: bar 2, span 1, half way through it.
+/// assert_eq!(result.positions[3].coordinate.bar, 2);
+/// ```
+pub fn answer_pulses_typed(request: &TypedPulsesRequest) -> Result<PulsesResult, ContractError> {
+    answer_pulses(&request.to_request()?)
+}
+
+/// Answers a typed `pulse-count` request: the version is checked first, then the
+/// request goes through the same path as a decoded one ([`answer_pulse_count`]).
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_pulse_count`].
+pub fn answer_pulse_count_typed(
+    request: &TypedPulseCountRequest,
+) -> Result<PulseCountResult, ContractError> {
+    answer_pulse_count(&request.to_request()?)
+}
+
+/// Answers a `pulses` request in its decoded form: the version, the timeline
+/// fields in their fixed order, `changes`, then `window`, `cycleLength`, `anchor`,
+/// `assign` and `frameRounding`, then the derived values: the anchor's bar (a frame
+/// or seconds anchor), the window's start and end against the timeline, the count
+/// (beyond `2^127 - 1` is `unrepresentable-value` at `window`), the count against
+/// 10,000 (`limit-exceeded`, limit `pulses`, no field) and each pulse in ascending
+/// order.
+///
+/// # Errors
+/// One [`ContractError`]: the first problem found. Nothing is returned for a
+/// refused request, and no partial list is.
+pub fn answer_pulses(request: &PulsesRequest) -> Result<PulsesResult, ContractError> {
+    answer_gated(&request.version, Operation::Pulses, || {
+        let valid = validate_pulses(
+            &PulseFields {
+                version: &request.version,
+                changes: &request.changes,
+                tempo: &request.tempo,
+                meter: &request.meter,
+                beat_grouping: &request.beat_grouping,
+                sample_rate: &request.sample_rate,
+                window: &request.window,
+                cycle_length: &request.cycle_length,
+                anchor: request.anchor.as_ref(),
+                assign: request.assign.as_deref(),
+                frame_rounding: request.frame_rounding.as_deref(),
+            },
+            Operation::Pulses,
+        )?;
+        let found = lattice(
+            &valid.map,
+            valid.cycle,
+            &valid.anchor,
+            valid.window,
+            valid.choices,
+            bar_bounds(&request.version),
+        )
+        .map_err(map_pulse_error)?;
+        let count = found.count();
+        if count > limits::PULSES as u128 {
+            return Err(ContractError::pulses_limit(&count.to_string()));
+        }
+        let pulses = found.pulses().map_err(map_pulse_error)?;
+        Ok(PulsesResult {
+            version: request.version.as_str().to_owned(),
+            window: window_bounds(valid.window),
+            positions: pulses.iter().map(pulse_text).collect(),
+        })
+    })
+}
+
+/// Answers a `pulse-count` request in its decoded form: the checks of
+/// [`answer_pulses`] without `frameRounding` and without the 10,000 limit: the
+/// count is a canonical decimal string up to `2^127 - 1`, and nothing is built.
+///
+/// # Errors
+/// One [`ContractError`], as for [`answer_pulses`] except the limit and the
+/// pulses.
+pub fn answer_pulse_count(request: &PulseCountRequest) -> Result<PulseCountResult, ContractError> {
+    answer_gated(&request.version, Operation::PulseCount, || {
+        let valid = validate_pulses(
+            &PulseFields {
+                version: &request.version,
+                changes: &request.changes,
+                tempo: &request.tempo,
+                meter: &request.meter,
+                beat_grouping: &request.beat_grouping,
+                sample_rate: &request.sample_rate,
+                window: &request.window,
+                cycle_length: &request.cycle_length,
+                anchor: request.anchor.as_ref(),
+                assign: request.assign.as_deref(),
+                frame_rounding: None,
+            },
+            Operation::PulseCount,
+        )?;
+        let found = lattice(
+            &valid.map,
+            valid.cycle,
+            &valid.anchor,
+            valid.window,
+            valid.choices,
+            bar_bounds(&request.version),
+        )
+        .map_err(map_pulse_error)?;
+        Ok(PulseCountResult {
+            version: request.version.as_str().to_owned(),
+            window: window_bounds(valid.window),
+            count: found.count().to_string(),
+        })
     })
 }

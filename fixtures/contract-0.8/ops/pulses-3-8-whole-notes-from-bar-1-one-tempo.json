@@ -1,0 +1,20 @@
+{
+  "name": "pulses-3-8-whole-notes-from-bar-1-one-tempo",
+  "description": "120 BPM, 4/4 grouped 1+1+1+1, 48 kHz: a whole note is 96,000 frames and a pulse every 3/8 of one is 36,000 frames. Window [0, 288,000) holds eight pulses (cycle 0 to 7); the fourth (108,000) is past the bar line of bar 2, in the middle of span 1.",
+  "request": {"version":"0.8","operation":"pulses","tempo":{"value":"120","note":"quarter"},"meter":{"numerator":4,"denominator":4},"beatGrouping":[1,1,1,1],"sampleRate":48000,"cycleLength":{"amount":{"numerator":"3","denominator":"8"},"unit":"whole-notes"},"anchor":{"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}}},"window":{"firstFrame":"0","endFrameExclusive":"288000"}},
+  "expected": {
+    "kind": "pulses-result",
+    "version": "0.8",
+    "window": {"firstFrame":"0","endFrameExclusive":"288000","frameCount":"288000"},
+    "positions": [
+      {"coordinate":{"bar":1,"span":1,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"0","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"0","denominator":"1"},"frames":["0"],"cycle":"0"},
+      {"coordinate":{"bar":1,"span":2,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"36000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"4"},"frames":["36000"],"cycle":"1"},
+      {"coordinate":{"bar":1,"span":4,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"72000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"2"},"frames":["72000"],"cycle":"2"},
+      {"coordinate":{"bar":2,"span":1,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"108000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"4"},"frames":["108000"],"cycle":"3"},
+      {"coordinate":{"bar":2,"span":3,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"144000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"3","denominator":"1"},"frames":["144000"],"cycle":"4"},
+      {"coordinate":{"bar":2,"span":4,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"180000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"15","denominator":"4"},"frames":["180000"],"cycle":"5"},
+      {"coordinate":{"bar":3,"span":2,"fraction":{"numerator":"0","denominator":"1"}},"time":{"frame":"216000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"9","denominator":"2"},"frames":["216000"],"cycle":"6"},
+      {"coordinate":{"bar":3,"span":3,"fraction":{"numerator":"1","denominator":"2"}},"time":{"frame":"252000","remainder":{"numerator":"0","denominator":"1"}},"elapsedSeconds":{"numerator":"21","denominator":"4"},"frames":["252000"],"cycle":"7"}
+    ]
+  }
+}

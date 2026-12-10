@@ -1,4 +1,4 @@
-# fixtures/derivation: the independent derivation of the fixtures of contracts 0.4, 0.5, 0.6 and 0.7
+# fixtures/derivation: the independent derivation of the fixtures of contracts 0.4 to 0.8
 
 This folder holds the Python model that **derives** every expected document of the contract 0.4
 fixtures (`fixtures/window`, `count`, `phase`, `unphase`, `coincidence` and the new files of `raw`),
@@ -28,6 +28,7 @@ the random checks of that model, the wording of the new error messages and a man
 | `model_0_7.py`, `generate_fixtures_0_7.py` | the contract 0.7 model (tempo and meter maps: segments with exact start times, the four measures, `unavailableSpans` as runs of bars and their cap, the refusals of `changes`, and `answer(request)`; it imports `model_0_6.py` and edits no earlier model) and the generator of `fixtures/contract-0.7/` (106 files, and `changes-probes-expected.tsv`), see [Contract 0.7: tempo and meter maps](#contract-07-tempo-and-meter-maps) |
 | `probe_results_0_7.py` | writes the two class A result files of `fixtures/contract-0.7/grid/` (`tempo-ratio-original-probe-at-0-7.json`, `version-0-7-original-probe-at-0-7.json`: the 0.7 answer to the original bytes of the two probes that named 0.7), from `model_0_6.py` with the version set to 0.7, and checks each request's SHA-256 against the 0.6 baseline; `--check` compares the two files with what it renders and writes nothing |
 | `MANIFEST-0.7.sha256` | SHA-256 of eight scripts (`generate_fixtures.py`, `generate_fixtures_0_5.py`, `generate_fixtures_0_7.py`, `model.py`, `model_0_5.py`, `model_0_6.py`, `model_0_7.py`, `probe_results_0_7.py`) and of every file of `fixtures/contract-0.7/` (the 106 generated files, the two probe result files and `changes-probes-expected.tsv`; 117 lines, sorted by path); `shasum -a 256 -c fixtures/derivation/MANIFEST-0.7.sha256` verifies it |
+| `generate_fixtures_0_8.py`, `MANIFEST-0.8.sha256` | the 0.8 generator, with its own exact pulse model over `model_0_7.py`: the 12 files of `fixtures/contract-0.8/` and its manifest. It also retargets four live fixtures (`version-99-0`, `unsupported-version-0-9` list eight versions; `tempo-ratio-at-0-6`, `version-0-7-is-unsupported` name `0.9`) and regenerated the four earlier manifests |
 
 Where the model and the engine first differed (found when the engine ran the files): in the `phase` bound
 pair the cycle summary leaves the 2^127 − 1 bound at the same size as the point, and the summary is checked
