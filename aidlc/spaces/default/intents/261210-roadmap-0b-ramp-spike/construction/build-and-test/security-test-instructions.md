@@ -1,0 +1,3 @@
+# Security test instructions: roadmap stage 0b
+
+No product code, dependency, schema or fixture changed. The experiment is a standalone package that reads no secret, makes no network request and writes only under `target/` and the intent record. Its own lockfile contains only packages that are also in the repository lock (15 registry packages, same version, source and checksum; 0 differences), so it adds no new third-party code. It uses the shipped command-line tool over standard input and output. The hand-edited lockfile is protected only by `--locked` builds. Dependency advisories were not scanned (no scanner is part of the required toolchain).

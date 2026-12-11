@@ -1,0 +1,949 @@
+{
+ "label": "controls",
+ "build_commit": "d80919024f4e7297af274a6fac9f0d13b59e0b78",
+ "seconds": 10.6,
+ "partial": false,
+ "maps": [
+  {
+   "case": "control-integers",
+   "rate": 48000,
+   "q": null,
+   "bars": 72,
+   "steps": 72,
+   "tempo_texts_first_last": [
+    "100",
+    "171"
+   ],
+   "input_limit": null,
+   "ops": {
+    "resolve-start": {
+     "op": "resolve-start",
+     "issued": 72,
+     "ok": 30,
+     "refused": 42,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 31,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.09224986543956959
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 5.377,
+     "min_margin_ratio": 41.55905583790278,
+     "max_ok_component_digits": 37
+    },
+    "grid": {
+     "op": "grid",
+     "issued": 72,
+     "ok": 27,
+     "refused": 43,
+     "mismatch": 2,
+     "mismatch_explained": 2,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": null,
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.08870891078544219
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooXXrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [
+      {
+       "bar": 28,
+       "why": "engine refused (unrepresentable-value exact-value-bound None) where the oracle expects success (largest component 36 digits)",
+       "diffs": [],
+       "explained": "start of bar 29 as one fraction has 39 digits (above 2^127 - 1)"
+      },
+      {
+       "bar": 29,
+       "why": "engine refused (unrepresentable-value exact-value-bound None) where the oracle expects success (largest component 38 digits)",
+       "diffs": [],
+       "explained": "start of bar 29 as one fraction has 39 digits (above 2^127 - 1)"
+      }
+     ],
+     "partial": false,
+     "min_margin_bits": 15.461,
+     "min_margin_ratio": 45107.087044209664,
+     "max_ok_component_digits": 34
+    },
+    "resolve": {
+     "op": "resolve",
+     "issued": 72,
+     "ok": 29,
+     "refused": 43,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.05215199708807461
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 5.41,
+     "min_margin_ratio": 42.503248397070315,
+     "max_ok_component_digits": 37
+    },
+    "locate": {
+     "op": "locate",
+     "issued": 72,
+     "ok": 30,
+     "refused": 42,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 31,
+      "code": "unrepresentable-value",
+      "field": "times[0]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.12202120233156677
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 1.526,
+     "min_margin_ratio": 2.8800712277817992,
+     "max_ok_component_digits": 38
+    },
+    "offset": {
+     "op": "offset",
+     "issued": 72,
+     "ok": 29,
+     "refused": 43,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": "items[0]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.06367585407171816
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 5.407,
+     "min_margin_ratio": 42.42293013237148,
+     "max_ok_component_digits": 37
+    },
+    "window": {
+     "op": "window",
+     "issued": 72,
+     "ok": 29,
+     "refused": 43,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": null,
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.08870891078544219
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 2.383,
+     "min_margin_ratio": 5.214792757056917,
+     "max_ok_component_digits": 38
+    },
+    "count": {
+     "op": "count",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.42,
+     "min_margin_ratio": 2.7128178950418985e+31,
+     "max_ok_component_digits": 7
+    },
+    "phase": {
+     "op": "phase",
+     "issued": 72,
+     "ok": 31,
+     "refused": 41,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 31,
+      "code": "unrepresentable-value",
+      "field": "points[1]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.6488861516532012
+     },
+     "ok_after_first_refusal": [
+      32
+     ],
+     "statuses": "oooooooooooooooooooooooooooooororrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 0.684,
+     "min_margin_ratio": 1.6067912396575148,
+     "max_ok_component_digits": 39
+    },
+    "unphase": {
+     "op": "unphase",
+     "issued": 72,
+     "ok": 29,
+     "refused": 43,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": "items[0]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.06367585407171816
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 5.407,
+     "min_margin_ratio": 42.42293013237148,
+     "max_ok_component_digits": 37
+    },
+    "coincidence": {
+     "op": "coincidence",
+     "issued": 72,
+     "ok": 30,
+     "refused": 42,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 31,
+      "code": "unrepresentable-value",
+      "field": "count",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.09224986543956959
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 4.399,
+     "min_margin_ratio": 21.101806007472863,
+     "max_ok_component_digits": 37
+    },
+    "pulses": {
+     "op": "pulses",
+     "issued": 72,
+     "ok": 29,
+     "refused": 43,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": "window",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.08515924381460138
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 2.383,
+     "min_margin_ratio": 5.214792757056917,
+     "max_ok_component_digits": 38
+    },
+    "pulse-count": {
+     "op": "pulse-count",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.42,
+     "min_margin_ratio": 2.7128178950418985e+31,
+     "max_ok_component_digits": 7
+    },
+    "reexpress": {
+     "op": "reexpress",
+     "issued": 72,
+     "ok": 30,
+     "refused": 42,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 30,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 39,
+      "oracle_bits_over_bound": 0.06316042527420507
+     },
+     "ok_after_first_refusal": [
+      31
+     ],
+     "statuses": "ooooooooooooooooooooooooooooororrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 2.699,
+     "min_margin_ratio": 6.491963317425342,
+     "max_ok_component_digits": 38
+    }
+   },
+   "whole_map": [
+    {
+     "request": "grid-all",
+     "status": "refused",
+     "code": "unrepresentable-value",
+     "field": null,
+     "oracle_digits": 70
+    },
+    {
+     "request": "window-all",
+     "status": "refused",
+     "code": "unrepresentable-value",
+     "field": null,
+     "oracle_digits": 70
+    },
+    {
+     "request": "count-all",
+     "status": "ok",
+     "margin_bits": 104.42
+    },
+    {
+     "request": "pulses-all",
+     "status": "refused",
+     "code": "unrepresentable-value",
+     "field": "window",
+     "oracle_digits": 70
+    },
+    {
+     "request": "pulse-count-all",
+     "status": "ok",
+     "margin_bits": 104.42
+    }
+   ],
+   "batched_resolve": {
+    "batched": "refused",
+    "field": "points[30]",
+    "named_bar": 31,
+    "first_per_bar_refusal": 31,
+    "agrees_with_per_bar": true
+   }
+  },
+  {
+   "case": "control-decimals",
+   "rate": 48000,
+   "q": null,
+   "bars": 72,
+   "steps": 72,
+   "tempo_texts_first_last": [
+    "100",
+    "1071/10"
+   ],
+   "input_limit": null,
+   "ops": {
+    "resolve-start": {
+     "op": "resolve-start",
+     "issued": 72,
+     "ok": 18,
+     "refused": 54,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 19,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 40,
+      "oracle_bits_over_bound": 2.9604378447268687
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 2.357,
+     "min_margin_ratio": 5.121368734609374,
+     "max_ok_component_digits": 38
+    },
+    "grid": {
+     "op": "grid",
+     "issued": 72,
+     "ok": 15,
+     "refused": 55,
+     "mismatch": 2,
+     "mismatch_explained": 2,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": null,
+      "oracle_digits": 41,
+      "oracle_bits_over_bound": 6.123724451965927
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooXXrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [
+      {
+       "bar": 16,
+       "why": "engine refused (unrepresentable-value exact-value-bound None) where the oracle expects success (largest component 36 digits)",
+       "diffs": [],
+       "explained": "start of bar 17 as one fraction has 39 digits (above 2^127 - 1)"
+      },
+      {
+       "bar": 17,
+       "why": "engine refused (unrepresentable-value exact-value-bound None) where the oracle expects success (largest component 38 digits)",
+       "diffs": [],
+       "explained": "start of bar 17 as one fraction has 39 digits (above 2^127 - 1)"
+      }
+     ],
+     "partial": false,
+     "min_margin_bits": 17.198,
+     "min_margin_ratio": 150320.20187955693,
+     "max_ok_component_digits": 34
+    },
+    "resolve": {
+     "op": "resolve",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 40,
+      "oracle_bits_over_bound": 4.486408540058932
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 2.371,
+     "min_margin_ratio": 5.171670969439048,
+     "max_ok_component_digits": 38
+    },
+    "locate": {
+     "op": "locate",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": "times[0].seconds.numerator",
+      "oracle_digits": 40,
+      "oracle_bits_over_bound": 4.486408540058932
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 5.863,
+     "min_margin_ratio": 58.18728342463162,
+     "max_ok_component_digits": 37
+    },
+    "offset": {
+     "op": "offset",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": "items[0]",
+      "oracle_digits": 42,
+      "oracle_bits_over_bound": 10.007184756518882
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 0.812,
+     "min_margin_ratio": 1.7551263940363004,
+     "max_ok_component_digits": 38
+    },
+    "window": {
+     "op": "window",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": null,
+      "oracle_digits": 41,
+      "oracle_bits_over_bound": 6.123724451965927
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 1.367,
+     "min_margin_ratio": 2.5795014997582637,
+     "max_ok_component_digits": 38
+    },
+    "count": {
+     "op": "count",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.066,
+     "min_margin_ratio": 2.1232423342233886e+31,
+     "max_ok_component_digits": 7
+    },
+    "phase": {
+     "op": "phase",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 40,
+      "oracle_bits_over_bound": 3.1884250711890445
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 3.799,
+     "min_margin_ratio": 13.917603827709726,
+     "max_ok_component_digits": 38
+    },
+    "unphase": {
+     "op": "unphase",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": "items[0]",
+      "oracle_digits": 42,
+      "oracle_bits_over_bound": 10.007184756518882
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 0.812,
+     "min_margin_ratio": 1.7551263940363004,
+     "max_ok_component_digits": 38
+    },
+    "coincidence": {
+     "op": "coincidence",
+     "issued": 72,
+     "ok": 18,
+     "refused": 54,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 19,
+      "code": "unrepresentable-value",
+      "field": "count",
+      "oracle_digits": 40,
+      "oracle_bits_over_bound": 2.9604378447268687
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 1.637,
+     "min_margin_ratio": 3.1094758949462014,
+     "max_ok_component_digits": 38
+    },
+    "pulses": {
+     "op": "pulses",
+     "issued": 72,
+     "ok": 18,
+     "refused": 54,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 19,
+      "code": "unrepresentable-value",
+      "field": "window",
+      "oracle_digits": 42,
+      "oracle_bits_over_bound": 12.019813414571445
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 0.959,
+     "min_margin_ratio": 1.943422434341376,
+     "max_ok_component_digits": 38
+    },
+    "pulse-count": {
+     "op": "pulse-count",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.066,
+     "min_margin_ratio": 2.1232423342233886e+31,
+     "max_ok_component_digits": 7
+    },
+    "reexpress": {
+     "op": "reexpress",
+     "issued": 72,
+     "ok": 17,
+     "refused": 55,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": {
+      "bar": 18,
+      "code": "unrepresentable-value",
+      "field": "points[0]",
+      "oracle_digits": 40,
+      "oracle_bits_over_bound": 4.514361528043594
+     },
+     "ok_after_first_refusal": [],
+     "statuses": "ooooooooooooooooorrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 3.96,
+     "min_margin_ratio": 15.565976067064607,
+     "max_ok_component_digits": 38
+    }
+   },
+   "whole_map": [
+    {
+     "request": "grid-all",
+     "status": "refused",
+     "code": "unrepresentable-value",
+     "field": null,
+     "oracle_digits": 131
+    },
+    {
+     "request": "window-all",
+     "status": "refused",
+     "code": "unrepresentable-value",
+     "field": null,
+     "oracle_digits": 131
+    },
+    {
+     "request": "count-all",
+     "status": "ok",
+     "margin_bits": 104.066
+    },
+    {
+     "request": "pulses-all",
+     "status": "refused",
+     "code": "unrepresentable-value",
+     "field": "window",
+     "oracle_digits": 131
+    },
+    {
+     "request": "pulse-count-all",
+     "status": "ok",
+     "margin_bits": 104.066
+    }
+   ],
+   "batched_resolve": {
+    "batched": "refused",
+    "field": "points[18]",
+    "named_bar": 19,
+    "first_per_bar_refusal": 19,
+    "agrees_with_per_bar": true
+   }
+  },
+  {
+   "case": "control-repeated",
+   "rate": 48000,
+   "q": null,
+   "bars": 72,
+   "steps": 72,
+   "tempo_texts_first_last": [
+    "100",
+    "101"
+   ],
+   "input_limit": null,
+   "ops": {
+    "resolve-start": {
+     "op": "resolve-start",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.044,
+     "min_margin_ratio": 2.090371426716727e+31,
+     "max_ok_component_digits": 7
+    },
+    "grid": {
+     "op": "grid",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.023,
+     "min_margin_ratio": 2.0614830368711286e+31,
+     "max_ok_component_digits": 7
+    },
+    "resolve": {
+     "op": "resolve",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.026,
+     "min_margin_ratio": 2.0646533115220204e+31,
+     "max_ok_component_digits": 7
+    },
+    "locate": {
+     "op": "locate",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.036,
+     "min_margin_ratio": 2.0797733542042964e+31,
+     "max_ok_component_digits": 7
+    },
+    "offset": {
+     "op": "offset",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.037,
+     "min_margin_ratio": 2.080652590304809e+31,
+     "max_ok_component_digits": 7
+    },
+    "window": {
+     "op": "window",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.023,
+     "min_margin_ratio": 2.0614832866467997e+31,
+     "max_ok_component_digits": 7
+    },
+    "count": {
+     "op": "count",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.023,
+     "min_margin_ratio": 2.0614832866467997e+31,
+     "max_ok_component_digits": 7
+    },
+    "phase": {
+     "op": "phase",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 102.957,
+     "min_margin_ratio": 9.846133302110488e+30,
+     "max_ok_component_digits": 8
+    },
+    "unphase": {
+     "op": "unphase",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.037,
+     "min_margin_ratio": 2.080652590304809e+31,
+     "max_ok_component_digits": 7
+    },
+    "coincidence": {
+     "op": "coincidence",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.044,
+     "min_margin_ratio": 2.090371426716727e+31,
+     "max_ok_component_digits": 7
+    },
+    "pulses": {
+     "op": "pulses",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.023,
+     "min_margin_ratio": 2.0614832866467997e+31,
+     "max_ok_component_digits": 7
+    },
+    "pulse-count": {
+     "op": "pulse-count",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 104.023,
+     "min_margin_ratio": 2.0614832866467997e+31,
+     "max_ok_component_digits": 7
+    },
+    "reexpress": {
+     "op": "reexpress",
+     "issued": 72,
+     "ok": 72,
+     "refused": 0,
+     "mismatch": 0,
+     "mismatch_explained": 0,
+     "first_refusal": null,
+     "ok_after_first_refusal": [],
+     "statuses": "oooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooooo",
+     "mismatch_examples": [],
+     "partial": false,
+     "min_margin_bits": 103.026,
+     "min_margin_ratio": 1.032270035815949e+31,
+     "max_ok_component_digits": 8
+    }
+   },
+   "whole_map": [
+    {
+     "request": "grid-all",
+     "status": "ok",
+     "margin_bits": 104.023
+    },
+    {
+     "request": "window-all",
+     "status": "ok",
+     "margin_bits": 104.023
+    },
+    {
+     "request": "count-all",
+     "status": "ok",
+     "margin_bits": 104.023
+    },
+    {
+     "request": "pulses-all",
+     "status": "ok",
+     "margin_bits": 104.023
+    },
+    {
+     "request": "pulse-count-all",
+     "status": "ok",
+     "margin_bits": 104.023
+    }
+   ],
+   "batched_resolve": {
+    "batched": "ok",
+    "points": 72,
+    "agrees_with_per_bar": true,
+    "note": ""
+   }
+  }
+ ]
+}

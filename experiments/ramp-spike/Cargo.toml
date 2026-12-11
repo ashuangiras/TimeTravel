@@ -1,0 +1,16 @@
+[package]
+name = "ramp-spike"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.93"
+publish = false
+
+# Standalone: its own workspace, outside the TimeTravel workspace, so it is built and checked
+# only by the commands in the README (scripts/check.sh neither builds nor tests it).
+[workspace]
+
+# Path dependencies on shipped crates only; no third-party crate is added.
+[dependencies]
+timetravel-exact = { path = "../../crates/timetravel-exact" }
+timetravel-contract = { path = "../../crates/timetravel-contract" }
+timetravel-engine = { path = "../../crates/timetravel-engine" }

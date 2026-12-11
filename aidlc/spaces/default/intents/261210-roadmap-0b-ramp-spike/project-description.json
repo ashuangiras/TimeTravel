@@ -1,0 +1,1 @@
+"roadmap-0b-ramp-spike: feasibility spike for exact stepped ramps against shipped contract 0.8 (report only: bar-aligned lattice ramps, four 64-step cases, ordered scans, exact oracle comparison, direct 2^127-1 bound check, internal arithmetic cost, two-part go decision)"
