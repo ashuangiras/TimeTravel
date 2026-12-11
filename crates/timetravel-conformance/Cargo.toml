@@ -1,0 +1,23 @@
+[package]
+name = "timetravel-conformance"
+description = "Test-only conformance checks: every committed JSON Schema against run-time corpora."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+# The workspace sets publish = false; this crate holds tests only and is never shipped.
+publish.workspace = true
+
+# No dependency of a shipped crate: the library is empty, and the dependencies
+# below are dev-dependencies, so `cargo build --workspace` does not compile them.
+# `cargo test --workspace` and `cargo clippy --workspace --all-targets` do.
+[dev-dependencies]
+# The schema validator. Exact pin: a new release is a deliberate, approved change.
+# Default features are off because they add retrieval of remote schemas over the
+# network, which no check here uses.
+jsonschema = { version = "=0.64.1", default-features = false }
+timetravel-contract = { path = "../timetravel-contract" }
+timetravel-engine = { path = "../timetravel-engine" }
+serde_json.workspace = true
+
+[lints]
+workspace = true

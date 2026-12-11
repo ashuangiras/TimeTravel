@@ -9,6 +9,7 @@ members = [
     "crates/timetravel-viewer-core",
     "crates/timetravel-viewer",
     "crates/timetravel-measure",
+    "crates/timetravel-conformance",
 ]
 
 [workspace.package]

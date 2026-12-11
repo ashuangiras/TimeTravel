@@ -1690,6 +1690,8 @@ Sixteen JSON Schema files (draft-07): two for each of the versions 0.2 to 0.8, a
 
 Use them to catch shape errors early in your own code and tests. They never replace TimeTravel's checks: a request the schema accepts can still be refused, and TimeTravel's answer is the one that counts.
 
+Since the schema-validation stage, all sixteen schema files are checked by committed tests, `crates/timetravel-conformance` (a pinned validator against corpora generated at run time); the "checked once" and "checked by no committed test" statements below record how each file was first checked when it was written.
+
 **The 0.1 files** were checked against the fixtures when they were written, with a one-off check that is not part of `scripts/check.sh`: the requests and expected outcomes of all 16 grid fixtures and both viewer fixtures, and the expected errors of all 29 raw-input cases, validate. Of the 29 raw inputs, the request schema refuses 10 for the same reason TimeTravel does, refuses 2 for a different reason, accepts 13 that TimeTravel refuses, and never sees the 4 that are not a JSON document (three texts and one byte sequence).
 
 | Raw input (`fixtures/raw/`) | TimeTravel's answer | Request schema |

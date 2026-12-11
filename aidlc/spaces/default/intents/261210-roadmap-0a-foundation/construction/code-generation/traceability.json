@@ -1,0 +1,11 @@
+{
+  "stage": "code-generation",
+  "upstream_ids": ["D1", "D2", "D3", "D4", "D5"],
+  "coverage": [
+    { "id": "D1", "status": "OK", "target": "aidlc/spaces/default/intents/261210-roadmap-0a-foundation/construction/code-generation/code-summary.md" },
+    { "id": "D2", "status": "OK", "target": "aidlc/spaces/default/intents/261210-roadmap-0a-foundation/construction/code-generation/evidence/tests-mutation-differential-findings.md" },
+    { "id": "D3", "status": "OK", "target": "aidlc/spaces/default/intents/261210-roadmap-0a-foundation/construction/code-generation/evidence/tests-mutation-differential-findings.md" },
+    { "id": "D4", "status": "OK", "target": "aidlc/spaces/default/intents/261210-roadmap-0a-foundation/construction/code-generation/code-summary.md" },
+    { "id": "D5", "status": "OK", "target": "aidlc/spaces/default/intents/261210-roadmap-0a-foundation/construction/code-generation/code-summary.md" }
+  ]
+}
